@@ -1,0 +1,39 @@
+{
+  "id": "fixture-event-001",
+  "title": "[合成开发样例] 校园创意讲座",
+  "category": "讲座",
+  "start_at": "2026-12-02T19:00:00+08:00",
+  "end_at": "2026-12-02T20:30:00+08:00",
+  "registration_deadline": "2026-12-01T18:00:00+08:00",
+  "venue": "示例教学楼101",
+  "eligibility_text": "面向全校学生",
+  "registration_url": "https://example.invalid/registration/demo-001",
+  "review_status": "ready",
+  "review_reasons": [],
+  "lifecycle_status": "scheduled",
+  "user_status": "undecided",
+  "source_ids": [
+    "fixture-mail-001"
+  ],
+  "evidence": [
+    {
+      "field": "start_at",
+      "quote": "2026年12月2日19:00至20:30"
+    },
+    {
+      "field": "venue",
+      "quote": "在示例教学楼101举行"
+    },
+    {
+      "field": "registration_deadline",
+      "quote": "报名截止为12月1日18:00"
+    }
+  ],
+  "match_info": {
+    "time_conflict": "unknown",
+    "reasons": [
+      "尚未设置个人兴趣和可用时间"
+    ]
+  },
+  "updated_at": "2026-11-30T10:02:00+08:00"
+}

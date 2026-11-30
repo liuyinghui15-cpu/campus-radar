@@ -1,0 +1,10 @@
+{
+  "source_id": "fixture-mail-001",
+  "subject": "[合成开发样例] 校园创意讲座",
+  "sent_at": "2026-11-30T10:00:00+08:00",
+  "received_at": "2026-11-30T10:01:00+08:00",
+  "body_text": "这是合成开发数据，不对应真实活动。校园创意讲座将于2026年12月2日19:00至20:30在示例教学楼101举行，面向全校学生。报名截止为12月1日18:00，报名地址：https://example.invalid/registration/demo-001。",
+  "links": [
+    "https://example.invalid/registration/demo-001"
+  ]
+}
