@@ -1,0 +1,177 @@
+"""Background sync: IMAP read → source rows → extraction → events."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import traceback
+from typing import Any
+
+from .config import ConfigError, Settings
+from .db import connect, init_db
+from .extraction_adapter import (
+    ExtractionFailed,
+    ExtractionUnavailable,
+    get_extractor,
+    validate_result,
+)
+from .mail.reader import ImapReader, MailReadError
+from .store import (
+    active_run,
+    create_run,
+    finish_run,
+    mark_source_failed,
+    mark_source_success,
+    pending_sources,
+    save_events_for_source,
+    source_as_mail,
+    upsert_source,
+)
+
+_start_lock = threading.Lock()
+
+
+class SyncConflict(RuntimeError):
+    """A sync run is already active."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__("a sync job is already running")
+        self.job_id = job_id
+
+
+class SyncDisabled(RuntimeError):
+    """Real mailbox sync is disabled in this mode."""
+
+    code = "SYNC_DISABLED"
+
+
+def start_sync(settings: Settings) -> str:
+    if settings.fixture_mode:
+        raise SyncDisabled("fixture mode does not contact a mailbox; import fixtures instead")
+    with _start_lock:
+        conn = connect(settings.db_path)
+        init_db(conn)
+        running = active_run(conn)
+        if running is not None:
+            conn.close()
+            raise SyncConflict(running["id"])
+        job_id = create_run(conn, settings.mode)
+        conn.close()
+    thread = threading.Thread(
+        target=_worker, args=(settings, job_id), name=f"sync-{job_id}", daemon=True
+    )
+    thread.start()
+    return job_id
+
+
+def _worker(settings: Settings, job_id: str) -> None:
+    conn = connect(settings.db_path)
+    init_db(conn)
+    sources_seen = 0
+    events_written = 0
+    try:
+        settings.require_mail_settings()
+        with ImapReader(settings) as reader:
+            messages = reader.fetch_recent()
+        for message in messages:
+            upsert_source(
+                conn,
+                account=settings.mail_address or "",
+                folder=settings.mail_folder,
+                uidvalidity=message.uidvalidity,
+                uid=message.uid,
+                subject=message.subject,
+                sent_at=message.sent_at,
+                received_at=message.received_at,
+                body_text=message.body_text,
+                links=message.links,
+            )
+            sources_seen += 1
+        written, failed = process_pending(conn)
+        events_written = written
+        if failed:
+            finish_run(
+                conn,
+                job_id,
+                status="failed",
+                error_code="PARTIAL_EXTRACTION_FAILED",
+                error_message=f"{failed} source(s) could not be extracted",
+                sources_seen=sources_seen,
+                events_written=events_written,
+            )
+        else:
+            finish_run(
+                conn,
+                job_id,
+                status="succeeded",
+                sources_seen=sources_seen,
+                events_written=events_written,
+            )
+    except ConfigError as exc:
+        finish_run(
+            conn,
+            job_id,
+            status="failed",
+            error_code="MAIL_CONFIG_MISSING",
+            error_message=str(exc),
+        )
+    except MailReadError as exc:
+        finish_run(
+            conn,
+            job_id,
+            status="failed",
+            error_code="IMAP_ERROR",
+            error_message=str(exc),
+            sources_seen=sources_seen,
+        )
+    except Exception:  # keep the API alive, but record the failure honestly
+        traceback.print_exc()
+        finish_run(
+            conn,
+            job_id,
+            status="failed",
+            error_code="SYNC_FAILED",
+            error_message="unexpected error while syncing",
+            sources_seen=sources_seen,
+        )
+    finally:
+        conn.close()
+
+
+def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, int]:
+    """Extract every pending source. Returns (events_written, failed_sources)."""
+    written = 0
+    failed = 0
+    for row in pending_sources(conn, limit=limit):
+        mail = source_as_mail(row)
+        try:
+            extractor = get_extractor()
+            result = validate_result(extractor(mail))
+        except ExtractionUnavailable as exc:
+            mark_source_failed(conn, row["source_id"], f"extraction unavailable: {exc}")
+            failed += 1
+            continue
+        except ExtractionFailed as exc:
+            mark_source_failed(conn, row["source_id"], f"extraction failed: {exc}")
+            failed += 1
+            continue
+        except Exception as exc:  # a broken extractor must not kill the batch
+            mark_source_failed(conn, row["source_id"], f"extraction error: {exc}")
+            failed += 1
+            continue
+
+        if result["is_activity"]:
+            events, skipped = save_events_for_source(conn, row["source_id"], result["events"])
+            if events == 0:
+                mark_source_failed(
+                    conn,
+                    row["source_id"],
+                    f"no usable event from {skipped} candidate(s)",
+                )
+                failed += 1
+                continue
+            written += events
+            mark_source_success(conn, row["source_id"], True)
+        else:
+            mark_source_success(conn, row["source_id"], False)
+    return written, failed

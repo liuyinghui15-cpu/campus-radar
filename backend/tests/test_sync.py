@@ -1,0 +1,181 @@
+"""Sync pipeline: dedupe, multi-event, failure and retry, IMAP errors."""
+
+from __future__ import annotations
+
+from app.extraction_adapter import (
+    ExtractionFailed,
+    ExtractionUnavailable,
+    reset_extractor,
+    set_extractor,
+)
+from app.mail.reader import MailMessage, MailReadError
+
+from .conftest import EVENT_ONE, EVENT_TWO, SAMPLE_MAIL, wait_for_sync
+
+
+class FakeReader:
+    messages: list[MailMessage] = []
+    error: Exception | None = None
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return None
+
+    def fetch_recent(self):
+        if FakeReader.error is not None:
+            raise FakeReader.error
+        return list(FakeReader.messages)
+
+
+def _message(uid: int = 1, subject: str = "校园创意讲座") -> MailMessage:
+    return MailMessage(
+        uid=uid,
+        uidvalidity=100,
+        subject=subject,
+        sent_at="2026-11-30T10:00:00+08:00",
+        received_at="2026-11-30T10:01:00+08:00",
+        body_text=SAMPLE_MAIL["body_text"],
+        links=list(SAMPLE_MAIL["links"]),
+    )
+
+
+def _install_reader(monkeypatch):
+    import app.sync as sync_module
+
+    monkeypatch.setattr(sync_module, "ImapReader", FakeReader)
+
+
+def _one_event(mail):
+    return {"schema_version": "0.1", "source_id": mail["source_id"],
+            "is_activity": True, "events": [EVENT_ONE], "warnings": []}
+
+
+def test_same_source_is_not_imported_twice(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = [_message()]
+    FakeReader.error = None
+    set_extractor(_one_event)
+
+    first = real_client.post("/api/sync")
+    assert first.status_code == 202
+    assert wait_for_sync(real_client)["status"] == "succeeded"
+
+    second = real_client.post("/api/sync")
+    assert second.status_code == 202
+    payload = wait_for_sync(real_client)
+    assert payload["status"] == "succeeded"
+    assert payload["pending_count"] == 0
+
+    events = real_client.get("/api/events").json()
+    assert events["total"] == 1
+    assert len(events["items"][0]["source_ids"]) == 1
+
+
+def test_one_source_can_produce_several_events(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = [_message()]
+    FakeReader.error = None
+    set_extractor(
+        lambda mail: {
+            "schema_version": "0.1",
+            "is_activity": True,
+            "events": [EVENT_ONE, EVENT_TWO],
+            "warnings": [],
+        }
+    )
+
+    real_client.post("/api/sync")
+    assert wait_for_sync(real_client)["status"] == "succeeded"
+    events = real_client.get("/api/events").json()
+    assert events["total"] == 2
+    assert all(len(item["source_ids"]) == 1 for item in events["items"])
+
+
+def test_extraction_unavailable_is_reported_and_retry_recovers(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = [_message()]
+    FakeReader.error = None
+
+    def boom(mail):
+        raise ExtractionUnavailable("no model configured")
+
+    set_extractor(boom)
+    real_client.post("/api/sync")
+    status = wait_for_sync(real_client)
+    assert status["status"] == "failed"
+    assert status["pending_count"] == 1
+    assert status["error"]["code"] == "PARTIAL_EXTRACTION_FAILED"
+    assert real_client.get("/api/events").json()["total"] == 0
+
+    set_extractor(_one_event)
+    real_client.post("/api/sync")
+    status = wait_for_sync(real_client)
+    assert status["status"] == "succeeded"
+    assert status["pending_count"] == 0
+    assert real_client.get("/api/events").json()["total"] == 1
+
+
+def test_invalid_extraction_result_is_a_failure(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = [_message()]
+    FakeReader.error = None
+    set_extractor(lambda mail: {"is_activity": True, "events": []})
+
+    real_client.post("/api/sync")
+    status = wait_for_sync(real_client)
+    assert status["status"] == "failed"
+    assert status["pending_count"] == 1
+
+
+def test_imap_error_sets_failed_status(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = []
+    FakeReader.error = MailReadError("IMAP login failed")
+
+    real_client.post("/api/sync")
+    status = wait_for_sync(real_client)
+    assert status["status"] == "failed"
+    assert status["error"]["code"] == "IMAP_ERROR"
+    assert "app-password" not in str(status)
+
+
+def test_missing_mail_config_is_reported(tmp_path, monkeypatch):
+    from app.config import load_settings
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("CAMPUS_RADAR_MODE", "real")
+    for name in ("MAIL_ADDRESS", "MAIL_PASSWORD", "MAIL_LOOKBACK_DAYS", "MAIL_MAX_MESSAGES"):
+        monkeypatch.delenv(name, raising=False)
+    settings = load_settings(tmp_path / "noconfig.db")
+    with TestClient(create_app(settings)) as client:
+        client.post("/api/sync")
+        status = wait_for_sync(client)
+        assert status["status"] == "failed"
+        assert status["error"]["code"] == "MAIL_CONFIG_MISSING"
+
+
+def test_not_activity_source_is_marked_without_events(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = [_message(subject="放假通知")]
+    FakeReader.error = None
+    set_extractor(
+        lambda mail: {"schema_version": "0.1", "is_activity": False, "events": [], "warnings": []}
+    )
+
+    real_client.post("/api/sync")
+    status = wait_for_sync(real_client)
+    assert status["status"] == "succeeded"
+    assert status["pending_count"] == 0
+    assert real_client.get("/api/events").json()["total"] == 0
