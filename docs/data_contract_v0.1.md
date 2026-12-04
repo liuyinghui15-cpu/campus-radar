@@ -1,5 +1,7 @@
 # 数据与接口约定 v0.1
 
+> **历史契约。** 新开发采用 [v0.2](data_contract_v0.2.md)。本文件仅供现有 `codex/mail-readonly-backend` 分支的兼容与迁移参考，不应继续扩展旧接口。迁移期旧 `/api/events` 与 `extract_events()` 仍需保留，详见 v0.2。
+
 状态：开发建议基线，待三人共同确认；不是已实现接口。
 
 ## 基本规则

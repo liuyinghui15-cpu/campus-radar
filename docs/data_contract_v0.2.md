@@ -1,0 +1,167 @@
+# 数据与接口约定 v0.2
+
+日期：2026-12-03。状态：新版开发基线，不代表接口已经实现。基于 [项目方案](project_plan_v0.2.md)；迁移参考 [v0.1](data_contract_v0.1.md)。实例见 [合成样例](fixtures_v0.2.md)。
+
+## 1. 通用规则
+
+- JSON 英文 `snake_case`，日期使用带时区 ISO 8601，统一 Asia/Shanghai。未知值 null，不能拿收到消息时间替代活动/截止时间。
+- ID、所属用户、来源唯一键、revision 由 B 维护；模型只能引用已提供 ID，不生成系统 ID 或假来源。
+- 用户状态、信息核对状态、事项生命周期、同步状态分别保存。每次响应说明数据模式，fixture 不冒充真实。
+- 错误为非 2xx + `{"error":{"code":"...","message":"..."}}`，不以空列表掩盖异常。未实现用 501 `NOT_IMPLEMENTED`；依赖不可用用 503。冲突用 409，格式错误 422，未找到 404。
+- 首版单用户、本机单进程，默认 localhost；公开多用户部署前补认证和隔离。本文不是账号授权设计。
+
+## 2. 统一来源 Source（B → C / B → A）
+
+| 字段 | 含义 |
+|---|---|
+| source_id | 稳定来源 ID |
+| source_type | email / wechat / wecom / website / manual |
+| external_id | 适配器内稳定标识，不含凭据 |
+| channel_label | 用户能理解的邮箱/群/网站名称；真实值不进 fixtures |
+| subject | 标题，无标题消息可为空字符串 |
+| sent_at, received_at | 原消息发布时间与接收时间，未知 null |
+| body_text | 完整可读正文，不只摘要、不任意截断 |
+| links | 字符串 URL 数组，原始目标 |
+| synced_at | 真正成功读取该来源的时间；fixture 为 null |
+| data_mode | fixture / real |
+
+email 唯一键继续使用 account + folder + UIDVALIDITY + UID。其他来源使用 adapter/account_scope/channel/external_id 等稳定组合；重复同步不得新建同一来源。群内同文本不同消息不必然视为同来源。
+
+`GET /api/sources/{id}` 兼容旧 subject/sent_at/received_at/body_text/links/source_id 字段，可附加上述字段，不泄露配置或凭据。图片/语音/附件尚未支持时，标注覆盖限制，不将占位符当作已识别内容。
+
+## 3. 校园事项 Item（B → A）
+
+| 字段 | 含义与枚举 |
+|---|---|
+| id, revision, updated_at | 稳定 ID，正整数版本，更新时间 |
+| kind | activity / learning_task / teaching_change / campus_affair / general_notice |
+| relevance | action_required / opportunity / informational / unknown |
+| title, summary, category | 名称、摘要、分类；未知描述可为空字符串 |
+| start_at, end_at, due_at | 事项开始、结束、截止，各自独立，未知 null |
+| venue, eligibility_text, action_url | 地点、条件原文、有效入口，未知 null |
+| lifecycle_status | active / cancelled / ended / unknown |
+| review_status, review_reasons | ready / needs_review，以及原因数组 |
+| user_status | undecided / interested / ignored / completed |
+| source_ids | 关联来源 ID 数组 |
+| evidence | `{source_id,field,quote}` 数组，quote 必须在对应来源原文存在 |
+| change_info | null 或 `{change_type, related_item_ids, reasons}`；change_type=update/cancellation，只是关联候选 |
+| match_info | `{time_conflict,eligibility_status,reasons}`；冲突 free/conflict/unknown，资格 eligible/ineligible/unknown |
+
+用户 completed 是用户操作，不代表学校已认可提交。interested 不是已报名。cancelled 只在可靠来源明确且关联确认后使用。active 不代表仍可报名，截止状态由 due_at 单独判断。
+
+时间不确定不判 free；缺个人资格资料不判 eligible。不同类型的默认展示：活动按开始时间升序、任务按截止升序，未知时间排末并提示；取消/已结束由筛选明确查看。推荐规则不得只因已到截止就把事项从待办彻底隐藏。
+
+## 4. C 的公共函数（同步 Python 函数）
+
+### 提取
+
+`app.extraction.__init__` 导出：
+
+```python
+def extract_items(source: dict) -> dict: ...
+def extract_events(mail: dict) -> dict: ...  # 迁移兼容
+class ExtractionUnavailableError(Exception): ...
+class ExtractionValidationError(Exception): ...
+```
+
+`extract_items` 输出：
+
+```json
+{"schema_version":"0.2","source_id":"source-001","items":[],"warnings":[]}
+```
+
+每个提取 draft 包含 Item 中 kind/relevance/title/summary/category/start_at/end_at/due_at/venue/eligibility_text/action_url/review_status/review_reasons/evidence/change_info；不输出系统 id/revision/user_status/match_info。B 验证后生成业务字段。
+
+general_notice 是正常事项，非内容或无有效事项可以 items=[]；模型/解析失败必须抛异常，不能伪装空结果。`extract_events(mail)` 将旧输入规范化，调用同一逻辑，只映射 activity 到 v0.1 events；due_at 映射 registration_deadline。其他 kind 不混入旧 events，不因此声称整个邮件没有有效任务。兼容函数输出 v0.1 `{schema_version,source_id,is_activity,events,warnings}`。
+
+### 分析、推荐与问答
+
+`app.matching.__init__` 导出：
+
+```python
+def analyze_item(item: dict, context: dict) -> dict: ...
+def suggest_item_links(draft: dict, candidates: list[dict]) -> dict: ...
+```
+
+context 为 `{now,timezone,preferences,schedule_entries}`。analyze_item 输出 Item 的 match_info 形状；区间重叠和未知规则应可不调用模型运行。
+
+suggest_item_links 输出 `{related_item_ids:[],change_type,reasons:[],review_status}`，change_type=duplicate/supplement/update/cancellation/unknown。只引用输入 candidates 的 ID；没有候选不得猜系统 ID，extract_items 阶段的 related_item_ids 可为空，由此阶段补充待确认关联。
+
+`app.assistant.__init__` 导出：
+
+```python
+def recommend_items(request: dict, items: list[dict], context: dict) -> dict: ...
+def answer_question(request: dict, items: list[dict], sources: list[dict], context: dict) -> dict: ...
+class AssistantUnavailableError(Exception): ...
+class AssistantValidationError(Exception): ...
+```
+
+recommend request：`{query,window_start,window_end,max_results}`；window 可空，max_results 正整数上限由 B 限定。输出 `{suggestions:[{item_id,reason,proposed_start_at,proposed_end_at,review_reasons}],warnings}`。只引用候选 ID，不自动保存。无明确结束时间不随意承诺能按时返回。
+
+chat request：`{message}`。输出 `{answer,citations:[{source_id,quote}],suggestions:[],warnings}`；答案依据不足明确说明。对话不直接修改日历、状态或发外部消息；需要动作时由 A 展示建议并调用明确确认接口。
+
+B 负责取候选与有限来源、查数据、后台执行、调用并验证；C 不查库、不登录邮箱、不发送推送。模型配置缺失/不可用和输出错误区分报告。
+
+## 5. 个人背景与 Schedule
+
+Preferences：`{interests:[],goals:[],background_text:"",available_intervals:[],quiet_hours:{enabled:false,start:"22:00",end:"08:00"},commute_buffer_minutes:15,timezone:"Asia/Shanghai"}`。
+
+available_intervals 每项为明确日期 `{start_at,end_at}`，start < end。跨夜 quiet_hours 按时区解释；非紧急推送延后，用户明确设置的临近提醒可按单条设置决定，不静默丢弃。
+
+ScheduleEntry：`{id,item_id,item_revision,entry_type,title,start_at,end_at,status,review_reasons,updated_at}`。
+
+- entry_type=course/personal/accepted_item；status=confirmed/tentative/cancelled。
+- 课程与个人时间段先要求有效起止日期。重复课表由 B 导入后展开为具体区间并经用户核对，单双周/学期起点不明确时不得当确定事实。
+- accepted_item 必须带实际 item_id 和当前 revision；POST 是用户确认动作。教学变更不自动变成“参加活动”。
+- 截止任务可只设截止提醒，不强制虚构一个工作时段；若安排工作时间，用户确认预计时长。
+- 来源变更生成通知与 pending update，不静默改已确认时间。确认新 revision 后更新行程、作废旧提醒，并记录变更。
+
+## 6. 提醒与通知
+
+Notification：`{id,kind,item_id,title,body,created_at,read_at}`，kind=reminder/change/digest/system。只保存必要摘要，原文通过授权页面查看。
+
+Reminder：`{id,item_id,schedule_id,item_revision,channel,due_at,status,delivery_status,last_error}`。
+
+channel=in_app/email/web_push；status=pending/processing/submitted/failed/cancelled；delivery_status=unknown/delivered（仅有可靠回执时）。read_at 仅用户明确读操作，不根据发送成功推断。
+
+幂等键至少含用户/事项或行程/版本/渠道/计划时间。重启后从持久化记录恢复。网络超时可能已发出，记为不确定并采用受控重试，不能声称绝对一次送达。改期确认后旧提醒必须取消。批量发送需防并发领取与重复调度。
+
+## 7. API 路线与返回
+
+全部 `/api`，主机默认 127.0.0.1:8000，前端 127.0.0.1:5173 代理。下列按里程碑实现，不能假装已经上线。
+
+| 接口 | 约定 | 阶段 |
+|---|---|---|
+| GET /capabilities | `{schema_version:"0.2",data_mode,features:{items,schedule,recommend,chat,notifications,email_push,web_push,wechat}}`；各 feature=ready/not_implemented/unavailable | M2；建议 B 尽早提供 |
+| GET /connections | `{items:[{id,source_type,label,status,last_success_at,coverage_note}]}`；status=not_configured/connected/syncing/error/disconnected | M2，先本机配置来源 |
+| POST /sync | 保留旧 202 `{job_id,status}`，可以追加 connection_id，不自动扫描所有未知来源 | M1-M4 |
+| GET /sync/status | 保留旧 status/last_success_at/pending_count/error/mode/job_id | M1-M4 |
+| GET /items | query kind/relevance/user_status/q/from/to/include_inactive；返回 `{items,total,last_sync_at,data_mode}` | M2 |
+| GET /items/{id} | 单个 Item | M2 |
+| PATCH /items/{id}/user-status | `{user_status}` → 更新后的 Item | M2 |
+| GET /sources/{id} | Source，旧字段保留 | M1-M2 |
+| GET/PATCH /preferences | GET 完整 preferences，PATCH 部分字段并返回完整对象 | M2 |
+| GET /schedule | from/to 查区间，返回 `{items}` | M2 |
+| POST /schedule | 提交 entry_type/title/start_at/end_at；accepted_item 另带 item_id/item_revision；可带 reminders 数组 `{channel,due_at}`，事务保存并返回 `{entry,reminders}` | M2，提醒 M3 |
+| PATCH /schedule/{id} | 部分更新，含预期 item_revision；确认变更时验证当前事项版本，过期 409 | M3-M4 |
+| DELETE /schedule/{id} | 取消行程及其未发送提醒，204；不删除来源 | M3 |
+| POST /assistant/recommend | recommend request → C 输出形状加 `{data_mode}` | M3 |
+| POST /assistant/chat | chat request → C 输出形状加 `{data_mode}` | M3 |
+| GET /notifications | `{items,total}`，支持 unread_only | M3 |
+| PATCH /notifications/{id}/read | 空对象或 `{read:true}`，返回更新通知 | M3 |
+| GET /reminders | `{items}`，支持 item_id/schedule_id/status | M3 |
+| POST /reminders | `{item_id,schedule_id,item_revision,channel,due_at}`，schedule_id 可空，返回 Reminder | M3 |
+| DELETE /reminders/{id} | 取消未发送提醒，204 | M3 |
+
+列表时间过滤：from 含、to 不含。活动/教学安排优先 start_at；无 start 的任务/事务使用 due_at；一般通知用来源发布时间。无筛选时未知时间排末；显式时间窗只返回能判断区间的事项，未知时间可通过无日期筛选的待确认视图查看。q 搜索标题/摘要/地点，不默认暴露所有原文。
+
+提醒/偏好接口不返回凭据。删除用户数据、断开连接、导入文件和 Web Push 订阅接口在 M4/M5 设计前由 A/B 另附协议；A 不自行猜 URL。未实现的入口禁用，privacy 页面如实说明现有删除范围。
+
+## 8. v0.1 兼容与升级顺序
+
+1. 保留现有 B 分支的 GET events、详情、sources、sync。A1 可写局部 legacy 适配器，但保留真实模式和状态，不能 API 失败后偷偷切回 fixture。
+2. C1 先交付 extract_events 兼容封装；B 后续改 extraction_adapter 调用 extract_items。不得因 C 新版入口让已有测试全部断开。
+3. B2 添加 items 与 capabilities，再让 A2 切换。缺 capabilities 时只启用已验证的旧活动页面；其他能力显示未就绪。
+4. 旧 events 作为 activity 投影保留，新增任务不可丢弃，也不可错误塞进 events。
+5. B 写迁移前备份和回滚说明，并用合成/测试数据库验证；不在真实数据库上无提示重建。
+6. 模块完成后契约、样例和调用方同时更新，不自行重命名共享字段。旧接口退役另行确认，不能本轮直接删除。
