@@ -1,5 +1,31 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-04｜B2 首批：capabilities 与 connections（待复审）
+
+- 基于合并后的 `main` `b3423f1` 新建 `codex/backend-b2-capabilities-connections`。
+  仅修改 `backend/**`；不动 C 的 `extraction/**` 或共享契约。
+- `GET /api/capabilities` 返回 v0.2 `{schema_version,data_mode,features}`：旧活动和来源详情
+  标 `ready`；items/schedule/recommend/chat/notifications/email_push/web_push/wechat 一律
+  `not_implemented`，不因 C 的模块已存在或本机有密码就宣称整体服务可用。
+- `GET /api/connections` 只列本机邮箱，不虚构微信或网站：未配置 `not_configured`；
+  凭据已填但无成功读取记录 `disconnected`；同步中 `syncing`；最新失败 `error`；
+  有限范围成功读取后 `connected`。`last_success_at` 来自真实成功的 sync_runs；
+  最近成功但范围内零条消息与失败不同，在 `coverage_note` 明示；不输出账号或密码。
+- fixture 模式仅显示 synthetic 演示，连接 `disconnected`、`last_success_at=null`。
+  旧 `/api/events`、详情、来源及 sync 接口保持不变。
+- 检查：`python -m pytest -q tests` → **50 passed, 1 warning, 3 subtests passed**；
+  新增 4 项测试覆盖 fixture、未配置、仅有凭据未验证、同步中/失败/零条成功。
+  实际启动 fixture 本地 API：`/api/capabilities` 返回 schema `0.2`、items/email_push
+  `not_implemented`、legacy_events `ready`；`/api/connections` 返回单条邮箱
+  `disconnected`、`last_success_at=null` 并明示 synthetic；旧 `/api/events` 返回 1 条，
+  `demo_reference_at=2026-12-01T00:00:00+08:00`。无真实邮箱/真实模型调用。
+- C1 已在 main 合入并通过离线组合测试；C 反馈的截断 URL 和数组 evidence.field
+  仍由 C 在其负责目录修复，不属于本 B2 PR；不要把本轮标作真实模型验证。
+- 下一批 B2：items 数据迁移/旧 events 投影、preferences 与个人时间/schedule。
+  邮件发送与持久提醒归 B3。
+
+---
+
 ## 2026-12-04｜B1 复审补丁（v0.2 基线，旧接口保持兼容）
 
 - 分支 `codex/mail-readonly-backend`；合入新版 main 的规划/任务书/契约，不修改共享协议。

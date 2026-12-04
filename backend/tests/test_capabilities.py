@@ -1,0 +1,95 @@
+"""B2 first increment: capabilities, connection honesty, legacy compatibility."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from fastapi.testclient import TestClient
+
+from app.config import load_settings
+from app.db import connect
+from app.fixtures import seed
+from app.main import create_app
+from app.store import create_run, finish_run
+
+
+FEATURES = (
+    "items", "schedule", "recommend", "chat", "notifications",
+    "email_push", "web_push", "wechat",
+)
+
+
+def test_fixture_capabilities_and_connections_do_not_claim_live_mail(client):
+    seed_conn = connect(client.app.state.settings.db_path)
+    seed(seed_conn)
+    seed_conn.close()
+    cap = client.get("/api/capabilities")
+    assert cap.status_code == 200
+    payload = cap.json()
+    assert payload["schema_version"] == "0.2"
+    assert payload["data_mode"] == "fixture"
+    assert all(payload["features"][name] == "not_implemented" for name in FEATURES)
+    assert payload["features"]["legacy_events"] == "ready"
+    status = client.get("/api/connections").json()
+    assert status["data_mode"] == "fixture"
+    connection = status["items"][0]
+    assert connection["source_type"] == "email"
+    assert connection["status"] == "disconnected"
+    assert connection["last_success_at"] is None
+    assert "Synthetic" in connection["coverage_note"]
+    assert client.get("/api/events").json()["total"] == 1
+    assert "合成开发数据" in client.get("/api/sources/fixture-mail-001").json()["body_text"]
+
+
+def test_real_without_credentials_is_not_configured(tmp_path, monkeypatch):
+    monkeypatch.setenv("CAMPUS_RADAR_MODE", "real")
+    for key in ("MAIL_ADDRESS", "MAIL_PASSWORD", "CAMPUS_RADAR_DB"):
+        monkeypatch.delenv(key, raising=False)
+    with TestClient(create_app(load_settings(tmp_path / "empty.db"))) as client:
+        item = client.get("/api/connections").json()["items"][0]
+        assert item["status"] == "not_configured"
+        assert item["last_success_at"] is None
+
+
+def test_configured_credentials_alone_are_not_proof_of_connection(tmp_path, monkeypatch):
+    monkeypatch.setenv("CAMPUS_RADAR_MODE", "real")
+    settings = replace(
+        load_settings(tmp_path / "not-connected.db"),
+        mail_address="private@example.invalid", mail_password="PASSWORD_SENTINEL",
+        lookback_days=7, max_messages=20,
+    )
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/api/connections")
+        assert response.status_code == 200
+        item = response.json()["items"][0]
+        assert item["status"] == "disconnected"
+        assert item["last_success_at"] is None
+        assert "last 7 days" in item["coverage_note"]
+        assert "private@example.invalid" not in response.text
+        assert "PASSWORD_SENTINEL" not in response.text
+        assert client.get("/api/capabilities").json()["features"]["items"] == "not_implemented"
+
+
+def test_running_failed_and_successful_limited_sync_are_distinct(tmp_path, monkeypatch):
+    monkeypatch.setenv("CAMPUS_RADAR_MODE", "real")
+    settings = replace(
+        load_settings(tmp_path / "states.db"),
+        mail_address="private@example.invalid", mail_password="PASSWORD_SENTINEL",
+        lookback_days=7, max_messages=20,
+    )
+    with TestClient(create_app(settings)) as client:
+        conn = connect(settings.db_path)
+        job = create_run(conn, "real")
+        assert client.get("/api/connections").json()["items"][0]["status"] == "syncing"
+        finish_run(conn, job, status="failed", error_code="IMAP_ERROR",
+                   error_message="sanitized message")
+        failed = client.get("/api/connections").json()["items"][0]
+        assert failed["status"] == "error"
+        assert failed["last_success_at"] is None
+        job = create_run(conn, "real")
+        finish_run(conn, job, status="succeeded", sources_seen=0)
+        success = client.get("/api/connections").json()["items"][0]
+        assert success["status"] == "connected"
+        assert success["last_success_at"] is not None
+        assert "No messages were found" in success["coverage_note"]
+        conn.close()

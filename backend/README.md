@@ -78,9 +78,15 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET /api/sources/{source_id}` | 来源邮件：主题、`sent_at`、`received_at`、**完整** `body_text`、`links` |
 | `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动 |
 | `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id}` |
+| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：仅已运行的旧活动/来源能力为 `ready`；items、schedule、recommend、chat、notifications、email_push、web_push、wechat 为 `not_implemented` |
+| `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 
-B1 暂不提供 v0.2 的 capabilities、connections、items、preferences 与 schedule 接口；
-这些在 B2 与 C/A 按 v0.2 契约联调后再实现。B3 才做邮件发送和持久提醒。
+B2 首批仅新增 capabilities 和 connections；items、preferences、schedule 待下一批次，
+B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
+在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；
+配置缺失为 `not_configured`，正在同步为 `syncing`，最近同步失败为 `error`，
+成功且范围明确的同步才报告 `connected`。当读取范围内确实没有消息，会在
+`coverage_note` 明确说明；fixture 模式一律是未连接真实邮箱。
 
 错误统一为 `{"error":{"code":"...","message":"..."}}`，非 2xx；不用空数组掩盖异常。
 `status` 取 `idle` / `running` / `succeeded` / `failed`；`pending_count` 是按来源统计的
@@ -130,15 +136,14 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 `mode: fixture`、`demo_reference_at: 2026-12-01T00:00:00+08:00`、
 `last_sync_at: null` 和未改日期的合成活动。
 
-## B2 增量计划（尚未实现）
+## B2 后续增量计划（尚未实现）
 
-1. 先添加只报告真实可用性的 `/api/capabilities`，未实现能力返回
-   `not_implemented`，依赖 C/真实配置未就绪则返回 `unavailable`；旧接口仍保留。
-2. 设计来源连接状态与覆盖范围 `/api/connections`，区分未配置、未同步、失败和无新消息。
-3. 备份并迁移数据库，增加 Item 及版本，与 C 的 `extract_items` 接入；
+1. `/api/capabilities` 与 `/api/connections` 已在 B2 首批实现；已验证范围见
+   `HANDOFF.md`。不把配置了凭据或 C 模块存在误报为真实模型/邮箱联通。
+2. 备份并迁移数据库，增加 Item 及版本，与 C 的 `extract_items` 接入；
    `events` 仍作为 activity 投影，不把学习任务塞进旧活动接口。
-4. 按 v0.2 契约增加 items、preferences、schedule 与明确日期区间导入；
-   需要 A/C 对齐接口及样例，不在 B1 返回假成功。
+3. 按 v0.2 契约增加 items、preferences、schedule 与明确日期区间导入；
+   需要 A/C 对齐接口及样例，不在首批 B2 返回假成功。
 
 ## 已知限制（第一轮）
 
