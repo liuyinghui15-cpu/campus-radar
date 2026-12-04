@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-import traceback
 from typing import Any
 
 from .config import ConfigError, Settings
@@ -50,7 +49,7 @@ def start_sync(settings: Settings) -> str:
         raise SyncDisabled("fixture mode does not contact a mailbox; import fixtures instead")
     with _start_lock:
         conn = connect(settings.db_path)
-        init_db(conn)
+        init_db(conn, settings.mode)
         running = active_run(conn)
         if running is not None:
             conn.close()
@@ -115,17 +114,16 @@ def _worker(settings: Settings, job_id: str) -> None:
             error_code="MAIL_CONFIG_MISSING",
             error_message=str(exc),
         )
-    except MailReadError as exc:
+    except MailReadError:
         finish_run(
             conn,
             job_id,
             status="failed",
             error_code="IMAP_ERROR",
-            error_message=str(exc),
+            error_message="IMAP read failed; check local account, TLS and folder settings",
             sources_seen=sources_seen,
         )
-    except Exception:  # keep the API alive, but record the failure honestly
-        traceback.print_exc()
+    except Exception:  # keep the API alive without logging sensitive exception text
         finish_run(
             conn,
             job_id,
@@ -147,16 +145,16 @@ def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, in
         try:
             extractor = get_extractor()
             result = validate_result(extractor(mail))
-        except ExtractionUnavailable as exc:
-            mark_source_failed(conn, row["source_id"], f"extraction unavailable: {exc}")
+        except ExtractionUnavailable:
+            mark_source_failed(conn, row["source_id"], "extraction model unavailable")
             failed += 1
             continue
-        except ExtractionFailed as exc:
-            mark_source_failed(conn, row["source_id"], f"extraction failed: {exc}")
+        except ExtractionFailed:
+            mark_source_failed(conn, row["source_id"], "extraction result failed validation")
             failed += 1
             continue
-        except Exception as exc:  # a broken extractor must not kill the batch
-            mark_source_failed(conn, row["source_id"], f"extraction error: {exc}")
+        except Exception:  # model exception text may contain private mail or secrets
+            mark_source_failed(conn, row["source_id"], "extraction failed; retry later")
             failed += 1
             continue
 

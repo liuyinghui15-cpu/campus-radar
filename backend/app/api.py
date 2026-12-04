@@ -7,7 +7,7 @@ from typing import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .db import SHANGHAI, connect
+from .db import connect, check_db_mode, to_timestamp
 from .store import (
     active_run,
     event_as_dict,
@@ -27,6 +27,7 @@ router = APIRouter(prefix="/api")
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
     conn = connect(request.app.state.settings.db_path)
     try:
+        check_db_mode(conn, request.app.state.settings.mode)
         yield conn
     finally:
         conn.close()
@@ -55,6 +56,7 @@ def _sync_status_payload(conn: sqlite3.Connection, request: Request) -> dict:
         "pending_count": pending_count(conn),
         "error": error,
         "mode": settings.mode,
+        "demo_reference_at": settings.demo_reference_at,
         "job_id": running["id"] if running is not None else (run["id"] if run else None),
     }
 
@@ -73,12 +75,17 @@ def events(
     to: str | None = Query(default=None, description="exclusive ISO 8601 start bound"),
     conn: sqlite3.Connection = Depends(get_conn),
 ) -> dict:
-    items = list_events(conn, q=q, category=category, start_from=from_, start_to=to)
+    reference = request.app.state.settings.demo_reference_at
+    items = list_events(
+        conn, q=q, category=category, start_from=from_, start_to=to,
+        now_ts=to_timestamp(reference) if reference else None,
+    )
     return {
         "items": items,
         "total": len(items),
         "last_sync_at": last_success_at(conn),
         "mode": request.app.state.settings.mode,
+        "demo_reference_at": reference,
     }
 
 
@@ -119,6 +126,7 @@ def trigger_sync(request: Request) -> dict:
     except SyncConflict as exc:
         conn = connect(settings.db_path)
         try:
+            check_db_mode(conn, settings.mode)
             status = _sync_status_payload(conn, request)
         finally:
             conn.close()

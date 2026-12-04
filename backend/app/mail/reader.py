@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import email
 import imaplib
+import ssl
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -190,12 +191,19 @@ class ImapReader:
 
     def __enter__(self) -> "ImapReader":
         settings = self.settings
-        settings.require_mail_settings()
+        if settings.fixture_mode:
+            raise MailReadError("fixture mode cannot connect to a real mailbox")
+        settings.require_mail_credentials()
         try:
-            conn = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port)
+            context = ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH)
+            conn = imaplib.IMAP4_SSL(
+                settings.imap_host, settings.imap_port, ssl_context=context
+            )
             conn.login(settings.mail_address or "", settings.mail_password or "")
         except imaplib.IMAP4.error as exc:
             raise MailReadError("IMAP login failed; check the account and app password") from exc
+        except ssl.SSLError as exc:
+            raise MailReadError("IMAP TLS certificate or hostname verification failed") from exc
         except OSError as exc:
             raise MailReadError(f"cannot reach {settings.imap_host}:{settings.imap_port}") from exc
         self._conn = conn
@@ -254,8 +262,7 @@ class ImapReader:
     def fetch_recent(self) -> list[MailMessage]:
         """Fetch at most ``max_messages`` messages since ``lookback_days`` ago."""
         settings = self.settings
-        if not settings.lookback_days or not settings.max_messages:
-            raise MailReadError("MAIL_LOOKBACK_DAYS and MAIL_MAX_MESSAGES are required")
+        settings.require_mail_settings()
         conn = self._select()
         since = (datetime.now() - timedelta(days=settings.lookback_days)).strftime("%d-%b-%Y")
         status, data = conn.uid("SEARCH", None, "SINCE", since)

@@ -319,7 +319,7 @@ def list_events(
 
 def last_success_at(conn: sqlite3.Connection) -> str | None:
     row = conn.execute(
-        "SELECT finished_at FROM sync_runs WHERE status = 'succeeded' "
+        "SELECT finished_at FROM sync_runs WHERE status = 'succeeded' AND mode = 'real' "
         "ORDER BY finished_at DESC LIMIT 1"
     ).fetchone()
     return row["finished_at"] if row else None
@@ -359,6 +359,19 @@ def finish_run(
         ),
     )
     conn.commit()
+
+
+def recover_interrupted_runs(conn: sqlite3.Connection) -> int:
+    """On single-process startup, retire work whose in-memory thread died."""
+    cursor = conn.execute(
+        "UPDATE sync_runs SET status = 'failed', finished_at = ?, "
+        "error_code = 'SYNC_INTERRUPTED', "
+        "error_message = 'sync interrupted by process restart; retry is available' "
+        "WHERE status = 'running'",
+        (utc_now_iso(),),
+    )
+    conn.commit()
+    return cursor.rowcount
 
 
 def active_run(conn: sqlite3.Connection) -> sqlite3.Row | None:

@@ -1,5 +1,39 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-04｜B1 复审补丁（v0.2 基线，旧接口保持兼容）
+
+- 分支 `codex/mail-readonly-backend`；合入新版 main 的规划/任务书/契约，不修改共享协议。
+- **复现问题**：新版 main 合入后，旧 19 项测试 **15 通过、4 失败**；
+  原因是 `2026-12-02` 合成活动被 12 月 4 日的真实当前时间过滤。
+- **本次修复**：保持样例原日期，fixture 默认参照 `2026-12-01T00:00:00+08:00`
+  （可配置），列表和同步状态明示 `demo_reference_at`；real 模式仍用真正当前时间。
+- TLS：`IMAP4_SSL` 显式使用 `ssl.create_default_context(SERVER_AUTH)`，验证证书链与主机名；
+  证书错误拒绝登录，未关闭校验。只读 SELECT 与 BODY.PEEK[] 保持不变。
+- 数据隔离：默认分别使用 `data/fixture.db`、`data/real.db`；SQLite 内持久记录模式，
+  两种模式误用同一 DB 拒绝启动；fixture 导入在真实库上拒绝，原 `campus_radar.db`
+  不自动认领或迁移。没有改动真实数据或共享样例日期。
+- 重启恢复：单进程启动时把残留的 `running` 作业标为 `failed`/
+  `SYNC_INTERRUPTED`，旧来源保留，下一次 POST 可重新启动；**不会自动重试连接邮箱**。
+- 额外保护：同步范围必须正整数；模型/IMAP 的任意异常正文不写到可公开查询的状态/日志。
+- **本轮实际测试**：`python -m pytest -q tests` → **31 passed, 1 warning**
+  （TestClient 的依赖弃用提示）。测试使用模拟 IMAP/提取器；TLS 参数校验为模拟握手。
+  另外执行 `CAMPUS_RADAR_MODE=fixture`、`python -m app.fixtures --reset`、
+  `uvicorn app.main:app --host 127.0.0.1 --port 8000`：
+  `GET /api/events` 返回 1 条（原 `2026-12-02T19:00+08:00`），
+  `demo_reference_at=2026-12-01T00:00+08:00`、`last_sync_at=null`；
+  来源接口返回完整合成正文；同步状态 idle；不存在活动返回 404；fixture 同步返回 409。
+- **尚未实测**：真实邮箱正文读取、真实 IMAP 服务器 TLS 握手、C 实际模型调用。
+  不得把 fixture 导入、模拟测试或之前成功的账号认证称为这些步骤已完成。
+- **给 A1**：旧 `/api/events`、详情、来源与同步接口保持；fixture 的“未来”
+  仅相对于显式 `demo_reference_at`，绝非 12 月 4 日仍真实有效的校园活动。
+- **B2 顺序**：capabilities → connections 状态/覆盖 → 带迁移的 items/版本 →
+  preferences 与个人时间/schedule；与 C `extract_items` 对接后保留旧 events 投影。
+  邮件发送、持久提醒属于 B3，不在 B1 声称已可用。
+
+---
+
+## 2026-12-02｜旧首轮记录（以下保留历史，不代表 B1 新实测）
+
 日期：2026-12-02　分支：`codex/mail-readonly-backend`
 
 ## 本轮完成

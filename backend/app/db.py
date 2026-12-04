@@ -10,6 +10,10 @@ from zoneinfo import ZoneInfo
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS database_mode (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    mode TEXT NOT NULL CHECK (mode IN ('fixture', 'real'))
+);
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_id TEXT NOT NULL UNIQUE,
@@ -104,6 +108,42 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     return conn
 
 
-def init_db(conn: sqlite3.Connection) -> None:
+def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
+    if mode is not None:
+        if mode not in ("fixture", "real"):
+            raise ValueError("database mode must be fixture or real")
+        existing = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='database_mode'"
+        ).fetchone()
+        recorded = (
+            conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()
+            if existing else None
+        )
+        if recorded is None:
+            tables = ("sources", "events", "event_sources", "sync_runs")
+            for table in tables:
+                found = conn.execute(
+                    f"SELECT name FROM sqlite_master WHERE type='table' AND name='{table}'"
+                ).fetchone()
+                if found and conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                    raise ValueError(
+                        "unmarked legacy database contains data; back it up and migrate "
+                        "explicitly instead of mixing fixture and real records"
+                    )
     conn.executescript(SCHEMA)
+    if mode is not None:
+        row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()
+        if row is None:
+            conn.execute("INSERT INTO database_mode (singleton, mode) VALUES (1, ?)", (mode,))
+        elif row["mode"] != mode:
+            raise ValueError(
+                f"database belongs to {row['mode']} mode; cannot open in {mode} mode"
+            )
     conn.commit()
+
+
+def check_db_mode(conn: sqlite3.Connection, mode: str) -> None:
+    """Fail closed on every request, including after a mode switch at runtime."""
+    row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()
+    if row is None or row["mode"] != mode:
+        raise ValueError("database mode mismatch; do not mix fixture and real data")

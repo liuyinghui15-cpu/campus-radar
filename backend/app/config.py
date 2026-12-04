@@ -19,7 +19,11 @@ except Exception:  # pragma: no cover - dotenv is optional
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_DB_PATH = BACKEND_DIR / "data" / "campus_radar.db"
+DEFAULT_DB_DIR = BACKEND_DIR / "data"
+# The old single-mode default database must not silently become a shared database.
+LEGACY_DB_PATH = DEFAULT_DB_DIR / "campus_radar.db"
+FIXTURE_REFERENCE_NOW = "2026-12-01T00:00:00+08:00"  # v0.1 sample is on Dec 2
+
 
 MODE_REAL = "real"
 MODE_FIXTURE = "fixture"
@@ -60,6 +64,7 @@ class Settings:
     max_messages: int | None
     api_host: str
     api_port: int
+    demo_reference_at: str | None = None
 
     @property
     def fixture_mode(self) -> bool:
@@ -68,29 +73,59 @@ class Settings:
     def mail_ready(self) -> bool:
         return bool(self.mail_address and self.mail_password)
 
-    def require_mail_settings(self) -> None:
+    def require_mail_credentials(self) -> None:
         missing = [
-            name
-            for name, value in (
-                ("MAIL_ADDRESS", self.mail_address),
-                ("MAIL_PASSWORD", self.mail_password),
-                ("MAIL_LOOKBACK_DAYS", self.lookback_days),
-                ("MAIL_MAX_MESSAGES", self.max_messages),
-            )
-            if value in (None, "")
+            name for name, value in (
+                ("MAIL_ADDRESS", self.mail_address), ("MAIL_PASSWORD", self.mail_password)
+            ) if not value
         ]
         if missing:
             raise ConfigError("missing mail settings: " + ", ".join(missing))
+
+    def require_mail_settings(self) -> None:
+        self.require_mail_credentials()
+        missing = [
+            name
+            for name, value in (
+                ("MAIL_LOOKBACK_DAYS", self.lookback_days),
+                ("MAIL_MAX_MESSAGES", self.max_messages),
+            )
+            if value is None
+        ]
+        if missing:
+            raise ConfigError("missing mail settings: " + ", ".join(missing))
+        if self.lookback_days is not None and self.lookback_days <= 0:
+            raise ConfigError("MAIL_LOOKBACK_DAYS must be positive")
+        if self.max_messages is not None and self.max_messages <= 0:
+            raise ConfigError("MAIL_MAX_MESSAGES must be positive")
 
 
 def load_settings(db_path: str | Path | None = None) -> Settings:
     mode = (_env("CAMPUS_RADAR_MODE", MODE_REAL) or MODE_REAL).lower()
     if mode not in (MODE_REAL, MODE_FIXTURE):
         raise ConfigError("CAMPUS_RADAR_MODE must be 'real' or 'fixture'")
-    raw_db = db_path or _env("CAMPUS_RADAR_DB") or str(DEFAULT_DB_PATH)
+    default_db = DEFAULT_DB_DIR / ("fixture.db" if mode == MODE_FIXTURE else "real.db")
+    raw_db = db_path or _env("CAMPUS_RADAR_DB") or str(default_db)
+    db = Path(raw_db).expanduser().resolve()
+    if db == LEGACY_DB_PATH.resolve():
+        raise ConfigError(
+            "legacy campus_radar.db may mix fixture and real data; choose separate "
+            "CAMPUS_RADAR_DB paths and migrate explicitly"
+        )
+    reference = _env("CAMPUS_RADAR_DEMO_NOW", FIXTURE_REFERENCE_NOW) if mode == MODE_FIXTURE else None
+    # Validate the reference even if the caller only uses event detail endpoints.
+    if reference is not None:
+        from datetime import datetime
+
+        try:
+            parsed = datetime.fromisoformat(reference.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                raise ValueError("missing offset")
+        except ValueError as exc:
+            raise ConfigError("CAMPUS_RADAR_DEMO_NOW must be an ISO 8601 datetime with timezone") from exc
     return Settings(
         mode=mode,
-        db_path=Path(raw_db).expanduser(),
+        db_path=db,
         imap_host=_env("MAIL_IMAP_HOST", "imap.exmail.qq.com") or "imap.exmail.qq.com",
         imap_port=_env_int("MAIL_IMAP_PORT", 993) or 993,
         mail_address=_env("MAIL_ADDRESS"),
@@ -100,4 +135,5 @@ def load_settings(db_path: str | Path | None = None) -> Settings:
         max_messages=_env_int("MAIL_MAX_MESSAGES"),
         api_host=_env("API_HOST", "127.0.0.1") or "127.0.0.1",
         api_port=_env_int("API_PORT", 8000) or 8000,
+        demo_reference_at=reference,
     )

@@ -26,7 +26,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         settings = load_settings()
-        settings.require_mail_settings()
+        if settings.fixture_mode:
+            raise ConfigError("fixture mode cannot read a real mailbox")
+        settings.require_mail_credentials()
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return 2

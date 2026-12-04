@@ -72,7 +72,9 @@ def test_same_source_is_not_imported_twice(real_client, monkeypatch):
     assert payload["status"] == "succeeded"
     assert payload["pending_count"] == 0
 
-    events = real_client.get("/api/events").json()
+    events = real_client.get(
+        "/api/events", params={"from": "2026-12-01T00:00:00+08:00"}
+    ).json()
     assert events["total"] == 1
     assert len(events["items"][0]["source_ids"]) == 1
 
@@ -93,7 +95,9 @@ def test_one_source_can_produce_several_events(real_client, monkeypatch):
 
     real_client.post("/api/sync")
     assert wait_for_sync(real_client)["status"] == "succeeded"
-    events = real_client.get("/api/events").json()
+    events = real_client.get(
+        "/api/events", params={"from": "2026-12-01T00:00:00+08:00"}
+    ).json()
     assert events["total"] == 2
     assert all(len(item["source_ids"]) == 1 for item in events["items"])
 
@@ -120,7 +124,9 @@ def test_extraction_unavailable_is_reported_and_retry_recovers(real_client, monk
     status = wait_for_sync(real_client)
     assert status["status"] == "succeeded"
     assert status["pending_count"] == 0
-    assert real_client.get("/api/events").json()["total"] == 1
+    assert real_client.get(
+        "/api/events", params={"from": "2026-12-01T00:00:00+08:00"}
+    ).json()["total"] == 1
 
 
 def test_invalid_extraction_result_is_a_failure(real_client, monkeypatch):

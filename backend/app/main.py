@@ -32,14 +32,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         conn = connect(settings.db_path)
-        init_db(conn)
-        conn.close()
+        try:
+            init_db(conn, settings.mode)
+            if not settings.fixture_mode:
+                from .store import recover_interrupted_runs
+
+                recover_interrupted_runs(conn)
+        finally:
+            conn.close()
         print(
             f"[campus-radar] mode={settings.mode} db={Path(settings.db_path).name} "
             f"mail_configured={'yes' if settings.mail_ready() else 'no'}"
         )
         if settings.fixture_mode:
-            print("[campus-radar] fixture mode: real mailbox sync is disabled")
+            print(
+                "[campus-radar] fixture mode: real mailbox sync is disabled; "
+                f"demo_reference_at={settings.demo_reference_at}"
+            )
         yield
 
     app = FastAPI(

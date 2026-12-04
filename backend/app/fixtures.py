@@ -34,11 +34,12 @@ def _remove_fixture_rows(conn: sqlite3.Connection) -> None:
         (FIXTURE_ACCOUNT,),
     )
     conn.execute("DELETE FROM sources WHERE account = ?", (FIXTURE_ACCOUNT,))
-    conn.execute("DELETE FROM events WHERE id NOT IN (SELECT event_id FROM event_sources)")
+    conn.execute("DELETE FROM events WHERE id LIKE 'fixture-%' AND id NOT IN (SELECT event_id FROM event_sources)")
     conn.commit()
 
 
 def seed(conn: sqlite3.Connection, fixtures_dir: Path | None = None) -> dict[str, str]:
+    init_db(conn, "fixture")
     directory = fixtures_dir or repo_fixtures_dir()
     mail = json.loads((directory / "mail.sample.json").read_text(encoding="utf-8"))
     event = json.loads((directory / "event.sample.json").read_text(encoding="utf-8"))
@@ -107,8 +108,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     settings = load_settings(args.db)
+    if not settings.fixture_mode:
+        parser.error("set CAMPUS_RADAR_MODE=fixture before importing demo data")
     conn = connect(settings.db_path)
-    init_db(conn)
+    init_db(conn, "fixture")
     if args.reset:
         _remove_fixture_rows(conn)
     result = seed(conn, Path(args.fixtures) if args.fixtures else None)
