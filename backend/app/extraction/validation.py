@@ -59,6 +59,18 @@ def _valid_http_url(value: str) -> bool:
         return False
 
 
+_URL_IN_TEXT = re.compile(r'''https?://[^\s<>"']+''', re.IGNORECASE)
+_URL_TRAILING_PUNCTUATION = ".,;:!?，。；：！？"
+
+
+def _source_urls(body: str) -> set[str]:
+    """Return complete URL tokens from body text, not arbitrary substrings."""
+    return {
+        match.rstrip(_URL_TRAILING_PUNCTUATION)
+        for match in _URL_IN_TEXT.findall(body)
+    }
+
+
 def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
     data = _decode(raw)
     items = data.get("items")
@@ -128,7 +140,9 @@ def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
             field = entry["field"]
             if entry["source_id"] != source_id:
                 raise ExtractionValidationError(f"{prefix}.evidence[{evidence_index}] references another source")
-            if field not in FIELDS or not isinstance(quote, str) or not quote.strip() or quote not in body:
+            if not isinstance(field, str) or field not in FIELDS:
+                raise ExtractionValidationError(f"{prefix}.evidence[{evidence_index}].field is invalid")
+            if not isinstance(quote, str) or not quote.strip() or quote not in body:
                 raise ExtractionValidationError(f"{prefix}.evidence[{evidence_index}] quote is not present in source body")
             clean_evidence.append({"source_id": source_id, "field": field, "quote": quote})
 
@@ -154,7 +168,7 @@ def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
         if action_url is not None:
             if not isinstance(action_url, str) or not _valid_http_url(action_url):
                 raise ExtractionValidationError(f"{prefix}.action_url must be a valid http(s) URL or null")
-            if action_url not in links and action_url not in body:
+            if action_url not in links and action_url not in _source_urls(body):
                 raise ExtractionValidationError(f"{prefix}.action_url is not traceable to source text or links")
 
         change_info = item.get("change_info")

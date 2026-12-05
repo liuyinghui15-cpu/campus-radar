@@ -175,6 +175,26 @@ class ExtractionTests(unittest.TestCase):
         with self.assertRaisesRegex(ExtractionValidationError, "not traceable"):
             extract_items(FIXTURE)
 
+        # A URL that is only a prefix of the source link must not be accepted.
+        item["action_url"] = "https://example.invalid/registration"
+        inject([item])
+        with self.assertRaisesRegex(ExtractionValidationError, "not traceable"):
+            extract_items(FIXTURE)
+
+    def test_complete_body_url_is_accepted_without_links_metadata(self):
+        item = activity_item()
+        source = {**FIXTURE, "links": []}
+        inject([item])
+        result = extract_items(source)
+        self.assertEqual(result["items"][0]["action_url"], item["action_url"])
+
+    def test_evidence_field_array_raises_validation_error(self):
+        item = activity_item()
+        item["evidence"][0]["field"] = ["start_at"]
+        inject([item])
+        with self.assertRaisesRegex(ExtractionValidationError, "evidence\\[0\\].field is invalid"):
+            extract_items(FIXTURE)
+
     def test_end_before_start_is_rejected_and_naive_dates_are_rejected(self):
         item = activity_item()
         item["end_at"] = "2026-12-02T18:59:00+08:00"
