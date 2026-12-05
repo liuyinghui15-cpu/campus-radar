@@ -7,6 +7,7 @@ from typing import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from .capabilities import capabilities as capability_snapshot, connections as connection_snapshot
 from .db import connect, check_db_mode, to_timestamp
 from .store import (
     active_run,
@@ -64,6 +65,18 @@ def _sync_status_payload(conn: sqlite3.Connection, request: Request) -> dict:
 @router.get("/healthz")
 def healthz() -> dict:
     return {"ok": True}
+
+
+@router.get("/capabilities")
+def get_capabilities(request: Request) -> dict:
+    return capability_snapshot(request.app.state.settings)
+
+
+@router.get("/connections")
+def get_connections(
+    request: Request, conn: sqlite3.Connection = Depends(get_conn)
+) -> dict:
+    return connection_snapshot(conn, request.app.state.settings)
 
 
 @router.get("/events")
