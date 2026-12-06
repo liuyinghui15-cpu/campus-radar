@@ -98,6 +98,11 @@ def items(
         raise api_error(422, "INVALID_RELEVANCE", "relevance is invalid")
     if user_status is not None and user_status not in USER_STATUSES:
         raise api_error(422, "INVALID_USER_STATUS", "user_status is invalid")
+    for name, value in (("from", from_), ("to", to)):
+        if value is not None and to_timestamp(value) is None:
+            raise api_error(422, "INVALID_TIME_RANGE", f"{name} must be an ISO 8601 date-time")
+    if from_ is not None and to is not None and to_timestamp(from_) >= to_timestamp(to):
+        raise api_error(422, "INVALID_TIME_RANGE", "from must be before to")
     result = list_items(conn, kind=kind, relevance=relevance, user_status=user_status,
                         q=q, start_from=from_, start_to=to, include_inactive=include_inactive)
     return {"items": result, "total": len(result), "last_sync_at": last_success_at(conn),

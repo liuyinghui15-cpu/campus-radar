@@ -39,5 +39,10 @@ def test_items_filters_and_status_update_do_not_bump_revision(client):
 
 def test_items_reject_invalid_filters_and_missing_status_target(client):
     assert client.get("/api/items", params={"kind": "bogus"}).status_code == 422
+    invalid = client.get("/api/items", params={"from": "not-a-date"})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "INVALID_TIME_RANGE"
+    assert client.get("/api/items", params={"from": "2026-12-02T00:00:00+08:00",
+                                            "to": "2026-12-01T00:00:00+08:00"}).status_code == 422
     assert client.patch("/api/items/nope/user-status", json={"user_status": "interested"}).status_code == 404
     assert client.patch("/api/items/nope/user-status", json={"user_status": "bogus"}).status_code == 422
