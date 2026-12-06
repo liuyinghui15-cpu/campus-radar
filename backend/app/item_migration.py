@@ -44,7 +44,7 @@ def migrate_legacy_events(conn: sqlite3.Connection) -> int:
             "SELECT source_id FROM event_sources WHERE event_id = ? ORDER BY source_id", (event["id"],)
         )]
         evidence = json.loads(event["evidence_json"] or "[]")
-        projected = [{"source_id": sources[0], **entry} for entry in evidence] if sources else []
+        projected = [{**entry, "source_id": sources[0]} for entry in evidence] if sources else []
         match = json.loads(event["match_info_json"] or "{}")
         match.setdefault("time_conflict", "unknown")
         match.setdefault("eligibility_status", "unknown")
