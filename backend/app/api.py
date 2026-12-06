@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from .capabilities import capabilities as capability_snapshot, connections as connection_snapshot
 from .db import connect, check_db_mode, to_timestamp
+from .items import KINDS, RELEVANCES, USER_STATUSES, get_item, list_items, set_user_status
 from .store import (
     active_run,
     event_as_dict,
@@ -77,6 +78,49 @@ def get_connections(
     request: Request, conn: sqlite3.Connection = Depends(get_conn)
 ) -> dict:
     return connection_snapshot(conn, request.app.state.settings)
+
+
+@router.get("/items")
+def items(
+    request: Request,
+    kind: str | None = Query(default=None),
+    relevance: str | None = Query(default=None),
+    user_status: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    from_: str | None = Query(default=None, alias="from"),
+    to: str | None = Query(default=None),
+    include_inactive: bool = Query(default=False),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict:
+    if kind is not None and kind not in KINDS:
+        raise api_error(422, "INVALID_KIND", "kind is invalid")
+    if relevance is not None and relevance not in RELEVANCES:
+        raise api_error(422, "INVALID_RELEVANCE", "relevance is invalid")
+    if user_status is not None and user_status not in USER_STATUSES:
+        raise api_error(422, "INVALID_USER_STATUS", "user_status is invalid")
+    result = list_items(conn, kind=kind, relevance=relevance, user_status=user_status,
+                        q=q, start_from=from_, start_to=to, include_inactive=include_inactive)
+    return {"items": result, "total": len(result), "last_sync_at": last_success_at(conn),
+            "data_mode": request.app.state.settings.mode}
+
+
+@router.get("/items/{item_id}")
+def item_detail(item_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    item = get_item(conn, item_id)
+    if item is None:
+        raise api_error(404, "ITEM_NOT_FOUND", "item not found")
+    return item
+
+
+@router.patch("/items/{item_id}/user-status")
+def update_item_status(item_id: str, payload: dict, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    status = payload.get("user_status") if isinstance(payload, dict) else None
+    if status not in USER_STATUSES:
+        raise api_error(422, "INVALID_USER_STATUS", "user_status is invalid")
+    item = set_user_status(conn, item_id, status)
+    if item is None:
+        raise api_error(404, "ITEM_NOT_FOUND", "item not found")
+    return item
 
 
 @router.get("/events")
