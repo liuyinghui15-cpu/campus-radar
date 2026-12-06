@@ -1,6 +1,6 @@
-# 智能模块（C1）
+# 智能模块（C1/C2）
 
-C1 当前提供同步提取模块，纯输入输出，不访问数据库、不登录任何校园来源、不发送提醒。
+C1 提供同步事项提取；C2 提供确定性时间/资格分析与关联候选。均为纯输入输出，不访问数据库、不登录任何校园来源、不发送提醒。C2 不依赖模型。
 
 ## 环境与配置
 
@@ -13,6 +13,19 @@ C1 当前提供同步提取模块，纯输入输出，不访问数据库、不�
   - `CAMPUS_RADAR_LLM_MODEL`：模型名。
   - `CAMPUS_RADAR_LLM_API_KEY`：密钥。仅放本地环境/密钥管理，不提交仓库。
 - 新增依赖：无。环境变量由 B 决定是否纳入统一 `.env.example`/配置，不在本轮修改共享配置。
+
+## C2 规则匹配 API
+
+```python
+from app.matching import analyze_item, suggest_item_links
+
+match_info = analyze_item(item, context)
+link_proposal = suggest_item_links(draft, candidates)
+```
+
+`analyze_item` 返回 Item 的 `match_info` 形状：`time_conflict` 为 `free/conflict/unknown`，`eligibility_status` 为 `eligible/ineligible/unknown`，并附 `reasons`。实现保守：缺明确开始/结束时间始终 `unknown`；只有与有效 `confirmed` 区间明确重叠才报 `conflict`；没有重叠时，只有调用方明确传 `schedule_coverage_complete=True` 才可报 `free`。该布尔值是契约 context 的扩展提示，意为传入的 `schedule_entries` 已覆盖需要比较的全部安排。暂定/格式错误/未知状态的安排覆盖会让结论保持 `unknown`。资格判断当前一律保守为 `unknown`，自由文本背景不足以自动证明符合或不符合。`commute_buffer_minutes` 仅作为用户偏好提示，不当作真实路线时间。
+
+`suggest_item_links` 返回 `{related_item_ids,change_type,reasons,review_status}`。它只输出由 B 提供、唯一匹配的候选 ID（或 draft 显式指定且候选集中存在的 ID）；相似标题只给提示，不建立链接。候选关联仍是待人工核对提案，不会修改已确认日程。
 
 ## API
 
@@ -41,13 +54,19 @@ finally:
 
 ## 从 backend 目录运行
 
-在当前仓库根目录（main 尚无 B 的 backend）执行：
+从仓库根目录运行全套 C1/C2 智能离线用例：
 
 ```powershell
-python -m unittest backend.tests.intelligence.test_extraction -v
+python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching -v
 ```
 
-B 集成后，从 `backend/` 目录执行 `python -m unittest tests.intelligence.test_extraction -v` 及其既有测试，见 HANDOFF。
+也可进入 `backend/` 目录运行：
+
+```powershell
+python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching -v
+```
+
+再按 B 的开发依赖运行 `python -m pytest -q`。
 
 ## 数据与安全边界
 
