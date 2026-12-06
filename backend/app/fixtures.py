@@ -34,6 +34,7 @@ def _remove_fixture_rows(conn: sqlite3.Connection) -> None:
         (FIXTURE_ACCOUNT,),
     )
     conn.execute("DELETE FROM sources WHERE account = ?", (FIXTURE_ACCOUNT,))
+    conn.execute("DELETE FROM items WHERE id LIKE 'item_legacy_fixture-%'")
     conn.execute("DELETE FROM events WHERE id LIKE 'fixture-%' AND id NOT IN (SELECT event_id FROM event_sources)")
     conn.commit()
 
@@ -97,6 +98,9 @@ def seed(conn: sqlite3.Connection, fixtures_dir: Path | None = None) -> dict[str
         (event["id"], mail["source_id"]),
     )
     conn.commit()
+    from .item_migration import migrate_legacy_events
+
+    migrate_legacy_events(conn)
     return {"source_id": mail["source_id"], "event_id": event["id"]}
 
 
