@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-06｜B2 第二批：旧活动投影与 items 查询（独立分支）
+
+- 从已包含 PR #3、#4 的 `origin/main` 新建 `codex/backend-b2-items`；C 的修复由 C 提交，本分支不修改其提取模块。
+- 新增 `items`、`item_sources` 表；旧库首次升级前用 SQLite backup API 保存同目录的 `<db>.pre-items-v02.bak`。重复初始化不会覆盖备份；若备份存在但升级未完成则拒绝继续，需要人工检查/恢复。回滚前停服务，将备份恢复到原 DB 路径并保留备份，勿在服务运行时直接复制 WAL 文件。
+- 历史及后来写入的旧活动会投影为 `item_legacy_<event_id>`，保留旧 `/api/events`、来源及同步接口；fixture 仍保留原日期和显式演示参照时间。`GET /api/items` 支持 kind/relevance/user_status/q/from/to/include_inactive，详情及 PATCH user-status 已实现；来源内容变动递增事项 revision，用户状态变化不增加来源版本。
+- **范围如实**：尚未将 C 的 `extract_items` 接入 B 的同步写库，因此任务/校园事务等尚不会由邮件进入 items；`capabilities.features.items` 仍是 `not_implemented`，避免 A 把局部活动投影视为完整统一事项能力。`schedule`、偏好、发送与持久提醒也尚未完成。真实邮箱和模型调用均未验证。
+- 下一步：独立增量接入 `extract_items`、多类型事项去重/版本及旧 activity 投影，再将 items 能力标 ready；随后做个人偏好及时间段。邮件发送和持久提醒仍属 B3。
+
+---
+
 ## 2026-12-04｜B2 首批：capabilities 与 connections（待复审）
 
 - 基于合并后的 `main` `b3423f1` 新建 `codex/backend-b2-capabilities-connections`。

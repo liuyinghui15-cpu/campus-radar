@@ -221,6 +221,9 @@ def save_events_for_source(
         "DELETE FROM events WHERE id NOT IN (SELECT event_id FROM event_sources)"
     )
     conn.commit()
+    from .item_migration import migrate_legacy_events
+
+    migrate_legacy_events(conn)
     return len(valid), skipped
 
 

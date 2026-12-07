@@ -73,6 +73,8 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 
 | 接口 | 说明 |
 |---|---|
+| `GET /api/items` / `GET /api/items/{id}` | v0.2 事项查询：当前仅旧活动投影；列表支持 `kind`、`relevance`、`user_status`、`q`、`from`、`to`、`include_inactive` |
+| `PATCH /api/items/{id}/user-status` | `{user_status}`，允许 undecided/interested/ignored/completed；旧活动同步更新旧状态，来源 revision 不因用户操作变化 |
 | `GET /api/events` | `q`（名称/地点不区分大小写子串）、`category`（精确）、`from`（含）、`to`（不含），返回 `{items,total,last_sync_at,mode,demo_reference_at}` |
 | `GET /api/events/{id}` | 单个活动，未找到 404 |
 | `GET /api/sources/{source_id}` | 来源邮件：主题、`sent_at`、`received_at`、**完整** `body_text`、`links` |
@@ -81,8 +83,7 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：仅已运行的旧活动/来源能力为 `ready`；items、schedule、recommend、chat、notifications、email_push、web_push、wechat 为 `not_implemented` |
 | `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 
-B2 首批仅新增 capabilities 和 connections；items、preferences、schedule 待下一批次，
-B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
+B2 第二批新增 items 表、旧活动投影及查询/状态操作；**尚未**将 C 的 `extract_items` 接入同步，因此邮件任务等不会进入 items，capabilities 的 `items` 仍为 `not_implemented`。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 后续实现，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
 在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；
 配置缺失为 `not_configured`，正在同步为 `syncing`，最近同步失败为 `error`，
 成功且范围明确的同步才报告 `connected`。当读取范围内确实没有消息，会在

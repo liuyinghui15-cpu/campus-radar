@@ -77,6 +77,44 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     sources_seen INTEGER NOT NULL DEFAULT 0,
     events_written INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS items (
+    id TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+    kind TEXT NOT NULL,
+    relevance TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    category TEXT,
+    start_at TEXT,
+    start_ts REAL,
+    end_at TEXT,
+    due_at TEXT,
+    due_ts REAL,
+    venue TEXT,
+    eligibility_text TEXT,
+    action_url TEXT,
+    lifecycle_status TEXT NOT NULL DEFAULT 'active',
+    review_status TEXT NOT NULL DEFAULT 'ready',
+    review_reasons_json TEXT NOT NULL DEFAULT '[]',
+    user_status TEXT NOT NULL DEFAULT 'undecided',
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    change_info_json TEXT,
+    match_info_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_items_start ON items (start_ts);
+CREATE INDEX IF NOT EXISTS idx_items_due ON items (due_ts);
+CREATE INDEX IF NOT EXISTS idx_items_kind ON items (kind);
+CREATE INDEX IF NOT EXISTS idx_items_user_status ON items (user_status);
+
+CREATE TABLE IF NOT EXISTS item_sources (
+    item_id TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    PRIMARY KEY (item_id, source_id),
+    FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE,
+    FOREIGN KEY (source_id) REFERENCES sources(source_id) ON DELETE CASCADE
+);
 """
 
 
@@ -119,8 +157,10 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
             conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()
             if existing else None
         )
+        if recorded is not None and recorded["mode"] != mode:
+            raise ValueError(f"database belongs to {recorded['mode']} mode; cannot open in {mode} mode")
         if recorded is None:
-            tables = ("sources", "events", "event_sources", "sync_runs")
+            tables = ("sources", "events", "event_sources", "sync_runs", "items", "item_sources")
             for table in tables:
                 found = conn.execute(
                     f"SELECT name FROM sqlite_master WHERE type='table' AND name='{table}'"
@@ -130,6 +170,9 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
                         "unmarked legacy database contains data; back it up and migrate "
                         "explicitly instead of mixing fixture and real records"
                     )
+    from .item_migration import backup_before_items_upgrade, migrate_legacy_events
+
+    backup_before_items_upgrade(conn)
     conn.executescript(SCHEMA)
     if mode is not None:
         row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()
@@ -140,6 +183,7 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
                 f"database belongs to {row['mode']} mode; cannot open in {mode} mode"
             )
     conn.commit()
+    migrate_legacy_events(conn)
 
 
 def check_db_mode(conn: sqlite3.Connection, mode: str) -> None:

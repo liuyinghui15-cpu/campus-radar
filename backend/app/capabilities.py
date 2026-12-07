@@ -15,9 +15,11 @@ B2_FEATURES = (
 
 
 def capabilities(settings: Settings) -> dict:
-    # C's extraction API exists, but B's items API and storage do not yet.
-    # A missing model or a configured password cannot turn an absent endpoint ready.
+    # Item endpoints currently project legacy activities; multi-kind ingestion is pending.
+    # Do not advertise the unified items feature ready until tasks can enter storage.
     features = {feature: "not_implemented" for feature in B2_FEATURES}
+    # Item endpoints currently project legacy activities; multi-kind ingestion is pending.
+    # Do not advertise the unified items feature ready until tasks can enter storage.
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
     return {
