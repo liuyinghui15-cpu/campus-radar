@@ -1,23 +1,95 @@
 import {items,sources,course,findItem,escapeHTML as e} from './data.js';
 import {initGallery} from './gallery.js';
-import {api,apiMode} from '../api';
+import {api,apiMode,currentReadEndpoint} from '../api';
 
 // Preserve the approved preview renderer; only lifecycle and API transport are adapted.
 export function mountApprovedPreview(){
 const lifecycle = new AbortController();
-let disposed=false,requestVersion=0,searchTimer=0,pollTimer=0,snapshot=null,apiLoading=apiMode,apiError='';
+let disposed=false,requestVersion=0,searchTimer=0,pollTimer=0,snapshot=null,apiLoading=apiMode,apiError='',capabilities=null;
+let detailItem=null,detailLoading=false,detailError='',detailVersion=0,sourceVersion=0,sourceLoading=false,sourceError='',sourceWarning='',activeSource='';
 if(apiMode){items.splice(0);for(const key of Object.keys(sources))delete sources[key];}
+function paintInbox(){
+ if(disposed||state.page!=='inbox')return;
+ const search=document.querySelector('#inbox-search'),focused=document.activeElement===search,position=search?.selectionStart;
+ renderInbox();
+ if(focused){const next=document.querySelector('#inbox-search');next?.focus({preventScroll:true});try{next?.setSelectionRange(position,position);}catch{}}
+}
 async function loadApi(){
- const version=++requestVersion;apiLoading=true;apiError='';render();
+ const version=++requestVersion;apiLoading=true;apiError='';detailVersion++;sourceVersion++;state.sourceOpen=false;detailItem=null;detailError='';detailLoading=false;
+ if(state.page==='inbox')paintInbox();else render();
  try{
-  await api.capabilities();
+  capabilities=await api.capabilities();
   const [result,status]=await Promise.all([api.list(state.query),api.syncStatus()]);
   if(disposed||version!==requestVersion)return;
   items.splice(0,items.length,...result.items);Object.assign(sources,result.sources);snapshot=status;
   const labels={undecided:'待处理',interested:'已关注',ignored:'已忽略',completed:'已完成'};
+  for(const key of Object.keys(state.statuses))delete state.statuses[key];
   for(const item of items)state.statuses[item.id]=labels[item.userStatus]||'待处理';
  }catch(error){if(disposed||version!==requestVersion)return;apiError=error.message;items.splice(0);}
- finally{if(!disposed&&version===requestVersion){apiLoading=false;render();}}
+ finally{
+  if(!disposed&&version===requestVersion){
+   apiLoading=false;if(state.page==='inbox')paintInbox();else render();
+   if(state.page==='inbox'&&!apiError){
+    const routeId=!state.query&&location.hash.startsWith('#inbox/')?decodeURIComponent(location.hash.slice(7)):null;
+    const first=filteredItems()[0];
+    if(routeId||first)void loadDetail(routeId||first.id);
+   }
+  }
+ }
+}
+async function loadDetail(id){
+ const version=++detailVersion;sourceVersion++;state.selected=id;state.sourceOpen=false;detailItem=null;detailLoading=true;detailError='';sourceError='';
+ paintInbox();
+ try{
+  const item=await api.detail(id);
+  if(disposed||version!==detailVersion)return;
+  for(const sourceId of item.sourceIds||[])if(!sources[sourceId])sources[sourceId]={label:'来源待载入',type:'未知',subject:'',sent:'发送时间未知',body:''};
+  if(item.source){try{const source=await api.source(item.source);if(disposed||version!==detailVersion)return;sources[item.source]=source;}catch(error){if(disposed||version!==detailVersion)return;sourceError=error.message;}}
+  if(disposed||version!==detailVersion)return;
+  const index=items.findIndex(value=>value.id===id);if(index>=0)items[index]=item;
+  detailItem=item;
+ }catch(error){if(disposed||version!==detailVersion)return;detailError=error.message;}
+ finally{if(!disposed&&version===detailVersion){detailLoading=false;paintInbox();}}
+}
+function refreshApiSelection(){
+ if(!apiMode)return;
+ const first=filteredItems()[0];detailItem=null;detailVersion++;state.sourceOpen=false;
+ if(first)void loadDetail(first.id);else{state.selected=null;paintInbox();}
+}
+async function openApiSource(quote='',id='',force=false){
+ if(!detailItem)return;
+ const sourceId=id||detailItem.source,version=++sourceVersion;
+ state.quote=quote;state.sourceOpen=true;activeSource=sourceId;sourceError='';sourceWarning='';sourceLoading=true;paintInbox();
+ if(!sourceId||!detailItem.sourceIds?.includes(sourceId)){
+  sourceLoading=false;sourceError='未提供可核查的关联来源。';paintInbox();return;
+ }
+ try{
+  if(force||!sources[sourceId]?.body)sources[sourceId]=await api.source(sourceId);
+  if(disposed||version!==sourceVersion)return;
+  if(quote&&!sources[sourceId].body.includes(quote))sourceWarning='该引文未出现在此来源正文中，请核对提取结果。';
+ }catch(error){if(disposed||version!==sourceVersion)return;sourceError=error.message;}
+ finally{if(!disposed&&version===sourceVersion){sourceLoading=false;paintInbox();requestAnimationFrame(()=>{document.querySelector('[data-source-close]')?.focus({preventScroll:true});document.querySelector('.source-body mark')?.scrollIntoView({block:'nearest'});});}}
+}
+function apiSourceHTML(){
+ const source=sources[activeSource];
+ const body=sourceLoading?'<div class="empty" role="status">正在读取来源…</div>':sourceError?`<div class="empty" role="alert"><p>${e(sourceError)}</p><button class="text-link" data-source-retry>重试来源 ↗</button></div>`:source?`<div class="source-kind">${e(source.type)} <span>· ${snapshot?.mode==='fixture'?'API 合成资料':'API 来源'}</span></div><h3>${e(source.subject)}</h3><p class="source-date">${e(source.label)}<br>${e(source.sent)}</p><div class="source-body">${state.quote&&source.body.includes(state.quote)?source.body.split(state.quote).map(e).join(`<mark>${e(state.quote)}</mark>`):e(source.body)}</div><p class="source-info">${e(sourceWarning||'来源正文 · 引文按对应来源核查')}</p>`:'';
+ return `<aside class="source-panel" aria-label="来源原文"><div class="source-panel-top"><span>${icon('document')} 来源原文</span><button class="close-source" data-source-close aria-label="关闭原文">×</button></div><div class="source-content">${body}</div></aside>`;
+}
+function apiDetailHTML(item){
+ const task=item.rawKind==='learning_task',activity=item.rawKind==='activity';
+ const firstLabel=task?'提交截止':item.rawKind==='teaching_change'?'教学安排时间':activity?'活动时间':'事项时间';
+ const firstValue=task?(item.due||'截止时间待确认'):(item.start?`${item.date} ${item.time||''}`:'开始时间待确认');
+ const lifecycleLabel=({active:'有效',scheduled:'有效',cancelled:'已取消',ended:'已结束',unknown:'状态未知'})[item.lifecycle]||'状态未知';
+ const reviewTitle=item.lifecycle==='cancelled'?'事项已取消':item.lifecycle==='ended'?'事项已结束':item.conflict?'时间冲突，需要核对':item.reviewStatus==='needs_review'?'还有信息需要确认':'提取已整理，个人匹配需单独核查';
+ const reasons=[...new Set([...item.review,...(item.matchReasons||[])])];
+ if(item.timeConflict==='unknown')reasons.push('时间冲突未知，不能视为无冲突');
+ if(item.eligibilityStatus==='unknown')reasons.push('资格背景未知，需自行核对');
+ if(item.eligibilityStatus==='ineligible')reasons.push('现有分析提示资格不符合，请核对个人资料与原文条件');
+ let externalUrl=null;try{const url=new URL(item.actionUrl);if(['http:','https:'].includes(url.protocol))externalUrl=url.href;}catch{}
+ const source=sources[item.source]||sources[''];
+ const statusLabels={undecided:'待处理',interested:'已关注',ignored:'已忽略',completed:'已完成'};
+ const facts=[[firstLabel,firstValue],['地点',item.venue||'原文未提供'],[activity?'报名截止':task?'提交入口':'截止时间',task?(externalUrl?'原文提供入口':'原文未提供'):(item.due||'原文未提供')],[activity?'参加条件':'适用条件',item.eligibility||'尚未明确']];
+ return `<div class="detail-toolbar"><button class="mobile-back" data-list-back>← 返回列表</button><span class="toolbar-folder">${icon('inbox')}<span>全部来信</span><span class="toolbar-slash">/</span>${e(item.category)}</span><label><span class="sr-only">个人状态</span><select class="status-control" id="user-status" aria-label="个人状态" disabled title="个人状态保存暂未开放"><option>${e(statusLabels[item.userStatus]||'未知状态')}</option></select></label></div><div class="detail-content"><div class="document-sender"><span class="sender-avatar">${source.type==='邮箱'?'通':'校'}</span><div><strong>${e(source.label)}</strong><span>${e(source.sent)} <i>·</i> ${snapshot?.mode==='fixture'?'API 合成资料':'API 来源'}</span></div></div><h2>${e(item.title)}</h2><p class="detail-intro">${e(item.summary)}</p><section class="extracted-section"><div class="section-top"><h3>事项信息</h3><span>${icon('spark')} ${item.reviewStatus==='needs_review'?'待核对':item.reviewStatus==='ready'?'已整理':'核对状态未知'}</span></div><div class="detail-facts">${facts.map(([label,value],i)=>`<dl class="fact"><dt>${icon(['calendar','document','circle','check'][i])}${label}</dt><dd>${e(value)}</dd></dl>`).join('')}</div></section><div class="review-note">${icon('circle')}<div><span class="review-title">${reviewTitle}</span>${reasons.map(reason=>`<p>${e(reason)}</p>`).join('')}</div></div><section class="evidence-section"><div class="evidence-heading"><h3>来源依据</h3><span>查看原文 ${icon('arrow')}</span></div>${item.evidence.map((evidence,index)=>`<button class="evidence" data-evidence="${index}" type="button"><span class="field-label">${e(evidence.field)}</span><q>${e(evidence.quote)}</q><span class="arrow">↗</span></button>`).join('')}${!item.evidence.length?'<p class="quiet-note">未提供提取引文，请核查完整原文。</p>':''}</section><div class="detail-actions">${externalUrl?`<a class="secondary" href="${e(externalUrl)}" target="_blank" rel="noopener noreferrer">打开原入口 ↗</a>`:'<button class="secondary" disabled>没有可用入口</button>'}<button class="primary" data-plan="${e(item.id)}" disabled>预览安排 ${icon('arrow')}</button><button class="secondary" data-source>${icon('link')} 完整原文</button></div>${item.sourceIds.length>1?`<div class="detail-footnote">关联来源：${item.sourceIds.map((id,index)=>`<button class="text-link" data-source-id="${e(id)}">原文 ${index+1}</button>`).join(' · ')}</div>`:''}<p class="detail-footnote">版本 ${item.revision??'未知'} · ${e(lifecycleLabel)} · 仅查看；安排保存、报名与提醒未接入。</p></div>`;
 }
 async function syncApi(){
  if(snapshot?.status==='running')return;
@@ -30,7 +102,7 @@ function pollSync(){
 }
 function apiUnavailable(){
  const title=({today:'今日',calendar:'日程',muse:'Muse',settings:'设置'})[state.page]||'';
- main.innerHTML=`<section class="page">${pageHeading('',title,'')}<div class="empty">当前只接入已验证的活动与来源接口。此页面的数据能力将在后续批次接入。</div></section>`;
+ main.innerHTML=`<section class="page">${pageHeading('',title,'')}<div class="empty">此功能尚未开放。你可以先在来信中查看事项及原文。</div></section>`;
 }
 
 const main=document.querySelector('#main');
@@ -50,10 +122,10 @@ function navigate(hash){if(location.hash===hash)route();else location.hash=hash;
 function route(){
  destroyGallery?.();destroyGallery=null;state.sourceOpen=false;
  const [page,id]=location.hash.slice(1).split('/');state.page=['home','today','inbox','calendar','muse','settings'].includes(page)?page:'home';
- if(state.page==='inbox'&&id){state.selected=apiMode?id:findItem(id).id;state.mobileDetail=true;}else state.mobileDetail=false;
+ if(state.page==='inbox'&&id){state.selected=apiMode?decodeURIComponent(id):findItem(id).id;state.mobileDetail=true;}else state.mobileDetail=false;
  document.body.dataset.page=state.page;
  document.querySelectorAll('[data-page]').forEach(link=>{if(link.dataset.page===state.page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
- render();window.scrollTo(0,0);
+ render();window.scrollTo(0,0);if(apiMode&&state.page==='inbox'&&!apiLoading&&!apiError){const candidate=id?decodeURIComponent(id):filteredItems()[0]?.id;if(candidate)void loadDetail(candidate);}
 }
 function render(){if(apiMode&&!['home','inbox'].includes(state.page)){apiUnavailable();return;}({home:renderHome,today:renderToday,inbox:renderInbox,calendar:renderCalendar,muse:renderMuse,settings:renderSettings}[state.page])();}
 function renderHome(){
@@ -66,21 +138,22 @@ function renderToday(){
 }
 function filteredItems(){return items.filter(item=>(state.filter==='全部'||item.kind===state.filter)&&(state.statusFilter==='全部状态'||(state.statuses[item.id]||'待处理')===state.statusFilter)&&[item.title,item.summary,item.venue||'',sources[item.source].label].join(' ').toLowerCase().includes(state.query.toLowerCase().trim()));}
 function renderInbox(){
- const matches=apiLoading||apiError?[]:filteredItems();if(matches.length&&!matches.some(item=>item.id===state.selected))state.selected=matches[0].id;
- const selected=matches.length?findItem(state.selected):null;
- main.innerHTML=`<section class="page inbox-page"><div class="inbox-workspace">${sidebarHTML()}<div class="workspace-main">${pageHeading('','来信','')}<div class="reader ${state.mobileDetail?'mobile-detail':''} ${state.sourceOpen&&selected?'source-open':''}"><aside class="inbox-list" aria-label="来信列表"><label class="searchbox">${searchIcon}<input id="inbox-search" type="search" aria-label="搜索来信" placeholder="搜索来信…" value="${e(state.query)}"></label><div class="filters" role="group" aria-label="事项类别">${['全部','活动','任务','通知'].map(filter=>`<button type="button" data-filter="${filter}" aria-pressed="${filter===state.filter}">${filter}</button>`).join('')}</div><div class="list-summary"><span>${matches.length} 封来信</span><label><span class="sr-only">个人状态筛选</span><select id="status-filter" aria-label="个人状态筛选">${['全部状态','待处理','已关注','已忽略','已完成'].map(s=>`<option ${state.statusFilter===s?'selected':''}>${s}</option>`).join('')}</select></label></div><div class="list-rows">${matches.length?matches.map(item=>`<button class="mail-row" type="button" data-item="${item.id}" aria-pressed="${item.id===state.selected}"><span class="mail-row-top"><span class="sender-mark ${item.kind==='任务'?'task':item.kind==='通知'?'notice':''}">${icon(item.kind==='任务'?'document':item.kind==='通知'?'book':'calendar')}</span><span class="sender-name">${e(sources[item.source].label.replace('合成',''))}</span><time>${e(item.date.split(' · ')[0])}</time></span><h2>${e(item.title)}</h2><p class="mail-excerpt">${e(item.summary)}</p><span class="mail-row-bottom"><span class="type-label">${e(item.category)}</span><span>${item.conflict?'有时间冲突':item.time?'时间已提取':'需核对'}</span></span></button>`).join(''):apiLoading?'<div class="empty" role="status">正在读取来信…</div>':apiError?`<div class="empty" role="alert"><p>${e(apiError)}</p><button class="text-link" data-api-retry>重新读取 ↗</button></div>`:'<div class="empty"><p>没有找到这类来信。</p><button class="text-link" data-reset>清除筛选 ↗</button></div>'}</div><div class="list-end">${apiMode?"API 活动兼容视图 · 未切换为演示数据":"已显示全部合成来信"}</div></aside><article class="detail" aria-label="事项详情">${selected?detailHTML(selected):'<div class="empty">试试其他关键词或分类。</div>'}</article>${state.sourceOpen&&selected?sourceHTML(selected):''}</div></div></div></section>`;
+ const matches=apiLoading||apiError?[]:filteredItems();if(!apiMode&&matches.length&&!matches.some(item=>item.id===state.selected))state.selected=matches[0].id;
+ const selected=apiMode?detailItem:(matches.length?findItem(state.selected):null);
+ main.innerHTML=`<section class="page inbox-page"><div class="inbox-workspace">${sidebarHTML()}<div class="workspace-main">${pageHeading('','来信','')}<div class="reader ${state.mobileDetail?'mobile-detail':''} ${state.sourceOpen&&selected?'source-open':''}"><aside class="inbox-list" aria-label="来信列表"><label class="searchbox">${searchIcon}<input id="inbox-search" type="search" aria-label="搜索来信" placeholder="搜索来信…" value="${e(state.query)}"></label><div class="filters" role="group" aria-label="事项类别">${['全部','活动','任务','通知'].map(filter=>`<button type="button" data-filter="${filter}" aria-pressed="${filter===state.filter}">${filter}</button>`).join('')}</div><div class="list-summary"><span>${matches.length} 封来信</span><label><span class="sr-only">个人状态筛选</span><select id="status-filter" aria-label="个人状态筛选">${['全部状态','待处理','已关注','已忽略','已完成'].map(s=>`<option ${state.statusFilter===s?'selected':''}>${s}</option>`).join('')}</select></label></div><div class="list-rows">${matches.length?matches.map(item=>`<button class="mail-row" type="button" data-item="${e(item.id)}" aria-pressed="${item.id===state.selected}"><span class="mail-row-top"><span class="sender-mark ${item.kind==='任务'?'task':item.kind==='通知'?'notice':''}">${icon(item.kind==='任务'?'document':item.kind==='通知'?'book':'calendar')}</span><span class="sender-name">${e(sources[item.source].label.replace('合成',''))}</span><time>${e(item.date.split(' · ')[0])}</time></span><h2>${e(item.title)}</h2><p class="mail-excerpt">${e(item.summary)}</p><span class="mail-row-bottom"><span class="type-label">${e(item.category)}</span><span>${apiMode&&item.reviewStatus==='needs_review'?'待核对':item.conflict?'有时间冲突':item.time?'时间已提取':'需核对'}</span></span></button>`).join(''):apiLoading?'<div class="empty" role="status">正在读取来信…</div>':apiError?`<div class="empty" role="alert"><p>${e(apiError)}</p><button class="text-link" data-api-retry>重新读取 ↗</button></div>`:'<div class="empty"><p>没有找到这类来信。</p><button class="text-link" data-reset>清除筛选 ↗</button></div>'}</div><div class="list-end">${apiMode?`${currentReadEndpoint()==='events'?'旧活动兼容视图':capabilities?.features.items!=='ready'?'当前来源仅提供活动，其他类别尚未接入':'已接入事项读取'}`:"已显示全部合成来信"}</div></aside><article class="detail" aria-label="事项详情">${apiMode&&apiError?`<div class="empty" role="alert"><button class="mobile-back" data-list-back>← 返回列表</button><p>${e(apiError)}</p><button class="text-link" data-api-retry>重新读取 ↗</button></div>`:apiMode&&(detailLoading||apiLoading)?'<div class="empty" role="status"><button class="mobile-back" data-list-back>← 返回列表</button>正在读取详情…</div>':apiMode&&detailError?`<div class="empty" role="alert"><button class="mobile-back" data-list-back>← 返回列表</button><p>${e(detailError)}</p><button class="text-link" data-detail-retry>重试详情 ↗</button></div>`:selected?detailHTML(selected):'<div class="empty">试试其他关键词或分类。</div>'}</article>${state.sourceOpen&&selected?sourceHTML(selected):''}</div></div></div></section>`;
  const search=document.querySelector('#inbox-search');search.addEventListener('input',()=>{state.query=search.value;state.sourceOpen=false;if(apiMode){clearTimeout(searchTimer);searchTimer=setTimeout(loadApi,250);return;}const start=search.selectionStart;renderInbox();const next=document.querySelector('#inbox-search');next.focus({preventScroll:true});if(next.type==='text')next.setSelectionRange(start,start);});
- document.querySelector('#status-filter').onchange=event=>{state.statusFilter=event.target.value;state.sourceOpen=false;renderInbox();};
- if(apiMode){const control=document.querySelector('#user-status');if(control){control.disabled=true;control.title='旧活动接口不支持保存个人状态';}}
+ document.querySelector('#status-filter').onchange=event=>{state.statusFilter=event.target.value;state.sourceOpen=false;renderInbox();refreshApiSelection();};
+ if(apiMode){const control=document.querySelector('#user-status');if(control){control.disabled=true;control.title='个人状态保存暂未开放';}}
  document.querySelector('#user-status')?.addEventListener('change',event=>{state.statuses[state.selected]=event.target.value;const sidebar=document.querySelector('.workspace-sidebar');if(sidebar)sidebar.outerHTML=sidebarHTML();toast('已在本次演示中更新个人状态');});
 }
 function detailHTML(item){
+ if(apiMode)return apiDetailHTML(item);
  let externalUrl=null;
  if(apiMode&&item.actionUrl){try{const url=new URL(item.actionUrl);if(['http:','https:'].includes(url.protocol))externalUrl=url.href;}catch{}}
  return `<div class="detail-toolbar"><button class="mobile-back" data-list-back>← 返回列表</button><span class="toolbar-folder">${icon('inbox')}<span>全部来信</span><span class="toolbar-slash">/</span>${e(item.category)}</span><label><span class="sr-only">个人状态</span><select class="status-control" id="user-status" aria-label="个人状态">${['待处理','已关注','已忽略','已完成'].map(s=>`<option ${(state.statuses[item.id]||'待处理')===s?'selected':''}>${s}</option>`).join('')}</select></label></div><div class="detail-content"><div class="document-sender"><span class="sender-avatar">${sources[item.source].type==='邮箱'?'通':'校'}</span><div><strong>${e(sources[item.source].label.replace('合成',''))}</strong><span>${e(sources[item.source].sent)} <i>·</i> ${apiMode?(snapshot?.mode==='fixture'?'API 合成资料':'API 来源'):'合成资料'}</span></div></div><h2>${e(item.title)}</h2><p class="detail-intro">${e(item.summary)}</p><section class="extracted-section"><div class="section-top"><h3>事项信息</h3><span>${icon('spark')} 已整理</span></div><div class="detail-facts"><dl class="fact"><dt>${icon('calendar')}${item.kind==='任务'?'提交截止':'活动时间'}</dt><dd>${e(item.kind==='任务'?item.due:item.date)}${item.time?`<span>${e(item.time)}</span>`:item.kind!=='任务'?'<span>未提供完整时段</span>':''}</dd></dl><dl class="fact"><dt>${icon('document')}地点</dt><dd>${e(item.venue||'原文未提供')}</dd></dl><dl class="fact"><dt>${icon('circle')}${item.kind==='任务'?'提交入口':'报名截止'}</dt><dd>${e(item.kind==='任务'?'原文未提供':item.due||'原文未提供')}</dd></dl><dl class="fact"><dt>${icon('check')}参加条件</dt><dd>${e(item.eligibility||'尚未明确')}</dd></dl></div></section><div class="review-note">${icon('circle')}<div><span class="review-title">${item.conflict?'时间冲突，需要核对':item.review.length?'还有信息需要确认':'尚未完成个人匹配核查'}</span>${item.review.map(reason=>`<p>${e(reason)}</p>`).join('')}</div></div><section class="evidence-section"><div class="evidence-heading"><h3>来源依据</h3><span>查看原文 ${icon('arrow')}</span></div>${item.evidence.map((evidence,index)=>`<button class="evidence" data-evidence="${index}" type="button"><span class="field-label">${e(evidence.field)}</span><q>${e(evidence.quote)}</q><span class="arrow">↗</span></button>`).join('')}</section><div class="detail-actions">${apiMode?(externalUrl?`<a class="secondary" href="${e(externalUrl)}" target="_blank" rel="noopener noreferrer">打开原入口 ↗</a>`:'<button class="secondary" disabled>没有可用入口</button>'):""}<button class="primary" data-plan="${item.id}" ${apiMode||!item.start?'disabled':''}>预览安排 ${icon('arrow')}</button><button class="secondary" data-source>${icon('link')} 完整原文</button></div><p class="detail-footnote">${apiMode?'当前仅查看来源；安排保存、报名与提醒未接入。':item.kind==='任务'?'仅有截止时间，暂不分配工作时段。':!item.start?'时间未知，暂不能安排确定时段。':'演示安排不会创建真实报名或提醒。'}</p></div>`;
 }
-function sourceHTML(item){const source=sources[item.source];const highlighted=state.quote&&source.body.includes(state.quote)?source.body.split(state.quote).map(e).join(`<mark>${e(state.quote)}</mark>`):e(source.body);return `<aside class="source-panel" aria-label="来源原文"><div class="source-panel-top"><span>${icon('document')} 来源原文</span><button class="close-source" data-source-close aria-label="关闭原文">×</button></div><div class="source-content"><div class="source-kind">${e(source.type)} <span>· ${apiMode?(snapshot?.mode==='fixture'?'API 合成资料':'API 来源'):'合成资料'}</span></div><h3>${e(source.subject.replace('[合成] ',''))}</h3><p class="source-date">${e(source.label)}<br>${e(source.sent)}</p><div class="source-body">${highlighted}</div><p class="source-info">${apiMode?'来源正文 · 引文按原文高亮':'完整合成正文 · 引文按原文高亮<br>example.invalid 为演示入口。'}</p></div></aside>`;}
-function openSource(quote=''){state.quote=quote;state.sourceOpen=true;renderInbox();requestAnimationFrame(()=>{const close=document.querySelector('[data-source-close]');close?.focus({preventScroll:true});document.querySelector('.source-body mark')?.scrollIntoView({block:'nearest',behavior:'smooth'});});}
+function sourceHTML(item){if(apiMode)return apiSourceHTML();const source=sources[item.source];const highlighted=state.quote&&source.body.includes(state.quote)?source.body.split(state.quote).map(e).join(`<mark>${e(state.quote)}</mark>`):e(source.body);return `<aside class="source-panel" aria-label="来源原文"><div class="source-panel-top"><span>${icon('document')} 来源原文</span><button class="close-source" data-source-close aria-label="关闭原文">×</button></div><div class="source-content"><div class="source-kind">${e(source.type)} <span>· ${apiMode?(snapshot?.mode==='fixture'?'API 合成资料':'API 来源'):'合成资料'}</span></div><h3>${e(source.subject.replace('[合成] ',''))}</h3><p class="source-date">${e(source.label)}<br>${e(source.sent)}</p><div class="source-body">${highlighted}</div><p class="source-info">${apiMode?'来源正文 · 引文按原文高亮':'完整合成正文 · 引文按原文高亮<br>example.invalid 为演示入口。'}</p></div></aside>`;}
+function openSource(quote=''){if(apiMode){void openApiSource(quote);return;}state.quote=quote;state.sourceOpen=true;renderInbox();requestAnimationFrame(()=>{const close=document.querySelector('[data-source-close]');close?.focus({preventScroll:true});document.querySelector('.source-body mark')?.scrollIntoView({block:'nearest',behavior:'smooth'});});}
 function renderCalendar(){
  const events=[{...course,kind:'course'},...Array.from(state.accepted.values()).map(item=>({id:item.id,title:item.title,day:Number(item.start.slice(8,10))-7,startHour:Number(item.start.slice(11,13))+Number(item.start.slice(14,16))/60,endHour:Number(item.end.slice(11,13))+Number(item.end.slice(14,16))/60,time:item.time,kind:'accepted'}))];
  main.innerHTML=`<section class="page calendar-page">${pageHeading('','日程','')}<div class="calendar-toolbar"><div class="calendar-month">2026 年 12 月 <span>7 — 13 日</span></div><span class="week-view">周视图 <span>⌄</span></span></div><div class="calendar-layout"><aside class="unscheduled"><div class="task-list-heading"><h2>待安排</h2><span>${3-state.accepted.size}</span></div><p class="task-list-description">从来信中整理的活动与任务</p>${[items[1],...items.filter(i=>i.start&&!state.accepted.has(i.id))].map(item=>`<button class="task-mini" data-${item.start?'plan':'goto'}="${item.id}"><span class="task-checkbox"></span><div><h3>${e(item.title)}</h3><span>${e(item.due?'截止 '+item.due:item.date)}</span><span class="task-category">${e(item.category)}</span></div></button>`).join('')}<div class="calendar-note">${icon('circle')}<p>先预览，再确认。<br>截止任务不会自动占用时段。<br>演示安排刷新后重置。</p></div></aside><div class="week-scroll"><div class="week"><div class="week-head"><div class="calendar-timezone">GMT+8</div>${['一','二','三','四','五','六','日'].map((d,i)=>`<div class="day-head ${i===0?'today':''}">周${d}<strong>${i+7}</strong></div>`).join('')}</div><div class="all-day-row"><span>截止</span>${Array.from({length:7},(_,i)=>`<div>${i===1?'<button class="deadline-chip" data-goto="lecture">18:00 报名截止</button>':i===4?'<button class="deadline-chip task" data-goto="project">17:00 提交简介</button>':''}</div>`).join('')}</div><div class="week-body"><div class="hour-lines">${Array.from({length:13},(_,i)=>`<div class="hour-line"><span>${String(i+8).padStart(2,'0')}:00</span></div>`).join('')}</div><div class="day-columns">${Array.from({length:7},(_,i)=>`<div class="day-column">${events.filter(event=>event.day===i).map(event=>`<button class="calendar-event ${event.kind}" style="top:${(event.startHour-8)*44}px;height:${Math.max(42,(event.endHour-event.startHour)*44)}px" data-${event.kind==='course'?'course':'goto'}="${event.id}"><strong>${e(event.title)}</strong><small>${e(event.time)}</small></button>`).join('')}</div>`).join('')}</div></div></div></div></div><div class="calendar-legend"><span class="course-dot">课程</span><span class="accepted-dot">演示安排 ${state.accepted.size}</span><span>固定演示周</span></div></section>`;
@@ -133,25 +206,24 @@ main.addEventListener('click',async event=>{
  const target=event.target.closest('button');if(!target)return;
  if(target.hasAttribute('data-api-retry')){void loadApi();}
  else if(target.hasAttribute('data-api-sync')){void syncApi();}
- else if(target.dataset.railStatus){state.statusFilter=target.dataset.railStatus;state.filter='全部';state.sourceOpen=false;renderInbox();}
- else if(target.dataset.railKind){state.filter=target.dataset.railKind;state.sourceOpen=false;renderInbox();}
- else if(target.dataset.filter){state.filter=target.dataset.filter;state.sourceOpen=false;renderInbox();}
- else if(target.dataset.item){
-  state.sourceOpen=false;
-  if(apiMode){const id=target.dataset.item;try{const detail=await api.detail(id);if(disposed)return;const index=items.findIndex(i=>i.id===id);if(index>=0)items[index]=detail;if(detail.source)sources[detail.source]=await api.source(detail.source);navigate(`#inbox/${id}`);}catch(error){apiError=error.message;renderInbox();}}
-  else navigate(`#inbox/${target.dataset.item}`);
- }
- else if(target.hasAttribute('data-reset')){state.query='';state.filter='全部';state.statusFilter='全部状态';renderInbox();}
+ else if(target.dataset.railStatus){state.statusFilter=target.dataset.railStatus;state.filter='全部';state.sourceOpen=false;renderInbox();refreshApiSelection();}
+ else if(target.dataset.railKind){state.filter=target.dataset.railKind;state.sourceOpen=false;renderInbox();refreshApiSelection();}
+ else if(target.dataset.filter){state.filter=target.dataset.filter;state.sourceOpen=false;renderInbox();refreshApiSelection();}
+ else if(target.hasAttribute('data-detail-retry')){void loadDetail(state.selected);}
+ else if(target.hasAttribute('data-source-retry')){void openApiSource(state.quote,activeSource,true);}
+ else if(target.dataset.sourceId){void openApiSource('',target.dataset.sourceId);}
+ else if(target.dataset.item){state.sourceOpen=false;navigate(`#inbox/${encodeURIComponent(target.dataset.item)}`);}
+ else if(target.hasAttribute('data-reset')){state.query='';state.filter='全部';state.statusFilter='全部状态';if(apiMode)void loadApi();else renderInbox();}
  else if(target.hasAttribute('data-list-back')){navigate('#inbox');}
- else if(target.hasAttribute('data-evidence')){openSource(findItem(state.selected).evidence[Number(target.dataset.evidence)].quote);}
+ else if(target.hasAttribute('data-evidence')){const evidence=(apiMode?detailItem:findItem(state.selected)).evidence[Number(target.dataset.evidence)];if(apiMode)void openApiSource(evidence.quote,evidence.source_id);else openSource(evidence.quote);}
  else if(target.hasAttribute('data-source')){openSource();}
- else if(target.hasAttribute('data-source-close')){state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}
+ else if(target.hasAttribute('data-source-close')){sourceVersion++;state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}
  else if(target.dataset.plan){showPlan(target.dataset.plan);}
  else if(target.dataset.goto){state.query='';state.filter='全部';state.statusFilter='全部状态';navigate(`#inbox/${target.dataset.goto}`);}
  else if(target.dataset.prompt){askMuse(target.dataset.prompt);}
  else if(target.hasAttribute('data-course')){toast('示例课程 · 12月9日 18:30—20:30 · 示例教学楼201');}
 });
-document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.sourceOpen&&!document.querySelector('dialog[open]')){state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}}, {signal: lifecycle.signal});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.sourceOpen&&!document.querySelector('dialog[open]')){sourceVersion++;state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}}, {signal: lifecycle.signal});
 window.addEventListener('hashchange',route, {signal: lifecycle.signal});route();if(apiMode)void loadApi().then(pollSync);
-return () => { disposed=true;requestVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
+return () => { disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
 }

@@ -25,7 +25,11 @@ pnpm dev
 
 也可复制 `.env.example` 为本机 `.env.local` 后修改。模式变更需要重启 Vite。
 
-API 模式当前通过 `/capabilities`、旧 `/events`、`/events/{id}`、`/sources/{id}` 和 `/sync/status`、`POST /sync` 读取可验证能力。仅 capabilities 返回 404 时允许兼容旧接口，其他错误直接显示；接口失败不回退合成样例。API 模式不展示固定课表、规则助理或本地演示确认；其个人状态和安排按钮不可保存。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
+API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` 和 `/sync/status`、`POST /sync` 接入事项读取。仅 capabilities 返回 404 时才使用旧 `/events` 兼容链路；items 读取失败和其他非404错误直接显示，不回退旧活动或合成样例。主干目前仅把旧活动投影为 items，多类型入库未完成，页面据此说明覆盖范围，不宣称 items 完整能力已就绪。
+
+支持活动、学习任务、教学变更、校园事务、一般通知的读取与分类。保持服务器排序；任务截止与活动开始分别显示；待核对、生命周期、个人状态分别处理。引文按自己的 `source_id` 打开原文，多条来源可分别查看。原文失败有独立重试，不清空有效事项；缺失引文明确提示。
+
+API 模式不展示固定课表、规则助理或本地演示确认；个人状态和安排按钮不可保存。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
 
 ## 检查
 
@@ -42,5 +46,6 @@ node checks/preview.mjs
 - `checks/preview.mjs`：14 组预览交互，1440px 桌面与 390px 窄屏。
 - `checks/visual-parity.mjs`：另行启动原版预览服务（默认 5189），对照 6 个页面 × 深浅主题的布局、字体、颜色，并截图。原版地址可由 `BAYMUSE_PREVIEW_URL` 指定。
 - `checks/api-smoke.mjs`：单独启动 API 模式前端（默认 5174）和隔离合成后端后运行；先做实际 HTTP 检查，再明确拦截异常响应与恶意文本，检查错误、兼容、安全显示。
+- `checks/items-reader.mjs`：10 组受控 v0.2 响应检查，覆盖五类事项、截止时间、多来源引文、来源失败恢复、快速切换竞态、详情404、无匹配引文和搜索清空。不代表后端已经实现多类型提取或入库。
 
-本轮实际结果与范围见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。
+当前 items 接入记录见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)，此前视觉迁移记录见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。

@@ -1,5 +1,7 @@
 # A1 视觉迁移修复交接
 
+本文件保留 A1 视觉迁移记录。当前已完成的 items 读取接入及其边界见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)。
+
 日期：2026-12-07。分支：`codex/ui-assistant-v02`。只修改 `frontend/**`。
 
 ## 修正原因与结果
