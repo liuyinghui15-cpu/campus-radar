@@ -1,66 +1,89 @@
-import { demoItems, demoSource, demoSync } from './data'
-import type { DataMode, Item, ItemListResponse, SourceResponse, SyncStatus } from './types'
+/** M1 read-only transport. No API failure is replaced with demonstration data. */
+export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
-const mode: DataMode = (import.meta.env.VITE_DATA_MODE || 'fixture') === 'api' ? 'api' : 'fixture'
+export interface PreviewItem {
+  id: string; kind: string; category: string; title: string; subtitle: string
+  source: string; date: string; time: string | null; start: string | null; end: string | null
+  due: string | null; venue: string | null; eligibility: string | null
+  review: string[]; summary: string; evidence: { field: string; quote: string }[]
+  conflict: boolean; stamp: string; lifecycle?: string; userStatus?: string
+  actionUrl?: string | null; revision?: number | null; updatedAt?: string | null
+}
+export interface PreviewSource {
+  label: string; type: string; subject: string; sent: string; body: string
+}
+export interface SyncSnapshot {
+  status: string; mode: string; demo_reference_at: string | null
+  last_success_at: string | null; error: { code: string; message: string } | null
+}
+interface LegacyEvent {
+  id: string; title: string; category?: string | null
+  start_at: string | null; end_at: string | null; registration_deadline: string | null
+  venue: string | null; eligibility_text: string | null; registration_url: string | null
+  review_reasons: string[]; lifecycle_status: string; user_status: string
+  source_ids: string[]; evidence: { field: string; quote: string }[]
+  match_info?: { time_conflict?: string }; updated_at?: string; revision?: number
+}
+interface SourcePayload {
+  source_id: string; subject: string; sent_at: string | null; body_text: string
+  source_type?: string; channel_label?: string
+}
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, { ...init, headers: { Accept: 'application/json', ...(init?.headers || {}) } })
-  const body = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(body?.error?.message || body?.detail?.error?.message || `请求失败（${response.status}）`)
-  return body as T
+  const response = await fetch(`/api${path}`, { ...init, headers: { Accept: 'application/json', ...init?.headers } })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) throw new ApiError(payload?.error?.message || payload?.detail?.error?.message || `请求失败（${response.status}）`, response.status)
+  if (payload === null) throw new ApiError('后端未返回有效 JSON', response.status)
+  return payload as T
 }
-
-export function dataMode(): DataMode { return mode }
-
-/** Keep the legacy M1 events API honest while presenting the shared Item shape. */
-function legacyEventToItem(raw: Record<string, any>): Item {
+function date(value: string | null) {
+  if (!value) return '时间待公布'
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', weekday: 'short' }).format(new Date(value))
+}
+function clock(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
+}
+function sourceView(source: SourcePayload): PreviewSource {
+  return { label: source.channel_label || '邮件来源', type: source.source_type || '邮箱', subject: source.subject,
+    sent: source.sent_at ? `${date(source.sent_at)} ${clock(source.sent_at)}` : '发送时间未知', body: source.body_text }
+}
+function itemView(event: LegacyEvent): PreviewItem {
+  if (!event.id || !Array.isArray(event.source_ids) || !Array.isArray(event.review_reasons) || !Array.isArray(event.evidence)) {
+    throw new ApiError('事项响应缺少必需字段，无法安全展示', 502)
+  }
   return {
-    id: String(raw.id), revision: typeof raw.revision === 'number' ? raw.revision : null,
-    updated_at: raw.updated_at || '', kind: 'activity', relevance: 'unknown',
-    title: raw.title || '', summary: '', category: raw.category || null,
-    start_at: raw.start_at || null, end_at: raw.end_at || null, due_at: raw.registration_deadline || null,
-    venue: raw.venue || null, eligibility_text: raw.eligibility_text || null, action_url: raw.registration_url || null,
-    lifecycle_status: raw.lifecycle_status === 'scheduled' ? 'active' : (raw.lifecycle_status || 'unknown'),
-    review_status: raw.review_status === 'needs_review' ? 'needs_review' : 'ready',
-    review_reasons: Array.isArray(raw.review_reasons) ? raw.review_reasons : [],
-    user_status: raw.user_status || 'undecided', source_ids: Array.isArray(raw.source_ids) ? raw.source_ids : [],
-    evidence: Array.isArray(raw.evidence) ? raw.evidence : [], match_info: raw.match_info || undefined,
+    id: event.id, kind: '活动', category: event.category || '未分类', title: event.title, subtitle: '',
+    source: event.source_ids[0] || '', date: date(event.start_at),
+    time: event.start_at ? `${clock(event.start_at)}${event.end_at ? ' — ' + clock(event.end_at) : ' · 结束时间未知'}` : null,
+    start: event.start_at, end: event.end_at,
+    due: event.registration_deadline ? `${date(event.registration_deadline)} ${clock(event.registration_deadline)}` : null,
+    venue: event.venue, eligibility: event.eligibility_text, actionUrl: event.registration_url,
+    review: event.review_reasons, summary: '', evidence: event.evidence,
+    conflict: event.match_info?.time_conflict === 'conflict', stamp: '', lifecycle: event.lifecycle_status,
+    userStatus: event.user_status, revision: event.revision ?? null, updatedAt: event.updated_at ?? null,
   }
 }
 
-export async function listItems(filters: { q?: string; category?: string }): Promise<ItemListResponse> {
-  if (mode === 'fixture') {
-    const q = filters.q?.trim().toLowerCase() || ''
-    const category = filters.category || 'all'
-    const items = demoItems.filter((item) => (!q || `${item.title} ${item.summary} ${item.venue || ''}`.toLowerCase().includes(q)) && (category === 'all' || item.category === category))
-    return { items, total: items.length, last_sync_at: null, data_mode: 'fixture', demo_reference_at: '2026-12-07T08:00:00+08:00' }
-  }
-  const query = new URLSearchParams()
-  if (filters.q) query.set('q', filters.q)
-  if (filters.category && filters.category !== 'all') query.set('category', filters.category)
-  const result = await request<Record<string, any>>(`/events?${query}`)
-  const items = Array.isArray(result.items) ? result.items.map(legacyEventToItem) : []
-  return { items, total: typeof result.total === 'number' ? result.total : items.length, last_sync_at: result.last_sync_at || null, data_mode: 'api', demo_reference_at: result.demo_reference_at || null }
-}
-
-export async function getItem(id: string): Promise<Item> {
-  if (mode === 'fixture') return demoItems.find((item) => item.id === id) || demoItems[0]
-  const event = await request<Record<string, any>>(`/events/${encodeURIComponent(id)}`)
-  return legacyEventToItem(event)
-}
-
-export async function getSource(id: string): Promise<SourceResponse> {
-  if (mode === 'fixture') return demoSource
-  const source = await request<Record<string, any>>(`/sources/${encodeURIComponent(id)}`)
-  return { ...source, source_type: source.source_type || 'email', channel_label: source.channel_label || '', data_mode: 'api' } as unknown as SourceResponse
-}
-
-export async function getSyncStatus(): Promise<SyncStatus> {
-  if (mode === 'fixture') return demoSync
-  return request<SyncStatus>('/sync/status')
-}
-
-export async function triggerSync(): Promise<{ job_id: string; status: string }> {
-  if (mode === 'fixture') return { job_id: 'fixture-no-sync', status: 'idle' }
-  return request('/sync', { method: 'POST' })
+export const api = {
+  async capabilities() {
+    try { return await request<{ data_mode: string; features: Record<string, string> }>('/capabilities') }
+    catch (error) { if (error instanceof ApiError && error.status === 404) return null; throw error }
+  },
+  async list(query: string) {
+    const response = await request<{ items: LegacyEvent[]; mode: string; demo_reference_at: string | null }>(`/events?${new URLSearchParams(query ? { q: query } : {})}`)
+    if (!Array.isArray(response.items)) throw new ApiError('列表响应缺少 items 数组', 502)
+    const items = response.items.map(itemView)
+    const ids = [...new Set(response.items.flatMap(item => item.source_ids))]
+    const sources = Object.fromEntries(await Promise.all(ids.map(async id => [id, await api.source(id)]))) as Record<string, PreviewSource>
+    // Missing evidence stays explicitly missing; never substitute a demonstration source.
+    sources[''] = { label: '来源缺失', type: '未知', subject: '未提供来源', sent: '发送时间未知', body: '此事项未提供可读取的来源原文。' }
+    return { items, sources, mode: response.mode, reference: response.demo_reference_at }
+  },
+  async detail(id: string) { return itemView(await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`)) },
+  async source(id: string) { return sourceView(await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`)) },
+  syncStatus() { return request<SyncSnapshot>('/sync/status') },
+  sync() { return request<{ job_id: string; status: string }>('/sync', { method: 'POST' }) },
 }
