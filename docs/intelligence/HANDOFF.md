@@ -1,8 +1,8 @@
-# C1 → B/A 交接
+# C1/C2 → B/A 交接
 
 ## 本轮交付
 
-分支：`codex/intelligence-v02`（从 `main` 的 `eca26b4` 开始）。实现范围仅在任务授权的 `backend/app/extraction/**`、`backend/tests/intelligence/**`、`docs/intelligence/**`。
+C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A review 修复为 `codex/c1-validation-fixes`（commit `05d44e2`）。本轮 C2 分支 `codex/intelligence-c2` 从已包含该修复的 `main` commit `422dd0f` 起步。改动仅在任务授权的 `backend/app/matching/**`、`backend/tests/intelligence/**`、`docs/intelligence/**`。本 HANDOFF 汇总 C1 与 C2 公共模块接口。
 
 提供：
 
@@ -10,6 +10,14 @@
 - `extract_events(mail)`：保留旧 v0.1 形状，只投影 activity，`due_at` 映射为 `registration_deadline`。
 - `ExtractionUnavailableError`、`ExtractionValidationError`、`set_model_client`、`reset_model_client`。
 - 可注入离线客户端与标准库 OpenAI-compatible HTTP adapter；模型配置由 B 管理，无依赖变更。
+
+## C2 规则匹配与关联候选
+
+- `analyze_item(item, context) -> match_info` 纯函数，不访问模型、数据库或网络。context 接受契约字段 `now/timezone/preferences/schedule_entries`，并可扩展 `schedule_coverage_complete: true` 表示调用方传入了完整可比较的日程覆盖。
+- 缺有效 start/end → `time_conflict=unknown`；与有效 confirmed 时间段明确重叠 → `conflict`；只有完整覆盖已明确且无重叠、无未知/暂定记录才返回 `free`。未知/暂定安排使结论 `unknown`。只按真实给定时间段比较，不把通勤 buffer 当路线耗时。
+- 资格判断始终 `unknown`，除非未来有结构化、可验证的用户背景判定器；当前不会从自由文本推断 eligible/ineligible。
+- `suggest_item_links(draft, candidates) -> {related_item_ids,change_type,reasons,review_status}` 只返回传入 candidates 中的 ID。显式关联 ID 若不在候选中会丢弃；唯一标准化精确标题匹配可作为需复核提案，相似标题不建立关联。绝不写入/变更用户已确认日程。
+- 无真实模型请求、真实邮件或真实日程读写；所有 C2 覆盖为合成输入的规则测试。
 
 ## 输入/输出与异常
 
@@ -36,10 +44,10 @@
 
 ## B 集成
 
-1. 将 `backend/app/extraction/` 放入 B 的 backend 工作树；不改 `extraction_adapter.py`，它可继续导入 `extract_events` 和两个异常。
-2. 在 backend 目录运行 `python -m unittest tests.intelligence.test_extraction -v`，并运行 B 的既有 extraction/API 测试（按其项目说明使用 pytest）。
+1. C1 与 C2 目录均位于 B 的 backend 工作树；`extraction_adapter.py` 继续可导入 `extract_events` 和两个异常。B 可按需直接导入 `app.matching.analyze_item` / `suggest_item_links`。
+2. 在 backend 目录运行 `python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching -v`，并运行 B 的既有 extraction/API 测试（按其项目说明使用 pytest）。
 3. B 决定如何纳入统一环境配置与密钥存储。新版 items 链路可改为 `extract_items`，但需另行维护旧 API 兼容，不要把非活动 kind 塞进 events。
-4. A 可消费 draft 中 `review_status`、`review_reasons`、`evidence` 和待确认字段；不要把未验证的 draft 显示为已报名/已符合。
+4. A 可消费 draft/Item 中 `review_status`、`review_reasons`、`evidence` 与 `match_info` 的 unknown/conflict 理由；不要把未知显示为无冲突/已符合，也不要因候选 change_info 自动覆盖已确认日程。
 
 ## 多来源接入注意（不属于 C1 解密职责）
 
@@ -49,7 +57,7 @@
 
 ## 限制与待办
 
-- 现有 GitHub `main` 在本轮开始时只有文档和 `fixtures/`，没有 `backend/` 目录；B 后端存在于独立远端 `codex/mail-readonly-backend`（commit `480de1b`）。本轮分支从 main 独立创建，需与 B 协调集成基线；避免直接合入/重写 B 的工作。
+- C2 分支以最新 main `422dd0f` 为基线；主干已包含 B1/C1 与 C1 review fix。保留该集成基线，不重写 B 的其他模块。
 - 结构化校验不能证明模型对自然语言日期、分类或事实的语义理解正确，必须人工核查真实脱敏授权样本后才可报告准确度。
 - 无 sent_at 且证据出现“明天/下周”等相对日期时，日期清空并提示复核；无 sent_at 时明确年月日仍可解析。
-- 此提交只完成 C1（提取入口和验证），没有实现 C2 matching、C3 assistant 或跨消息关联。
+- 本轮实现 C2 matching；C3 assistant 与跨消息高精度关联/模型增强仍未实现。C1/C2 的真实模型和真实邮件均未验证。
