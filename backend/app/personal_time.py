@@ -178,22 +178,34 @@ def create_schedule(conn: sqlite3.Connection, payload: dict) -> dict:
     if kind == "accepted_item":
         if not isinstance(item_id, str) or not item_id or type(revision) is not int or revision < 1:
             raise InputError("accepted_item requires item_id and positive item_revision")
-        row = conn.execute("SELECT revision,kind FROM items WHERE id = ?", (item_id,)).fetchone()
-        if row is None:
-            raise InputError("item_id not found")
-        if row["revision"] != revision:
-            raise ConflictError("item_revision is stale")
-        if row["kind"] != "activity":
-            raise InputError("only an activity can be explicitly accepted into the schedule")
     elif item_id is not None or revision is not None:
         raise InputError("manual time must not reference an item")
     ident = "sch_" + uuid.uuid4().hex[:20]
     now = utc_now_iso()
-    conn.execute("""INSERT INTO schedule_entries
-      (id,item_id,item_revision,entry_type,title,start_at,start_ts,end_at,end_ts,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)""",
-      (ident, item_id, revision, kind, title.strip(), payload["start_at"], first,
-       payload["end_at"], last, now))
-    conn.commit()
+    # Reserve the SQLite writer lock before reading the item. A concurrent
+    # extraction/update cannot change its revision between validation and insert.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if kind == "accepted_item":
+            row = conn.execute(
+                "SELECT revision, kind, lifecycle_status FROM items WHERE id = ?", (item_id,)
+            ).fetchone()
+            if row is None:
+                raise InputError("item_id not found")
+            if row["revision"] != revision:
+                raise ConflictError("item_revision is stale")
+            if row["kind"] != "activity":
+                raise InputError("only an activity can be explicitly accepted into the schedule")
+            if row["lifecycle_status"] != "active":
+                raise ConflictError("only an active activity can be accepted into the schedule")
+        conn.execute("""INSERT INTO schedule_entries
+          (id,item_id,item_revision,entry_type,title,start_at,start_ts,end_at,end_ts,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?)""",
+          (ident, item_id, revision, kind, title.strip(), payload["start_at"], first,
+           payload["end_at"], last, now))
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     row = conn.execute("SELECT * FROM schedule_entries WHERE id = ?", (ident,)).fetchone()
     return {"entry": _entry(row), "reminders": []}

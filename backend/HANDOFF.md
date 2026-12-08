@@ -1,5 +1,14 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-08｜PR #7 复审阻塞修复
+
+- accepted_item 只允许 lifecycle_status=`active` 的活动；cancelled/ended/unknown 均拒绝确认并返回 409，不把取消活动写入 confirmed 日程。
+- `BEGIN IMMEDIATE` 先取得 SQLite 写锁，随后在同一个事务中读取 item 的 kind、lifecycle_status、revision 并插入 schedule_entries；错误回滚。并发更新若先完成，则旧 revision 拒绝；确认若先取得锁，版本更新等确认提交后再执行，不存在校验和插入之间被改写的窗口。
+- 回归测试覆盖取消状态、legacy 取消投影、并发更新先于校验和并发更新试图插入校验与写入之间。完整后端套件 **66 passed, 1 warning, 3 subtests passed**；本地未验证真实邮箱、真实模型和任何提醒发送。
+- 本修复只更新 PR #7 的 B 负责文件；PR #6 的 C 代码不修改、不合并。提醒仍按 B3。
+
+---
+
 ## 2026-12-06｜B2 第三批：preferences 与手动个人时间
 
 - 基于 `codex/backend-b2-items` 新建 `codex/backend-b2-personal-time`，保留旧 events、来源、用户状态和 items 版本迁移。
