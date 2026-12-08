@@ -5,7 +5,7 @@ export interface PreviewItem {
   id: string; kind: string; category: string; title: string; subtitle: string
   source: string; date: string; time: string | null; start: string | null; end: string | null
   due: string | null; venue: string | null; eligibility: string | null
-  review: string[]; summary: string; evidence: { field: string; quote: string; source_id?: string; apiField?: string }[]
+  review: string[]; summary: string; evidence: { field: string; quote: string; source_id?: string | null; apiField?: string }[]
   conflict: boolean; stamp: string; lifecycle?: string; userStatus?: string
   actionUrl?: string | null; revision?: number | null; updatedAt?: string | null
   sourceIds?: string[]; rawKind?: string; reviewStatus?: string; relevance?: string
@@ -23,7 +23,7 @@ interface LegacyEvent {
   start_at: string | null; end_at: string | null; registration_deadline: string | null
   venue: string | null; eligibility_text: string | null; registration_url: string | null
   review_status?: string; review_reasons: string[]; lifecycle_status: string; user_status: string
-  source_ids: string[]; evidence: { field: string; quote: string }[]
+  source_ids: string[]; evidence: { field: string; quote: string; source_id?: string | null }[]
   match_info?: { time_conflict?: string }; updated_at?: string; revision?: number
 }
 interface SourcePayload {
