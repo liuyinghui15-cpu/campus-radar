@@ -163,6 +163,28 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(result["change_type"], "unknown")
         self.assertEqual(result["review_status"], "ready")
 
+    def test_non_string_schedule_status_is_incomplete_and_does_not_crash(self):
+        for malformed_status in (["confirmed"], {"state": "confirmed"}):
+            with self.subTest(status=malformed_status):
+                schedule = [{
+                    "id": "bad-status", "title": "[合成] 状态异常安排",
+                    "start_at": "2026-12-09T18:30:00+08:00", "end_at": "2026-12-09T20:30:00+08:00",
+                    "status": malformed_status,
+                }]
+                result = analyze_item(ITEM, context(schedule_entries=schedule, schedule_coverage_complete=True))
+                self.assertEqual(result["time_conflict"], "unknown")
+                self.assertTrue(any("状态类型无效" in reason for reason in result["reasons"]))
+
+    def test_other_explicit_conflict_remains_conflict_alongside_malformed_status(self):
+        schedule = [
+            {"id": "bad-status", "title": "[合成] 状态异常", "start_at": ITEM["start_at"], "end_at": ITEM["end_at"], "status": {"state": "confirmed"}},
+            {"id": "confirmed", "title": "[合成] 已确认课程", "start_at": "2026-12-09T18:30:00+08:00", "end_at": "2026-12-09T20:30:00+08:00", "status": "confirmed"},
+        ]
+        result = analyze_item(ITEM, context(schedule_entries=schedule, schedule_coverage_complete=True))
+        self.assertEqual(result["time_conflict"], "conflict")
+        self.assertTrue(any("状态类型无效" in reason for reason in result["reasons"]))
+        self.assertTrue(any("已确认安排重叠" in reason for reason in result["reasons"]))
+
     def test_invalid_schedule_datetime_cannot_prove_free(self):
         schedule = [{
             "id": "broken", "title": "未知安排", "start_at": "下周", "end_at": None,

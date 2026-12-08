@@ -61,10 +61,15 @@ def _time_analysis(item: dict[str, Any], context: dict[str, Any], timezone: Zone
             # The event's own accepted schedule row is not a conflict with itself.
             continue
         status = entry.get("status")
+        if not isinstance(status, str):
+            possible_conflict = True
+            reasons.append(f"课表候选[{index}]状态类型无效，按信息不完整处理")
+            continue
         if status == "cancelled":
             continue
         if status not in {"confirmed", "tentative"}:
             possible_conflict = True
+            reasons.append(f"课表候选[{index}]状态未知，按信息不完整处理")
             continue
         other_start = _instant(entry.get("start_at"), timezone)
         other_end = _instant(entry.get("end_at"), timezone)
