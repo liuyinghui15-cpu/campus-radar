@@ -141,7 +141,12 @@ export const api = {
       ? itemV02(await request<ItemPayload>(`/items/${encodeURIComponent(id)}`))
       : itemView(await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`))
   },
-  async source(id: string) { return sourceView(await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`)) },
+  async source(id: string) {
+    const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`)
+    // Validate identity before adapting, displaying or caching any source fields.
+    if (source.source_id !== id) throw new ApiError('来源响应与请求 ID 不一致，无法展示原文', 502)
+    return sourceView(source)
+  },
   syncStatus() { return request<SyncSnapshot>('/sync/status') },
   sync() { return request<{ job_id: string; status: string }>('/sync', { method: 'POST' }) },
 }

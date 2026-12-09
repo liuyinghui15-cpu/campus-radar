@@ -31,6 +31,8 @@ API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` �
 
 “主来源原文”和“核查引文”是独立操作。API 引文缺失、空白或引用未关联的 `source_id` 时显示来源不明确，不推断第一来源，也不根据正文碰巧含有相同引文来归属。旧 events 即使只有一个来源，缺少引文 ID 也保持未核查；用户仍可主动打开主来源或指定的关联来源。重试保留原先的操作及来源。
 
+每次来源读取还会核对响应的 `source_id` 与请求 ID 完全一致。缺失、类型不符、其他来源 ID 或增加空白的 ID 都按来源错误处理；错误正文、标题和渠道信息不进入显示或缓存。此检查统一覆盖主来源预取、指定来源、引文与重试。
+
 API 模式不展示固定课表、规则助理或本地演示确认；个人状态和安排按钮不可保存。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
 
 ## 检查
@@ -50,5 +52,6 @@ node checks/preview.mjs
 - `checks/api-smoke.mjs`：单独启动 API 模式前端（默认 5174）和隔离合成后端后运行；先做实际 HTTP 检查，再明确拦截异常响应与恶意文本，检查错误、兼容、安全显示。
 - `checks/items-reader.mjs`：10 组受控 v0.2 响应检查，覆盖五类事项、截止时间、多来源引文、来源失败恢复、快速切换竞态、详情404、无匹配引文和搜索清空。不代表后端已经实现多类型提取或入库。
 - `checks/source-provenance.mjs`：13 组来源归属浏览器回归，覆盖旧 events 缺失/空白/null/非法/未关联 ID、items 空白和未关联 ID、合法第二来源、显式主来源与来源重试；使用受控合成响应。
+- `checks/source-response-identity.mjs`：16 组响应身份回归，覆盖 items/events 的错误或缺失响应 ID、主来源预取、指定来源和重试；确认不显示/缓存错误内容，匹配 ID 后可恢复。
 
 当前 items 接入记录见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)，此前视觉迁移记录见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。
