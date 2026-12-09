@@ -1,6 +1,7 @@
 /** Read-only v0.2 Items transport, with explicit M1 compatibility when capabilities is absent. */
 import { validateEntry, validatePreferences } from './personal-time'
 import type { Preferences, ScheduleEntry, ScheduleRequest } from './personal-time'
+import { validateConnections, validateCapabilitySnapshot } from './connections'
 export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
 export interface PreviewItem {
@@ -117,6 +118,9 @@ function itemV02(item: ItemPayload): PreviewItem {
 }
 
 export const api = {
+  async connections() { return validateConnections(await request<unknown>('/connections')) },
+  // This read does not change the items/events compatibility transport.
+  async capabilitySnapshot() { return validateCapabilitySnapshot(await request<unknown>('/capabilities')) },
   async capabilities() {
     try {
       const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities')
