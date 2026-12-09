@@ -33,7 +33,9 @@ API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` �
 
 每次来源读取还会核对响应的 `source_id` 与请求 ID 完全一致。缺失、类型不符、其他来源 ID 或增加空白的 ID 都按来源错误处理；错误正文、标题和渠道信息不进入显示或缓存。此检查统一覆盖主来源预取、指定来源、引文与重试。
 
-API 模式不展示固定课表、规则助理或本地演示确认；个人状态和安排按钮不可保存。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
+API 模式不展示固定课表、规则助理或本地演示确认；个人状态仍只读。当后端 `features.schedule=ready` 时，开放实际周历、手动课程/个人安排、有效活动的确认保存和个人偏好；未就绪或能力检查失败时明确禁用/报错。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
+
+日程保存需要明确确认，使用当前事项 revision。409 后重新读取且再次确认；已有安排不重复创建，也不直接覆盖旧版本。响应丢失时先查询日程，结果仍不明时不自动重复 POST。偏好保存失败保留编辑内容。提醒、报名、课程导入、日程编辑/取消和实际助理仍未接入。
 
 ## 检查
 
@@ -53,5 +55,8 @@ node checks/preview.mjs
 - `checks/items-reader.mjs`：10 组受控 v0.2 响应检查，覆盖五类事项、截止时间、多来源引文、来源失败恢复、快速切换竞态、详情404、无匹配引文和搜索清空。不代表后端已经实现多类型提取或入库。
 - `checks/source-provenance.mjs`：13 组来源归属浏览器回归，覆盖旧 events 缺失/空白/null/非法/未关联 ID、items 空白和未关联 ID、合法第二来源、显式主来源与来源重试；使用受控合成响应。
 - `checks/source-response-identity.mjs`：16 组响应身份回归，覆盖 items/events 的错误或缺失响应 ID、主来源预取、指定来源和重试；确认不显示/缓存错误内容，匹配 ID 后可恢复。
+- `checks/personal-time-http.mjs`：5 组实际 HTTP 联调，需已复审 B2 后端和全新的隔离 fixture 数据库，默认前端5175；覆盖课程、个人时间、偏好持久化、显式活动确认和窄屏。
+- `checks/personal-time-errors.mjs`：12 组受控异常检查，含能力门控、409、取消、失败恢复、响应丢失核查、防重复点击和旧安排版本保护。
+- `checks/personal-time-dates.mjs`：日期/偏移、DST重复时刻、时区周边界、跨夜拆分、半开区间和并排展示检查。
 
-当前 items 接入记录见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)，此前视觉迁移记录见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。
+当前个人时间接入记录见 [PERSONAL_TIME_HANDOFF.md](PERSONAL_TIME_HANDOFF.md)，items 接入记录见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)，此前视觉迁移记录见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。
