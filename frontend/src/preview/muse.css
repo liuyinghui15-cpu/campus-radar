@@ -1,0 +1,15 @@
+/* Scoped additions to the approved Muse layout. */
+.api-muse .muse-modes{display:flex;gap:18px;margin:0 0 12px}
+.api-muse .muse-modes [aria-pressed=true]{color:var(--ink);font-weight:600}
+.api-muse .muse-warning{font-size:11px;line-height:1.9;color:var(--warn);overflow-wrap:anywhere}
+.api-muse .chat-message>div{min-width:0;overflow-wrap:anywhere}
+.api-muse .chat-message p,.api-muse .source-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.api-muse .chat-citation{margin-right:7px}
+.api-muse .candidate{overflow-wrap:anywhere}
+.api-muse .muse-source-view .section-top{align-items:flex-start}
+.api-muse .muse-source-view .section-label{margin-bottom:22px}
+.api-muse .muse-source-view h3{font-size:18px;line-height:1.6;overflow-wrap:anywhere}
+.api-muse .muse-source-view .source-body{font-size:12px;line-height:2}
+.api-muse .muse-source-view .source-date{overflow-wrap:anywhere}
+.api-muse .muse-source-view mark{background:#f0d57655;color:inherit;border-bottom:1px solid #c8a752;padding:2px 0}
+@media(max-width:760px){.api-muse .muse-source-view{scroll-margin-top:20px}}
