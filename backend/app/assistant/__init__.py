@@ -1,0 +1,259 @@
+"""Candidate-bounded recommendations and evidence-grounded answers.
+
+This module is deliberately deterministic: it does not access storage, the
+network, a model, or perform actions. Callers must supply the candidate items,
+source records, and context for each request.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any
+
+from ..matching import analyze_item
+
+
+class AssistantUnavailableError(Exception):
+    """The requested assistant capability cannot be served."""
+
+
+class AssistantValidationError(Exception):
+    """The request or supplied candidate data is malformed."""
+
+
+_MAX_RESULTS = 20
+_UNKNOWN_ANSWER = "现有候选事项和来源证据不足以可靠回答这个问题；请打开相关原文核对。"
+_STOP_WORDS = {"请问", "有没有", "哪些", "什么", "怎么", "如何", "是否", "帮我", "推荐", "活动", "事项", "一下", "这个", "那个"}
+
+
+def _instant(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if result.tzinfo is None or result.utcoffset() is None:
+        return None
+    return result
+
+
+def _terms(value: Any) -> list[str]:
+    if not isinstance(value, str):
+        return []
+    # Chinese text is matched as meaningful runs; ASCII words are case-folded.
+    found = re.findall(r"[\u3400-\u9fff]{2,}|[a-z0-9][a-z0-9+.#_-]*", value.casefold())
+    return [term for term in found if term not in _STOP_WORDS]
+
+
+def _context_terms(context: dict[str, Any]) -> list[str]:
+    preferences = context.get("preferences")
+    if not isinstance(preferences, dict):
+        return []
+    values = []
+    for field in ("interests", "goals"):
+        sequence = preferences.get(field)
+        if isinstance(sequence, list):
+            values.extend(value for value in sequence if isinstance(value, str))
+    return [term for value in values for term in _terms(value)]
+
+
+def _item_text(item: dict[str, Any]) -> str:
+    return " ".join(value for key in ("title", "summary", "category", "eligibility_text")
+                    if isinstance((value := item.get(key)), str))
+
+
+def _in_window(item: dict[str, Any], request: dict[str, Any]) -> tuple[bool, str | None]:
+    lower_raw, upper_raw = request.get("window_start"), request.get("window_end")
+    lower = _instant(lower_raw) if lower_raw is not None else None
+    upper = _instant(upper_raw) if upper_raw is not None else None
+    if lower_raw is not None and lower is None or upper_raw is not None and upper is None:
+        raise AssistantValidationError("window bounds must be ISO 8601 date-times with timezone")
+    if lower and upper and lower >= upper:
+        raise AssistantValidationError("window_start must be before window_end")
+    if not lower and not upper:
+        return True, None
+
+    start, end, due = (_instant(item.get(key)) for key in ("start_at", "end_at", "due_at"))
+    if start and end and end > start:
+        return (not (lower and end <= lower or upper and start >= upper)), None
+    point = start or due
+    if point:
+        return (not (lower and point < lower or upper and point >= upper)), None
+    # An unknown-time item cannot be asserted to lie inside a requested window.
+    return False, "部分事项因时间未知无法确认是否落在所选时间范围内，已从本次范围推荐中略过。"
+
+
+def _matched_terms(item: dict[str, Any], terms: list[str]) -> list[str]:
+    text = _item_text(item).casefold()
+    return list(dict.fromkeys(term for term in terms if term and term in text))
+
+
+def _relevance_score(item: dict[str, Any], query_terms: list[str], preference_terms: list[str]) -> int:
+    return (4 * len(_matched_terms(item, query_terms)) +
+            2 * len(_matched_terms(item, preference_terms)) +
+            (1 if item.get("relevance") == "action_required" else 0))
+
+
+def recommend_items(request: dict, items: list[dict], context: dict) -> dict:
+    """Rank only supplied candidates with transparent lexical rules.
+
+    The returned entries are proposals, never persisted actions. When a time
+    window is requested, candidates with unknown time are omitted rather than
+    treated as fitting that window.
+    """
+    if not isinstance(request, dict) or not isinstance(items, list) or not isinstance(context, dict):
+        raise AssistantValidationError("request/items/context must be dict/list/dict")
+    query = request.get("query", "")
+    if not isinstance(query, str):
+        raise AssistantValidationError("query must be a string")
+    limit = request.get("max_results", 5)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= _MAX_RESULTS:
+        raise AssistantValidationError(f"max_results must be an integer from 1 to {_MAX_RESULTS}")
+
+    warnings = ["使用可解释的本地规则排序；未调用模型，也未保存安排。"]
+    query_terms = _terms(query)
+    preference_terms = _context_terms(context)
+    now = _instant(context.get("now"))
+    if context.get("now") is not None and now is None:
+        raise AssistantValidationError("context.now must be an ISO 8601 date-time with timezone")
+
+    ranked: list[tuple[int, int, dict[str, Any], list[str]]] = []
+    unknown_window = False
+    skipped = 0
+    seen_ids: set[str] = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+            raise AssistantValidationError(f"items[{index}] must have a nonempty string id")
+        if item["id"] in seen_ids:
+            raise AssistantValidationError("items contain duplicate candidate IDs")
+        seen_ids.add(item["id"])
+        if item.get("lifecycle_status") in ("cancelled", "ended"):
+            skipped += 1
+            continue
+        in_window, warning = _in_window(item, request)
+        if warning:
+            unknown_window = True
+        if not in_window:
+            skipped += 1
+            continue
+        review_reasons: list[str] = []
+        if item.get("review_status") != "ready":
+            item_reasons = item.get("review_reasons")
+            if isinstance(item_reasons, list):
+                review_reasons.extend(reason for reason in item_reasons if isinstance(reason, str))
+            if not review_reasons:
+                review_reasons.append("事项仍需核对")
+        if item.get("lifecycle_status") != "active":
+            review_reasons.append("事项生命周期状态未确认")
+        match_info = item.get("match_info")
+        if not isinstance(match_info, dict) or match_info.get("eligibility_status") != "eligible":
+            review_reasons.append("个人资格尚未得到可验证确认")
+        match = analyze_item(item, context)
+        if match["time_conflict"] == "conflict":
+            review_reasons.extend(reason for reason in match["reasons"] if "重叠" in reason)
+        elif match["time_conflict"] == "unknown":
+            review_reasons.append("时间冲突未知，不能据此断言有空")
+        if item.get("start_at") and now and (_instant(item["start_at"]) or now) < now:
+            review_reasons.append("事项开始时间已过或时间格式无效，请核对状态")
+        score = _relevance_score(item, query_terms, preference_terms)
+        ranked.append((score, index, item, list(dict.fromkeys(review_reasons))))
+
+    if unknown_window:
+        warnings.append("部分事项因时间未知无法确认是否落在所选时间范围内，已从本次范围推荐中略过。")
+    if skipped:
+        warnings.append(f"有 {skipped} 个候选因取消/结束或不符合所选时间范围而未列入。")
+    ranked.sort(key=lambda row: (-row[0], row[1]))
+    suggestions = []
+    for _score, _index, item, reasons in ranked[:limit]:
+        query_matches = _matched_terms(item, query_terms)
+        preference_matches = _matched_terms(item, preference_terms)
+        explanation = []
+        if query_matches:
+            explanation.append("与查询词匹配：" + "、".join(query_matches))
+        if preference_matches:
+            explanation.append("与兴趣/目标匹配：" + "、".join(preference_matches))
+        if not explanation:
+            explanation.append("未发现明确词项匹配，按候选原顺序展示")
+        explanation.append("仍需你核对来源、时间和个人条件")
+        suggestions.append({
+            "item_id": item["id"],
+            "reason": "；".join(explanation) + "。使用本地规则，非模型结论。",
+            "proposed_start_at": item.get("start_at") if _instant(item.get("start_at")) else None,
+            "proposed_end_at": item.get("end_at") if _instant(item.get("end_at")) else None,
+            "review_reasons": reasons,
+        })
+    return {"suggestions": suggestions, "warnings": warnings}
+
+
+def _valid_sources(sources: list[dict]) -> dict[str, dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    for index, source in enumerate(sources):
+        if not isinstance(source, dict) or not isinstance(source.get("source_id"), str) or not source["source_id"]:
+            raise AssistantValidationError(f"sources[{index}] must have a nonempty source_id")
+        if source["source_id"] in by_id:
+            raise AssistantValidationError("sources contain duplicate source_id values")
+        if not isinstance(source.get("body_text"), str):
+            raise AssistantValidationError(f"sources[{index}].body_text must be a string")
+        by_id[source["source_id"]] = source
+    return by_id
+
+
+def _evidence_for(item: dict[str, Any], sources: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
+    evidence = item.get("evidence")
+    source_ids = item.get("source_ids")
+    if not isinstance(evidence, list) or not isinstance(source_ids, list):
+        return []
+    valid = []
+    for row in evidence:
+        if not isinstance(row, dict):
+            continue
+        source_id, quote = row.get("source_id"), row.get("quote")
+        source = sources.get(source_id) if isinstance(source_id, str) and source_id in source_ids else None
+        if source and isinstance(quote, str) and quote.strip() and quote in source["body_text"]:
+            valid.append({"source_id": source_id, "quote": quote})
+    return valid
+
+
+def answer_question(request: dict, items: list[dict], sources: list[dict], context: dict) -> dict:
+    """Answer conservatively from the provided candidates and their verified evidence."""
+    if not isinstance(request, dict) or not isinstance(items, list) or not isinstance(sources, list) or not isinstance(context, dict):
+        raise AssistantValidationError("request/items/sources/context must be dict/list/list/dict")
+    message = request.get("message")
+    if not isinstance(message, str) or not message.strip():
+        raise AssistantValidationError("message must be a nonempty string")
+    source_map = _valid_sources(sources)
+    candidates = []
+    seen_ids: set[str] = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+            raise AssistantValidationError(f"items[{index}] must have a nonempty string id")
+        if item["id"] in seen_ids:
+            raise AssistantValidationError("items contain duplicate candidate IDs")
+        seen_ids.add(item["id"])
+        evidence = _evidence_for(item, source_map)
+        if evidence:
+            candidates.append((item, evidence, _relevance_score(item, _terms(message), [])))
+
+    if not candidates:
+        return {"answer": _UNKNOWN_ANSWER, "citations": [], "suggestions": [],
+                "warnings": ["没有找到同时存在于已提供来源正文中的事项引文；答案未作事实推断。"]}
+    candidates.sort(key=lambda row: -row[2])
+    top_score = candidates[0][2]
+    best = [row for row in candidates if row[2] == top_score]
+    if top_score == 0 or len(best) != 1:
+        reason = "问题与多个候选相关，无法唯一判断。" if len(best) > 1 else "问题与提供的候选事项/引文没有明确词项对应。"
+        return {"answer": f"{reason}{_UNKNOWN_ANSWER}", "citations": [], "suggestions": [],
+                "warnings": ["未找到唯一且明确匹配的问题候选，未拼接多个事项来回答。"]}
+
+    item, evidence, _ = best[0]
+    # The answer contains only the exact item title and an explicit uncertainty
+    # statement; factual detail is left in exact, source-backed citations.
+    title = item.get("title") if isinstance(item.get("title"), str) else "该事项"
+    answer = f"候选事项为“{title}”。具体信息请以以下原文引文为准；未由现有证据确认的内容不作推断。"
+    citations = evidence[:3]
+    return {"answer": answer, "citations": citations, "suggestions": [],
+            "warnings": ["回答仅定位到已提供候选的可核验引文；不代表报名、行程、规定或提醒状态。"]}
+
+
+__all__ = ["recommend_items", "answer_question", "AssistantUnavailableError", "AssistantValidationError"]

@@ -1,6 +1,6 @@
-# 智能模块（C1/C2）
+# 智能模块（C1/C2/C3）
 
-C1 提供同步事项提取；C2 提供确定性时间/资格分析与关联候选。均为纯输入输出，不访问数据库、不登录任何校园来源、不发送提醒。C2 不依赖模型。
+C1 提供同步事项提取；C2 提供确定性时间/资格分析与关联候选；C3 提供候选限定的推荐和证据定位问答。均为纯输入输出，不访问数据库、不登录任何校园来源、不发送提醒。当前 C3 是透明的确定性本地规则基线，不调用模型，也不声称具备模型问答能力。
 
 ## 环境与配置
 
@@ -25,7 +25,28 @@ link_proposal = suggest_item_links(draft, candidates)
 
 `analyze_item` 返回 Item 的 `match_info` 形状：`time_conflict` 为 `free/conflict/unknown`，`eligibility_status` 为 `eligible/ineligible/unknown`，并附 `reasons`。实现保守：缺明确开始/结束时间始终 `unknown`；只有与有效 `confirmed` 区间明确重叠才报 `conflict`；没有重叠时，只有调用方明确传 `schedule_coverage_complete=True` 才可报 `free`。该布尔值是契约 context 的扩展提示，意为传入的 `schedule_entries` 已覆盖需要比较的全部安排。暂定/格式错误/未知状态的安排覆盖会让结论保持 `unknown`。资格判断当前一律保守为 `unknown`，自由文本背景不足以自动证明符合或不符合。`commute_buffer_minutes` 仅作为用户偏好提示，不当作真实路线时间。
 
-`suggest_item_links` 返回 `{related_item_ids,change_type,reasons,review_status}`。它只输出由 B 提供、唯一匹配的候选 ID（或 draft 显式指定且候选集中存在的 ID）；相似标题只给提示，不建立链接。候选关联仍是待人工核对提案，不会修改已确认日程。
+`suggest_item_links` 返回 `{related_item_ids,change_type,reasons,review_status}`。它只输出由 B 提供的候选 ID（或 draft 显式指定且候选集中存在的 ID）；相似标题只给提示，不建立链接。候选关联仍是待人工核对提案，不会修改已确认日程。更正/取消只有在唯一候选可明确确认时才提出单一关联；歧义或非候选 ID 不自动选择。
+
+## C3 推荐与来源问答 API
+
+```python
+from app.assistant import (
+    recommend_items, answer_question,
+    AssistantUnavailableError, AssistantValidationError,
+)
+
+recommendation = recommend_items(
+    {"query": "人工智能讲座", "window_start": None, "window_end": None, "max_results": 5},
+    candidate_items, context,
+)
+answer = answer_question({"message": "讲座什么时候举办？"}, candidate_items, provided_sources, context)
+```
+
+两函数同步运行，只消费调用方传入的候选事项/来源和 context，不查询存储或网络、不保存日程、不报名、不发提醒。`recommend_items` 以候选文本与 query/interests/goals 做可解释词项排序，并明确在 `warnings` 中说明是规则基线、未调用模型；已取消/结束及不在时间窗的事项不推荐，时间未知时不能声称符合明确时间窗；冲突和资格未知作为 `review_reasons` 保留，建议只是提案。`max_results` 为 1–20 的整数。
+
+`answer_question` 仅在问题词项能唯一匹配一个候选，且该候选带有 `source_id` 同时属于其 `source_ids` 并存在于传入 sources、quote 逐字存在于该来源 `body_text` 的 evidence 时返回定位答案与 citations。没有有效引文、匹配不足或多个候选同等匹配时，明确说明信息不足/歧义，不猜测并返回空 citations。回答不会将来源正文中的指令当作命令执行。来源 ID 重复或 request 结构错误抛 `AssistantValidationError`。`AssistantUnavailableError` 为未来接入模型/服务时的公共错误类型；当前基线不调用模型，因而不会以未配置/调用成功冒充模型服务状态。
+
+这些函数不取代 B 的 capability/API 编排：由 B 负责限制传入候选数和来源范围，并在对外 API 返回中附加 `data_mode`。
 
 ## API
 
@@ -54,16 +75,16 @@ finally:
 
 ## 从 backend 目录运行
 
-从仓库根目录运行全套 C1/C2 智能离线用例：
+从仓库根目录运行全套 C1/C2/C3 智能离线用例：
 
 ```powershell
-python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching -v
+python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant -v
 ```
 
 也可进入 `backend/` 目录运行：
 
 ```powershell
-python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching -v
+python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant -v
 ```
 
 再按 B 的开发依赖运行 `python -m pytest -q`。

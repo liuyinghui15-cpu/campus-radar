@@ -1,8 +1,8 @@
-# C1/C2 → B/A 交接
+# C1/C2/C3 → B/A 交接
 
 ## 本轮交付
 
-C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A review 修复为 `codex/c1-validation-fixes`（commit `05d44e2`）。本轮 C2 分支 `codex/intelligence-c2` 从已包含该修复的 `main` commit `422dd0f` 起步。改动仅在任务授权的 `backend/app/matching/**`、`backend/tests/intelligence/**`、`docs/intelligence/**`。本 HANDOFF 汇总 C1 与 C2 公共模块接口。
+C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A review 修复为 `codex/c1-validation-fixes`（commit `05d44e2`）。本轮 C2 分支 `codex/intelligence-c2` 从已包含该修复的 `main` commit `422dd0f` 起步。C3 分支 `codex/intelligence-c3` 从已合入 C2 的 `origin/main` commit `4526cf6` 起步。C3 改动仅在 `backend/app/assistant/**`、`backend/tests/intelligence/**`、`docs/intelligence/**`；本 HANDOFF 汇总 C1、C2、C3 公共模块接口。
 
 提供：
 
@@ -44,10 +44,20 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 
 ## B 集成
 
-1. C1 与 C2 目录均位于 B 的 backend 工作树；`extraction_adapter.py` 继续可导入 `extract_events` 和两个异常。B 可按需直接导入 `app.matching.analyze_item` / `suggest_item_links`。
-2. 在 backend 目录运行 `python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching -v`，并运行 B 的既有 extraction/API 测试（按其项目说明使用 pytest）。
+1. C1 与 C2/C3 目录均位于 backend 树；`extraction_adapter.py` 继续可导入 `extract_events` 和两个异常。B 可导入 `app.matching.analyze_item` / `suggest_item_links` 及 `app.assistant.recommend_items` / `answer_question`。
+2. 在 backend 目录运行 `python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant -v`，并运行 B 的既有 extraction/API 测试（按其项目说明使用 pytest）。
 3. B 决定如何纳入统一环境配置与密钥存储。新版 items 链路可改为 `extract_items`，但需另行维护旧 API 兼容，不要把非活动 kind 塞进 events。
 4. A 可消费 draft/Item 中 `review_status`、`review_reasons`、`evidence` 与 `match_info` 的 unknown/conflict 理由；不要把未知显示为无冲突/已符合，也不要因候选 change_info 自动覆盖已确认日程。
+
+## C3 推荐与带来源问答
+
+- `app.assistant.recommend_items(request, items, context)` 与 `answer_question(request, items, sources, context)` 都是同步纯函数，仅消费 B 显式传入的数据；不查库、不联网、不自动保存/报名/发提醒。
+- 推荐是透明的词项规则基线，按 query/interests/goals 与候选文本排序；明确跳过已取消/结束、不在明确时间窗内的候选；时间窗下无法判断是否落入的 unknown-time 候选会略过并警告。冲突/资格 unknown 保留为 review_reasons。输出 item_id 必来自输入 items。
+- 问答以请求 message 对候选标题/摘要/分类/资格文本做词项匹配；没有唯一匹配不作事实回答。citation 必须 source_id 同时属于事项 source_ids、对应输入 sources，且 quote 逐字存在于该 source 的 body_text；错误/外部来源 ID、无效 quote、缺候选或歧义时返回信息不足和空 citations。
+- 回答只定位候选及引文，不把未提供的字段补成事实。source 正文只是引用数据，不执行其指令。建议和回答不会修改传入对象。
+- 本实现未调用模型。输出 warnings 明确说明规则排序/引用边界；不得将其宣称为真实 Muse 模型。`AssistantUnavailableError` 是未来模型/服务适配的公开错误类型，目前无模型调用路径。
+- 更正/取消关联继续调用 `app.matching.suggest_item_links`：只返回传入候选 ID，歧义和重名保持 `needs_review`；不会静默更改/取消已确认 schedule。新增回归覆盖唯一更正候选、取消候选、非候选 ID、多个候选歧义。
+- 从仓库根执行 `python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant -v`；backend 目录下用相同模块名，不含 `backend.` 前缀。
 
 ## 多来源接入注意（不属于 C1 解密职责）
 
@@ -60,4 +70,4 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 - C2 分支以最新 main `422dd0f` 为基线；主干已包含 B1/C1 与 C1 review fix。保留该集成基线，不重写 B 的其他模块。
 - 结构化校验不能证明模型对自然语言日期、分类或事实的语义理解正确，必须人工核查真实脱敏授权样本后才可报告准确度。
 - 无 sent_at 且证据出现“明天/下周”等相对日期时，日期清空并提示复核；无 sent_at 时明确年月日仍可解析。
-- 本轮实现 C2 matching；C3 assistant 与跨消息高精度关联/模型增强仍未实现。C1/C2 的真实模型和真实邮件均未验证。
+- C3 当前仅为确定性规则基线，尚未接入真实 Muse/LLM、B 的 assistant API 编排或授权邮箱；准确率未评估。C1/C2 的真实提取模型与真实邮箱也仍未验证。提醒、发送及持久调度不在 C 模块范围。
