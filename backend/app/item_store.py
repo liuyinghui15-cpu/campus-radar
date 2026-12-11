@@ -50,39 +50,59 @@ def _new_item_id(
     return candidate
 
 
-def _claim_existing(
-    unclaimed: list[sqlite3.Row], item: dict[str, Any]
-) -> sqlite3.Row | None:
-    """Find the row this draft most plausibly continues, remembering nothing by position.
+def _assign_rows(
+    normalized: list[dict[str, Any]], existing: list[sqlite3.Row]
+) -> dict[int, sqlite3.Row]:
+    """Match the whole batch to existing rows, strongest identity first.
 
-    Reclassification (activity -> learning_task) keeps the same row: the title
-    and time still identify the item, and only ``kind`` changed.
+    Matching per draft in order lets an earlier changed draft steal a row that
+    a later untouched draft matches exactly, which swaps ids and personal
+    status. Pass 1 therefore reserves every exact match before any weak
+    association is considered; a weak association is only used when exactly one
+    row qualifies, never "the first one".
     """
-    def take(candidates: list[sqlite3.Row]) -> sqlite3.Row | None:
-        if not candidates:
-            return None
-        chosen = candidates[0]
-        unclaimed.remove(chosen)
-        return chosen
+    assigned: dict[int, sqlite3.Row] = {}
+    unclaimed = list(existing)
 
-    same_time = [
-        row for row in unclaimed
-        if row["title"] == item["title"]
-        and row["start_at"] == item["start_at"]
-        and row["due_at"] == item["due_at"]
-    ]
-    exact = [row for row in same_time if row["kind"] == item["kind"]]
-    same_kind_title = [
-        row for row in unclaimed
-        if row["kind"] == item["kind"] and row["title"] == item["title"]
-    ]
-    same_title = [row for row in unclaimed if row["title"] == item["title"]]
-    return (
-        take(exact)
-        or take(same_time)
-        or take(same_kind_title)
-        or take(same_title)
-    )
+    def claim(index: int, predicate, allow_duplicates: bool = False) -> None:
+        candidates = [row for row in unclaimed if predicate(row)]
+        if not candidates or (len(candidates) > 1 and not allow_duplicates):
+            return
+        candidates.sort(key=lambda row: row["id"])
+        chosen = candidates[0]
+        assigned[index] = chosen
+        unclaimed.remove(chosen)
+
+    def same_time(row: sqlite3.Row, item: dict[str, Any]) -> bool:
+        return (
+            row["title"] == item["title"]
+            and row["start_at"] == item["start_at"]
+            and row["due_at"] == item["due_at"]
+        )
+
+    # 1. Exact identity, including the kind.
+    for index, item in enumerate(normalized):
+        claim(
+            index,
+            lambda row, item=item: same_time(row, item) and row["kind"] == item["kind"],
+            allow_duplicates=True,
+        )
+    # 2. Same title and time but reclassified (activity <-> learning_task).
+    for index, item in enumerate(normalized):
+        if index not in assigned:
+            claim(index, lambda row, item=item: same_time(row, item))
+    # 3. Same kind and title, time corrected.
+    for index, item in enumerate(normalized):
+        if index not in assigned:
+            claim(
+                index,
+                lambda row, item=item: row["kind"] == item["kind"] and row["title"] == item["title"],
+            )
+    # 4. Same title only, when that is unambiguous.
+    for index, item in enumerate(normalized):
+        if index not in assigned:
+            claim(index, lambda row, item=item: row["title"] == item["title"])
+    return assigned
 
 
 def _text(value: Any) -> str:
@@ -241,14 +261,22 @@ def _upsert_item(
 def _upsert_legacy_event(
     conn: sqlite3.Connection, item_id: str, source_id: str, item: dict[str, Any]
 ) -> None:
-    """Mirror an activity into the legacy table, reusing the item id."""
+    """Mirror an activity into the legacy table, reusing the item id.
+
+    A projection that is rebuilt after a reclassification starts from the item's
+    current personal status, not the column default, so completed/interested is
+    not silently lost.
+    """
+    row = conn.execute("SELECT user_status FROM items WHERE id = ?", (item_id,)).fetchone()
+    user_status = row["user_status"] if row is not None else "undecided"
     conn.execute(
         """
         INSERT INTO events (id, title, category, start_at, start_ts, end_at,
                             registration_deadline, venue, eligibility_text,
                             registration_url, review_status, review_reasons_json,
-                            lifecycle_status, evidence_json, match_info_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)
+                            lifecycle_status, user_status, evidence_json,
+                            match_info_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET
             title = excluded.title,
             category = excluded.category,
@@ -270,7 +298,7 @@ def _upsert_legacy_event(
             item_id, item["title"], item["category"], item["start_at"], item["start_ts"],
             item["end_at"], item["due_at"], item["venue"], item["eligibility_text"],
             item["action_url"], item["review_status"],
-            json.dumps(item["review_reasons"], ensure_ascii=False),
+            json.dumps(item["review_reasons"], ensure_ascii=False), user_status,
             json.dumps(item["evidence"], ensure_ascii=False),
             json.dumps(_match_info(item["change_info"]), ensure_ascii=False),
             utc_now_iso(),
@@ -310,11 +338,11 @@ def save_items_for_source(
             (source_id,),
         )
     ]
-    unclaimed = list(existing)
     taken = {row[0] for row in conn.execute("SELECT id FROM items")}
+    matched = _assign_rows(normalized, existing)
     assignments: list[tuple[str, dict[str, Any]]] = []
-    for item in normalized:
-        claimed = _claim_existing(unclaimed, item)
+    for index, item in enumerate(normalized):
+        claimed = matched.get(index)
         item_id = claimed["id"] if claimed is not None else _new_item_id(source_id, item, taken)
         assignments.append((item_id, item))
     keep = [item_id for item_id, _ in assignments]

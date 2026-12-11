@@ -292,3 +292,60 @@ def test_reclassified_item_drops_its_legacy_event(tmp_path):
     assert (row["id"], row["kind"]) == (item_id, "learning_task")
     assert conn.execute("SELECT count(*) FROM events WHERE id = ?", (item_id,)).fetchone()[0] == 0
     conn.close()
+
+
+def test_same_title_items_keep_identity_when_one_is_rescheduled_first(tmp_path):
+    """Exact matches for the whole batch win over an earlier changed draft."""
+    conn = connect(tmp_path / "samename.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    first = _activity(source_id, title="同名活动", start_at="2026-12-05T19:00:00+08:00",
+                      end_at="2026-12-05T20:00:00+08:00", due_at=None)
+    second = _activity(source_id, title="同名活动", start_at="2026-12-06T19:00:00+08:00",
+                       end_at="2026-12-06T20:00:00+08:00", due_at=None)
+    save_items_for_source(conn, source_id, [first, second])
+    ids = {
+        row["start_at"]: row["id"]
+        for row in conn.execute("SELECT id, start_at FROM items ORDER BY start_at")
+    }
+    assert len(ids) == 2
+    from app.items import set_user_status
+
+    set_user_status(conn, ids["2026-12-05T19:00:00+08:00"], "completed")
+    set_user_status(conn, ids["2026-12-06T19:00:00+08:00"], "interested")
+
+    rescheduled = {**first, "start_at": "2026-12-04T19:00:00+08:00",
+                   "end_at": "2026-12-04T20:00:00+08:00"}
+    save_items_for_source(conn, source_id, [rescheduled, second])
+
+    after = {
+        row["start_at"]: (row["id"], row["user_status"])
+        for row in conn.execute("SELECT id, start_at, user_status FROM items")
+    }
+    assert after["2026-12-04T19:00:00+08:00"] == (ids["2026-12-05T19:00:00+08:00"], "completed")
+    assert after["2026-12-06T19:00:00+08:00"] == (ids["2026-12-06T19:00:00+08:00"], "interested")
+    conn.close()
+
+
+def test_rebuilt_activity_projection_inherits_personal_status(tmp_path):
+    """activity -> learning_task -> activity must not reset completed to undecided."""
+    conn = connect(tmp_path / "rebuild.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    activity = _activity(source_id)
+    save_items_for_source(conn, source_id, [activity])
+    (item_id,) = conn.execute("SELECT id FROM items").fetchone()
+
+    from app.items import set_user_status
+
+    set_user_status(conn, item_id, "completed")
+    save_items_for_source(conn, source_id, [{**activity, "kind": "learning_task",
+                                             "relevance": "action_required"}])
+    assert conn.execute("SELECT count(*) FROM events WHERE id = ?", (item_id,)).fetchone()[0] == 0
+
+    save_items_for_source(conn, source_id, [activity])
+    row = conn.execute("SELECT user_status FROM items WHERE id = ?", (item_id,)).fetchone()
+    event = conn.execute("SELECT user_status FROM events WHERE id = ?", (item_id,)).fetchone()
+    assert row["user_status"] == "completed"
+    assert event is not None and event["user_status"] == "completed"
+    conn.close()

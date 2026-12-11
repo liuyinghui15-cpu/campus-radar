@@ -1,5 +1,14 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-11｜PR #15 第二批复审修复
+
+- **整批精确匹配优先**：`_assign_rows` 先为所有 draft 预留 `kind+title+start+due` 完全一致的已有行，再做“同名同时间但改分类”“同 kind+title 但改时间”“仅同名”的弱关联；弱关联只有在候选唯一时才采用，歧义不取第一条。避免前置的改期事项抢走后续未变事项的精确匹配，导致 ID 与个人状态错配。
+- **重建投影继承状态**：`_upsert_legacy_event` 新建 events 行时读取该事项当前 `user_status` 写入，`activity→learning_task→activity` 重建后不再回落 `undecided`；更新已有投影仍不改状态。
+- 回归新增：同名两事项其一改期并排在最前仍保持 ID 与 completed/interested；重建投影保留 completed。完整后端 **96 passed, 5 subtests passed**。
+- 注意：本轮修复提交时本机无法连接 GitHub，尚未与最新 `main` 合并，冲突同步待网络恢复后完成。
+
+---
+
 ## 2026-12-11｜PR #15 复审五点阻塞修复
 
 - **失败不删旧数据**：`save_items_for_source` 先完成 draft 校验；若所有候选都不可用，直接返回 `(0, skipped)` 且不进入写事务，来源标 `failed` 但旧事项保留。真正的 `items=[]` 才清理该来源数据，两者已区分并有回归。
