@@ -55,6 +55,101 @@ def _one_event(mail):
             "is_activity": True, "events": [EVENT_ONE], "warnings": []}
 
 
+def _v02_items(mail):
+    """C-shaped v0.2 response: one activity plus one learning task."""
+    source_id = mail["source_id"]
+    return {
+        "schema_version": "0.2",
+        "source_id": source_id,
+        "items": [
+            {
+                "kind": "activity",
+                "relevance": "opportunity",
+                "title": "校园创意讲座",
+                "summary": "周五晚上的讲座",
+                "category": "讲座",
+                "start_at": "2026-12-02T19:00:00+08:00",
+                "end_at": "2026-12-02T20:30:00+08:00",
+                "due_at": None,
+                "venue": "示例教学楼101",
+                "eligibility_text": None,
+                "action_url": None,
+                "review_status": "ready",
+                "review_reasons": [],
+                "evidence": [
+                    {"source_id": source_id, "field": "start_at", "quote": "2026年12月2日19:00"},
+                ],
+                "change_info": None,
+            },
+            {
+                "kind": "learning_task",
+                "relevance": "action_required",
+                "title": "提交课程论文",
+                "summary": "",
+                "category": "课程",
+                "start_at": None,
+                "end_at": None,
+                "due_at": "2026-12-09T23:59:00+08:00",
+                "venue": None,
+                "eligibility_text": None,
+                "action_url": None,
+                "review_status": "ready",
+                "review_reasons": [],
+                "evidence": [
+                    {"source_id": source_id, "field": "due_at", "quote": "2026年12月2日19:00"},
+                ],
+                "change_info": None,
+            },
+        ],
+        "warnings": [],
+    }
+
+
+def test_v02_items_enter_items_and_only_activity_reaches_legacy_events(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = [_message()]
+    FakeReader.error = None
+    set_extractor(_v02_items)
+
+    real_client.post("/api/sync")
+    status = wait_for_sync(real_client)
+    assert status["status"] == "succeeded"
+    assert status["pending_count"] == 0
+
+    items = real_client.get("/api/items").json()
+    assert items["total"] == 2
+    assert {item["kind"] for item in items["items"]} == {"activity", "learning_task"}
+    task = next(item for item in items["items"] if item["kind"] == "learning_task")
+    assert task["due_at"] == "2026-12-09T23:59:00+08:00"
+
+    # Legacy endpoint still exposes the activity projection only.
+    # An explicit window bypasses the real-clock "upcoming" filter.
+    events = real_client.get(
+        "/api/events", params={"from": "2026-12-01T00:00:00+08:00"}
+    ).json()
+    assert events["total"] == 1
+    assert events["items"][0]["title"] == "校园创意讲座"
+    assert events["items"][0]["id"] == next(
+        item["id"] for item in items["items"] if item["kind"] == "activity"
+    )
+
+
+def test_v02_empty_items_is_not_marked_as_having_content(real_client, monkeypatch):
+    reset_extractor()
+    _install_reader(monkeypatch)
+    FakeReader.messages = [_message(subject="放假通知")]
+    FakeReader.error = None
+    set_extractor(
+        lambda mail: {"schema_version": "0.2", "source_id": mail["source_id"], "items": [], "warnings": []}
+    )
+
+    real_client.post("/api/sync")
+    assert wait_for_sync(real_client)["status"] == "succeeded"
+    assert real_client.get("/api/items").json()["total"] == 0
+    assert real_client.get("/api/events").json()["total"] == 0
+
+
 def test_same_source_is_not_imported_twice(real_client, monkeypatch):
     reset_extractor()
     _install_reader(monkeypatch)

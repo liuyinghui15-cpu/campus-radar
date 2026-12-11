@@ -1,5 +1,17 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-11｜B2 第四批：extract_items 统一事项入库（独立分支）
+
+- 分支 `codex/backend-b2-extract-items`，基于 `origin/main` `4526cf6`；仅改 `backend/**`，不动 C 的 `extraction/**`。
+- 新增 `app/item_store.py`：把 C 的 v0.2 draft 写入 `items`。ID 由 `source_id + 序号 + title + start_at` 稳定生成，重复同步更新同一行；`revision` 仅在内容变化时 +1，用户状态变化不增版本。
+- `activity` 同时以**相同 ID** 投影到旧 `events`，`/api/events` 继续可用；`migrate_legacy_events` 跳过已有同名 item 的 event，避免重复 `item_legacy_*`。任务类（`learning_task` 等）只进 `items`，不混入旧活动列表。
+- `extraction_adapter` 同时接受 v0.2 `{items}` 与旧 v0.1 `{is_activity,events}`；模型不可用/输出不合法仍判失败，不伪造事项。`capabilities.features.items` 改为 `ready`，`schedule` 仍属另一分支，未在本分支声明。
+- 回归覆盖：多类型入库、重复同步幂等、仅在内容变化时升版、用户状态保留、删除不再产出的候选、非法 draft 计入失败、未知冲突/资格保持 `unknown`、B↔C 真实校验链路（用 C 的 `set_model_client` 注入离线响应）。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **87 passed, 1 warning, 5 subtests passed**；`compileall` 通过。
+- **未验证**：真实邮箱读取、真实模型调用；本分支未包含 `schedule`/preferences（在待合并的 #7）。邮件发送与持久提醒仍属 B3。
+
+---
+
 ## 2026-12-06｜B2 第二批：旧活动投影与 items 查询（独立分支）
 
 - 从已包含 PR #3、#4 的 `origin/main` 新建 `codex/backend-b2-items`；C 的修复由 C 提交，本分支不修改其提取模块。
