@@ -9,7 +9,7 @@ export interface Connection {
 }
 export interface ConnectionSnapshot {
   items: Connection[]
-  data_mode?: 'fixture' | 'real'
+  data_mode: 'fixture' | 'real'
 }
 export interface CapabilitySnapshot {
   data_mode: 'fixture' | 'real'
@@ -18,7 +18,7 @@ export interface CapabilitySnapshot {
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 export function validateConnections(value: unknown): ConnectionSnapshot {
   if (!object(value) || !Array.isArray(value.items) ||
-      (value.data_mode !== undefined && value.data_mode !== 'fixture' && value.data_mode !== 'real')) {
+      (value.data_mode !== 'fixture' && value.data_mode !== 'real')) {
     throw new Error('来源状态响应格式无效，无法确认连接情况')
   }
   const ids = new Set<string>()
