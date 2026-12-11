@@ -7,6 +7,13 @@ from typing import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from .assistant_adapter import (
+    AssistantDisabled,
+    AssistantInvalid,
+    AssistantUnavailable,
+    available as assistant_available,
+)
+from .assistant_service import chat as assistant_chat, recommend as assistant_recommend
 from .capabilities import capabilities as capability_snapshot, connections as connection_snapshot
 from .db import connect, check_db_mode, to_timestamp
 from .items import KINDS, RELEVANCES, USER_STATUSES, get_item, list_items, set_user_status
@@ -217,6 +224,67 @@ def source_detail(source_id: str, conn: sqlite3.Connection = Depends(get_conn)) 
         }
     )
     return mail
+
+
+@router.post("/assistant/recommend")
+def ask_recommendation(
+    request: Request, payload: dict, conn: sqlite3.Connection = Depends(get_conn)
+) -> dict:
+    settings = request.app.state.settings
+    _require_assistant(settings)
+    allowed = {"query", "window_start", "window_end", "max_results"}
+    if not isinstance(payload, dict) or set(payload) - allowed:
+        raise api_error(422, "INVALID_REQUEST", "recommend body may only contain query, "
+                                                 "window_start, window_end and max_results")
+    query = payload.get("query", "")
+    if not isinstance(query, str):
+        raise api_error(422, "INVALID_REQUEST", "query must be a string")
+    limit = payload.get("max_results", 5)
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise api_error(422, "INVALID_REQUEST", "max_results must be an integer from 1 to 20")
+    for name in ("window_start", "window_end"):
+        value = payload.get(name)
+        if value is not None and (not isinstance(value, str) or to_timestamp(value) is None):
+            raise api_error(422, "INVALID_REQUEST", f"{name} must be an ISO 8601 date-time")
+    try:
+        return assistant_recommend(conn, settings, payload)
+    except (AssistantInvalid, AssistantUnavailable, AssistantDisabled) as exc:
+        raise _assistant_error(exc) from exc
+
+
+@router.post("/assistant/chat")
+def ask_question(
+    request: Request, payload: dict, conn: sqlite3.Connection = Depends(get_conn)
+) -> dict:
+    settings = request.app.state.settings
+    _require_assistant(settings)
+    if not isinstance(payload, dict) or set(payload) != {"message"}:
+        raise api_error(422, "INVALID_REQUEST", "chat body must contain only message")
+    message = payload.get("message")
+    if not isinstance(message, str) or not message.strip() or len(message) > 500:
+        raise api_error(422, "INVALID_REQUEST", "message must be a nonempty string up to 500 characters")
+    try:
+        return assistant_chat(conn, settings, payload)
+    except (AssistantInvalid, AssistantUnavailable, AssistantDisabled) as exc:
+        raise _assistant_error(exc) from exc
+
+
+def _require_assistant(settings) -> None:
+    if not settings.assistant_enabled:
+        raise _assistant_error(AssistantDisabled(
+            "assistant endpoints are off until C's rule baseline is accepted "
+            "(set CAMPUS_RADAR_ASSISTANT=on to enable)"
+        ))
+    if not assistant_available():
+        raise _assistant_error(AssistantUnavailable(
+            "app.assistant is not available yet; C has not merged the assistant module"
+        ))
+
+
+def _assistant_error(exc: AssistantInvalid | AssistantUnavailable | AssistantDisabled) -> HTTPException:
+    if isinstance(exc, AssistantInvalid):
+        return api_error(422, exc.code, str(exc))
+    return api_error(503, exc.code, str(exc))
 
 
 @router.post("/sync", status_code=202)

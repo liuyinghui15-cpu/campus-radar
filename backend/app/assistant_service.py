@@ -1,0 +1,268 @@
+"""Assemble assistant inputs from local data and validate C's response envelope.
+
+Read-only: nothing here writes to the database. Candidate scope, source scope
+and the response boundary are enforced by B so a stale or invented reference
+can never reach the client.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+from typing import Any
+
+from .assistant_adapter import AssistantInvalid, run_answer, run_recommend
+from .config import Settings
+from .db import SHANGHAI, utc_now_iso
+
+MAX_CANDIDATES = 50
+MAX_SOURCES = 50
+
+_ITEM_FIELDS = (
+    "id", "kind", "relevance", "title", "summary", "category", "start_at", "end_at",
+    "due_at", "venue", "eligibility_text", "lifecycle_status", "review_status",
+    "review_reasons", "source_ids", "evidence", "match_info",
+)
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?", (name,)
+    ).fetchone() is not None
+
+
+def _reference_now(settings: Settings) -> str:
+    return settings.demo_reference_at if settings.fixture_mode else utc_now_iso()
+
+
+def load_candidates(conn: sqlite3.Connection, limit: int = MAX_CANDIDATES) -> list[dict[str, Any]]:
+    """Only active items, newest-source-agnostic, capped so the prompt stays bounded."""
+    rows = conn.execute(
+        "SELECT * FROM items WHERE lifecycle_status = 'active' ORDER BY id LIMIT ?", (limit,)
+    ).fetchall()
+    if not rows:
+        return []
+    ids = [row["id"] for row in rows]
+    marks = ",".join("?" for _ in ids)
+    links: dict[str, list[str]] = {item_id: [] for item_id in ids}
+    for item_id, source_id in conn.execute(
+        f"SELECT item_id, source_id FROM item_sources WHERE item_id IN ({marks}) ORDER BY source_id", ids
+    ):
+        links[item_id].append(source_id)
+    return [
+        {
+            "id": row["id"],
+            "kind": row["kind"],
+            "relevance": row["relevance"],
+            "title": row["title"],
+            "summary": row["summary"],
+            "category": row["category"],
+            "start_at": row["start_at"],
+            "end_at": row["end_at"],
+            "due_at": row["due_at"],
+            "venue": row["venue"],
+            "eligibility_text": row["eligibility_text"],
+            "lifecycle_status": row["lifecycle_status"],
+            "review_status": row["review_status"],
+            "review_reasons": json.loads(row["review_reasons_json"] or "[]"),
+            "source_ids": links[row["id"]],
+            "evidence": json.loads(row["evidence_json"] or "[]"),
+            "match_info": json.loads(row["match_info_json"] or "{}"),
+        }
+        for row in rows
+    ]
+
+
+def load_context(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
+    preferences: dict[str, Any] = {"interests": [], "goals": []}
+    timezone = "Asia/Shanghai"
+    if _has_table(conn, "preferences"):
+        row = conn.execute("SELECT * FROM preferences WHERE singleton = 1").fetchone()
+        if row is not None:
+            preferences = {
+                "interests": json.loads(row["interests_json"] or "[]"),
+                "goals": json.loads(row["goals_json"] or "[]"),
+                "background_text": row["background_text"],
+            }
+            timezone = row["timezone"] or timezone
+    entries: list[dict[str, Any]] = []
+    if _has_table(conn, "schedule_entries"):
+        entries = [
+            {
+                "id": row["id"],
+                "item_id": row["item_id"],
+                "entry_type": row["entry_type"],
+                "title": row["title"],
+                "start_at": row["start_at"],
+                "end_at": row["end_at"],
+                "status": row["status"],
+            }
+            for row in conn.execute(
+                "SELECT * FROM schedule_entries WHERE status != 'cancelled' ORDER BY start_ts"
+            )
+        ]
+    return {
+        "now": _reference_now(settings),
+        "timezone": timezone,
+        "preferences": preferences,
+        "schedule_entries": entries,
+    }
+
+
+def load_sources(
+    conn: sqlite3.Connection, source_ids: set[str], limit: int = MAX_SOURCES
+) -> list[dict[str, Any]]:
+    """Full body text for the candidates' own sources only."""
+    if not source_ids:
+        return []
+    ids = sorted(source_ids)[:limit]
+    marks = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        f"SELECT source_id, subject, sent_at, body_text FROM sources WHERE source_id IN ({marks})",
+        ids,
+    ).fetchall()
+    return [
+        {
+            "source_id": row["source_id"],
+            "subject": row["subject"],
+            "sent_at": row["sent_at"],
+            "body_text": row["body_text"],
+        }
+        for row in rows
+    ]
+
+
+def _instant(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
+def _clean_suggestions(raw: Any, candidate_ids: set[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    if not isinstance(raw, list):
+        raise AssistantInvalid("assistant response must contain a suggestions list")
+    cleaned: list[dict[str, Any]] = []
+    dropped = 0
+    seen: set[str] = set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            dropped += 1
+            continue
+        item_id = entry.get("item_id")
+        if not isinstance(item_id, str) or item_id not in candidate_ids or item_id in seen:
+            dropped += 1
+            continue
+        start, end = entry.get("proposed_start_at"), entry.get("proposed_end_at")
+        if start is not None and _instant(start) is None:
+            dropped += 1
+            continue
+        if end is not None and _instant(end) is None:
+            dropped += 1
+            continue
+        if start is not None and end is not None and _instant(start) >= _instant(end):
+            dropped += 1
+            continue
+        reasons = entry.get("review_reasons") or []
+        if not isinstance(reasons, list) or any(not isinstance(reason, str) for reason in reasons):
+            dropped += 1
+            continue
+        reason = entry.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            dropped += 1
+            continue
+        seen.add(item_id)
+        cleaned.append({
+            "item_id": item_id,
+            "reason": reason,
+            "proposed_start_at": start,
+            "proposed_end_at": end,
+            "review_reasons": list(reasons),
+        })
+    warnings = []
+    if dropped:
+        warnings.append(f"有 {dropped} 条建议未通过服务端核对，已隐藏。")
+    return cleaned, warnings
+
+
+def _clean_citations(
+    raw: Any, source_ids: set[str], sources: list[dict[str, Any]]
+) -> tuple[list[dict[str, str]], list[str]]:
+    if not isinstance(raw, list):
+        raise AssistantInvalid("assistant response must contain a citations list")
+    bodies = {source["source_id"]: source["body_text"] for source in sources}
+    cleaned: list[dict[str, str]] = []
+    dropped = 0
+    for entry in raw:
+        if not isinstance(entry, dict):
+            dropped += 1
+            continue
+        source_id, quote = entry.get("source_id"), entry.get("quote")
+        if (
+            not isinstance(source_id, str) or source_id not in source_ids
+            or not isinstance(quote, str) or not quote.strip()
+            or quote not in bodies.get(source_id, "")
+        ):
+            dropped += 1
+            continue
+        cleaned.append({"source_id": source_id, "quote": quote})
+    warnings = []
+    if dropped:
+        warnings.append(f"有 {dropped} 条引文未通过服务端核对，已隐藏。")
+    return cleaned, warnings
+
+
+def _warnings(raw: Any) -> list[str]:
+    values = raw or []
+    if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+        raise AssistantInvalid("assistant warnings must be a list of strings")
+    return list(values)
+
+
+def recommend(
+    conn: sqlite3.Connection, settings: Settings, request: dict[str, Any]
+) -> dict[str, Any]:
+    candidates = load_candidates(conn)
+    context = load_context(conn, settings)
+    result = run_recommend(request, candidates, context)
+    if not isinstance(result, dict):
+        raise AssistantInvalid("assistant response must be an object")
+    suggestions, warnings = _clean_suggestions(result.get("suggestions"), {item["id"] for item in candidates})
+    return {
+        "data_mode": settings.mode,
+        "suggestions": suggestions,
+        "warnings": _warnings(result.get("warnings")) + warnings,
+    }
+
+
+def chat(
+    conn: sqlite3.Connection, settings: Settings, request: dict[str, Any]
+) -> dict[str, Any]:
+    candidates = load_candidates(conn)
+    context = load_context(conn, settings)
+    source_ids = {sid for item in candidates for sid in item["source_ids"]}
+    sources = load_sources(conn, source_ids)
+    result = run_answer(request, candidates, sources, context)
+    if not isinstance(result, dict):
+        raise AssistantInvalid("assistant response must be an object")
+
+    answer = result.get("answer")
+    if not isinstance(answer, str):
+        raise AssistantInvalid("assistant response must contain an answer string")
+    citations, citation_warnings = _clean_citations(result.get("citations"), source_ids, sources)
+    suggestions, suggestion_warnings = _clean_suggestions(
+        result.get("suggestions") or [], {item["id"] for item in candidates}
+    )
+    return {
+        "data_mode": settings.mode,
+        "answer": answer,
+        "citations": citations,
+        "suggestions": suggestions,
+        "warnings": _warnings(result.get("warnings")) + citation_warnings + suggestion_warnings,
+    }
