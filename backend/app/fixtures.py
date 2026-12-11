@@ -34,7 +34,8 @@ def _remove_fixture_rows(conn: sqlite3.Connection) -> None:
         (FIXTURE_ACCOUNT,),
     )
     conn.execute("DELETE FROM sources WHERE account = ?", (FIXTURE_ACCOUNT,))
-    conn.execute("DELETE FROM items WHERE id LIKE 'item_legacy_fixture-%'")
+    conn.execute("DELETE FROM items WHERE id LIKE 'item_legacy_fixture-%' "
+                 "AND id NOT IN (SELECT item_id FROM schedule_entries WHERE item_id IS NOT NULL)")
     conn.execute("DELETE FROM events WHERE id LIKE 'fixture-%' AND id NOT IN (SELECT event_id FROM event_sources)")
     conn.commit()
 

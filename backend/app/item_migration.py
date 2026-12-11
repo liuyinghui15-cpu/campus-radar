@@ -103,9 +103,12 @@ def migrate_legacy_events(conn: sqlite3.Connection) -> int:
         for source_id in sources:
             conn.execute("INSERT OR IGNORE INTO item_sources (item_id, source_id) VALUES (?, ?)",
                          (item_id, source_id))
+    names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    protected = ("AND id NOT IN (SELECT item_id FROM schedule_entries WHERE item_id IS NOT NULL)"
+                 if "schedule_entries" in names else "")
     conn.execute(
         "DELETE FROM items WHERE id LIKE 'item_legacy_%' "
-        "AND substr(id, 13) NOT IN (SELECT id FROM events)"
+        "AND substr(id, 13) NOT IN (SELECT id FROM events) " + protected
     )
     conn.commit()
     return count

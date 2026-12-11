@@ -17,10 +17,11 @@ B2_FEATURES = (
 def capabilities(settings: Settings) -> dict:
     # ``items`` is ready: C's extract_items drafts are persisted with IDs,
     # revisions, source links and an activity projection into legacy events.
-    # Whether a model is configured is reported by sync/connection status, not
-    # by this feature flag.
+    # ``schedule`` is ready from the personal-time increment. Whether a model is
+    # configured is reported by sync/connection status, not by these flags.
     features = {feature: "not_implemented" for feature in B2_FEATURES}
     features["items"] = "ready"
+    features["schedule"] = "ready"
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
     return {

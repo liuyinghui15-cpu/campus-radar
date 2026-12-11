@@ -140,6 +140,27 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(result["related_item_ids"], [])
         self.assertEqual(result["review_status"], "needs_review")
 
+    def test_cancellation_with_explicit_candidate_stays_a_review_proposal(self):
+        draft = {"title": "[合成] AI交流讲座取消", "change_info": {
+            "change_type": "cancellation", "related_item_ids": ["existing-1"], "reasons": ["来源明示取消"]
+        }}
+        result = suggest_item_links(draft, [{"id": "existing-1", "title": "[合成] AI交流讲座", "revision": 2}])
+        self.assertEqual(result["related_item_ids"], ["existing-1"])
+        self.assertEqual(result["change_type"], "cancellation")
+        self.assertEqual(result["review_status"], "needs_review")
+        self.assertTrue(any("不自动修改已确认日程" in reason for reason in result["reasons"]))
+
+    def test_cancellation_ambiguity_and_untrusted_id_do_not_select_a_candidate(self):
+        draft = {"title": "[合成] AI交流讲座取消", "change_info": {
+            "change_type": "cancellation", "related_item_ids": ["not-provided"], "reasons": []
+        }}
+        candidates = [{"id": "a", "title": "[合成] AI交流讲座"}, {"id": "b", "title": "[合成] AI交流讲座"}]
+        result = suggest_item_links(draft, candidates)
+        self.assertEqual(result["related_item_ids"], [])
+        self.assertEqual(result["change_type"], "cancellation")
+        self.assertEqual(result["review_status"], "needs_review")
+        self.assertTrue(any("候选" in reason for reason in result["reasons"]))
+
     def test_analysis_and_link_suggestions_do_not_mutate_inputs(self):
         item = copy.deepcopy(ITEM)
         ctx = context(schedule_coverage_complete=True)

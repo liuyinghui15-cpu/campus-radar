@@ -1,0 +1,62 @@
+# BAYMUSE / for GBUer
+
+正式前端直接迁移已确认的 `baymuse-prototype` 预览版本。页面结构、CSS、字体、图片和信封动效均沿用原版；不是根据截图重新设计。
+
+## 启动
+
+在 `frontend/` 执行：
+
+```powershell
+pnpm install
+pnpm dev
+```
+
+打开 <http://127.0.0.1:5173/>。默认品牌首页 `#home`，功能导航为 `#today`、`#inbox`、`#calendar`、`#muse` 和 `#settings`。默认深色，可在右下角选择浅色；已有主题选择继续保留。
+
+## 两种明确的数据模式
+
+默认 `fixture` 保留完整预览体验：S 形摄影信封、今日、Reader 式来信/详情/原文、周历和 Muse。使用固定参照时间 `2026-12-07T08:00:00+08:00` 和四条合成事项，包含任务、未知时间、冲突和待核对信息。页面显示“演示空间”；合成来源、示例课程和摄影配图不是学校真实通知。个人状态、安排和助理均为演示，刷新后重置，不保存或发送任何真实安排、报名、邮件或提醒。
+
+```powershell
+$env:VITE_DATA_MODE='api'
+$env:VITE_API_URL='http://127.0.0.1:8000'
+pnpm dev
+```
+
+也可复制 `.env.example` 为本机 `.env.local` 后修改。模式变更需要重启 Vite。
+
+API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` 和 `/sync/status`、`POST /sync` 接入事项读取。仅 capabilities 返回 404 时才使用旧 `/events` 兼容链路；items 读取失败和其他非404错误直接显示，不回退旧活动或合成样例。主干目前仅把旧活动投影为 items，多类型入库未完成，页面据此说明覆盖范围，不宣称 items 完整能力已就绪。
+
+支持活动、学习任务、教学变更、校园事务、一般通知的读取与分类。保持服务器排序；任务截止与活动开始分别显示；待核对、生命周期、个人状态分别处理。引文按自己的 `source_id` 打开原文，多条来源可分别查看。原文失败有独立重试，不清空有效事项；缺失引文明确提示。
+
+“主来源原文”和“核查引文”是独立操作。API 引文缺失、空白或引用未关联的 `source_id` 时显示来源不明确，不推断第一来源，也不根据正文碰巧含有相同引文来归属。旧 events 即使只有一个来源，缺少引文 ID 也保持未核查；用户仍可主动打开主来源或指定的关联来源。重试保留原先的操作及来源。
+
+每次来源读取还会核对响应的 `source_id` 与请求 ID 完全一致。缺失、类型不符、其他来源 ID 或增加空白的 ID 都按来源错误处理；错误正文、标题和渠道信息不进入显示或缓存。此检查统一覆盖主来源预取、指定来源、引文与重试。
+
+API 模式不展示固定课表、规则助理或本地演示确认；个人状态仍只读。当后端 `features.schedule=ready` 时，开放实际周历、手动课程/个人安排、有效活动的确认保存和个人偏好；未就绪或能力检查失败时明确禁用/报错。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
+
+日程保存需要明确确认，使用当前事项 revision。409 后重新读取且再次确认；已有安排不重复创建，也不直接覆盖旧版本。响应丢失时先查询日程，结果仍不明时不自动重复 POST。偏好保存失败保留编辑内容。提醒、报名、课程导入、日程编辑/取消和实际助理仍未接入。
+
+## 检查
+
+```powershell
+pnpm check
+pnpm build
+node checks/preview.mjs
+```
+
+`check` 真正检查应用与 Vite 配置两个 TypeScript 项目。React/TypeScript 负责入口和 API 传输；`src/preview/` 的现有 JavaScript 渲染器由 React 生命周期挂载，保留原 DOM 与交互，没有 iframe。后续组件化应在视觉对照通过后逐步进行。
+
+浏览器检查使用 Playwright 和本机 Chrome，可用 `CHROME_PATH` 指定浏览器路径。安装 Playwright 浏览器后也可调整检查脚本的启动配置。检查产物在已忽略的 `checks/artifacts/`。
+
+- `checks/preview.mjs`：14 组预览交互，1440px 桌面与 390px 窄屏。
+- `checks/visual-parity.mjs`：另行启动原版预览服务（默认 5189），对照 6 个页面 × 深浅主题的布局、字体、颜色，并截图。原版地址可由 `BAYMUSE_PREVIEW_URL` 指定。
+- `checks/api-smoke.mjs`：单独启动 API 模式前端（默认 5174）和隔离合成后端后运行；先做实际 HTTP 检查，再明确拦截异常响应与恶意文本，检查错误、兼容、安全显示。
+- `checks/items-reader.mjs`：10 组受控 v0.2 响应检查，覆盖五类事项、截止时间、多来源引文、来源失败恢复、快速切换竞态、详情404、无匹配引文和搜索清空。不代表后端已经实现多类型提取或入库。
+- `checks/source-provenance.mjs`：13 组来源归属浏览器回归，覆盖旧 events 缺失/空白/null/非法/未关联 ID、items 空白和未关联 ID、合法第二来源、显式主来源与来源重试；使用受控合成响应。
+- `checks/source-response-identity.mjs`：16 组响应身份回归，覆盖 items/events 的错误或缺失响应 ID、主来源预取、指定来源和重试；确认不显示/缓存错误内容，匹配 ID 后可恢复。
+- `checks/personal-time-http.mjs`：5 组实际 HTTP 联调，需已复审 B2 后端和全新的隔离 fixture 数据库，默认前端5175；覆盖课程、个人时间、偏好持久化、显式活动确认和窄屏。
+- `checks/personal-time-errors.mjs`：12 组受控异常检查，含能力门控、409、取消、失败恢复、响应丢失核查、防重复点击和旧安排版本保护。
+- `checks/personal-time-dates.mjs`：日期/偏移、DST重复时刻、时区周边界、跨夜拆分、半开区间和并排展示检查。
+
+当前个人时间接入记录见 [PERSONAL_TIME_HANDOFF.md](PERSONAL_TIME_HANDOFF.md)，items 接入记录见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)，此前视觉迁移记录见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。

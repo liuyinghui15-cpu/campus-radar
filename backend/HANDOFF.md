@@ -30,7 +30,27 @@
 - `extraction_adapter` 同时接受 v0.2 `{items}` 与旧 v0.1 `{is_activity,events}`；模型不可用/输出不合法仍判失败，不伪造事项。`capabilities.features.items` 改为 `ready`，`schedule` 仍属另一分支，未在本分支声明。
 - 回归覆盖：多类型入库、重复同步幂等、仅在内容变化时升版、用户状态保留、删除不再产出的候选、非法 draft 计入失败、未知冲突/资格保持 `unknown`、B↔C 真实校验链路（用 C 的 `set_model_client` 注入离线响应）。
 - 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **87 passed, 1 warning, 5 subtests passed**；`compileall` 通过。
-- **未验证**：真实邮箱读取、真实模型调用；本分支未包含 `schedule`/preferences（在待合并的 #7）。邮件发送与持久提醒仍属 B3。
+- **未验证**：真实邮箱读取、真实模型调用；本分支未包含 `schedule`/preferences（已随 #7 合入 `main`）。邮件发送与持久提醒仍属 B3。
+
+---
+
+## 2026-12-08｜PR #7 复审阻塞修复
+
+- accepted_item 只允许 lifecycle_status=`active` 的活动；cancelled/ended/unknown 均拒绝确认并返回 409，不把取消活动写入 confirmed 日程。
+- `BEGIN IMMEDIATE` 先取得 SQLite 写锁，随后在同一个事务中读取 item 的 kind、lifecycle_status、revision 并插入 schedule_entries；错误回滚。并发更新若先完成，则旧 revision 拒绝；确认若先取得锁，版本更新等确认提交后再执行，不存在校验和插入之间被改写的窗口。
+- 回归测试覆盖取消状态、legacy 取消投影、并发更新先于校验和并发更新试图插入校验与写入之间。完整后端套件 **66 passed, 1 warning, 3 subtests passed**；本地未验证真实邮箱、真实模型和任何提醒发送。
+- 本修复只更新 PR #7 的 B 负责文件；PR #6 的 C 代码不修改、不合并。提醒仍按 B3。
+
+---
+
+## 2026-12-06｜B2 第三批：preferences 与手动个人时间
+
+- 基于 `codex/backend-b2-items` 新建 `codex/backend-b2-personal-time`，保留旧 events、来源、用户状态和 items 版本迁移。
+- 新增 `GET/PATCH /api/preferences`：单用户本地偏好、可用日期区间、安静时段、通勤缓冲与 IANA 时区校验。
+- 新增 `GET /api/schedule` 和 `POST /api/schedule`：只接受带明确时区且 `start_at < end_at` 的 course/personal/accepted_item。accepted_item 必须引用现有 item 和当前 revision；过期 revision 返回 409。schedule 查询按区间重叠返回。
+- 日程记录持久化；fixture 重置和旧活动投影不会删除仍被确认行程引用的事项。首次添加个人时间表前生成 `.pre-personal-time-v02.bak`，不覆盖已有备份。
+- `schedule` 能力标记 ready；items 仍为 not_implemented（C 的多类型 `extract_items` 尚未接入 B 同步）。提醒数组明确返回未实现错误，邮件发送和持久提醒仍属 B3。
+- 验证：`backend\\.venv\\Scripts\\python.exe -m pytest -q backend\\tests` → **60 passed, 1 warning, 3 subtests passed**；真实邮箱、模型和发送均未验证。
 
 ---
 

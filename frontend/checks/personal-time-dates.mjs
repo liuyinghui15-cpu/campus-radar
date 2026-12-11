@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { localWithOffset, offsetAt, weekDays, calendarSegments, confirmedOverlaps } from '../src/personal-time.ts';
+
+assert.throws(()=>localWithOffset('2026-02-30T09:00','+08:00'));
+assert.throws(()=>localWithOffset('2026-12-09T09:00','+14:30'));
+assert.equal(localWithOffset('2026-12-09T09:00','+08:00'),'2026-12-09T09:00:00+08:00');
+assert.equal(offsetAt('2026-12-09T09:00:00Z','UTC'),'+00:00');
+assert.equal(offsetAt('2026-12-09T09:00:00Z','Asia/Shanghai'),'+08:00');
+assert.equal(Date.parse(localWithOffset('2026-11-01T01:30','-04:00'))+3600000,Date.parse(localWithOffset('2026-11-01T01:30','-05:00')));
+assert.equal(weekDays('2026-12-06T23:30:00Z',0,'Asia/Shanghai')[0],'2026-12-07');
+assert.equal(weekDays('2026-12-06T23:30:00Z',0,'UTC')[0],'2026-11-30');
+const entry=(id,start,end)=>({id,start_at:start,end_at:end,status:'confirmed',entry_type:'personal'});
+const overnight=entry('overnight','2026-12-09T23:00:00+08:00','2026-12-10T01:00:00+08:00');
+const segments=calendarSegments([overnight],weekDays(overnight.start_at,0,'Asia/Shanghai'),'Asia/Shanghai');
+assert.deepEqual(segments.map(segment=>[segment.day,segment.start,segment.end]),[[2,23,24],[3,0,1]]);
+const first=entry('first','2026-12-09T19:00:00+08:00','2026-12-09T20:00:00+08:00');
+const next=entry('next','2026-12-09T20:00:00+08:00','2026-12-09T21:00:00+08:00');
+assert.equal(confirmedOverlaps([first],next.start_at,next.end_at).length,0);
+const overlap=entry('overlap','2026-12-09T19:30:00+08:00','2026-12-09T20:30:00+08:00');
+const lanes=calendarSegments([first,overlap],weekDays(first.start_at,0,'Asia/Shanghai'),'Asia/Shanghai');
+assert.deepEqual(lanes.map(segment=>[segment.lane,segment.lanes]),[[0,2],[1,2]]);
+console.log('Passed explicit offsets/DST fold, invalid dates, week timezone boundaries, overnight segments, half-open overlap and visible overlap lanes.');
