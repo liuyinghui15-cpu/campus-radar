@@ -29,6 +29,7 @@
 - fixture预览通过统一入口独立运行，原14组交互全部通过；随机端口与可配置浏览器的复现方式已实际使用。
 - 原视觉CSS、排版、图片与生产渲染器未修改。本批不把历史视觉对照或实际HTTP检查当作本批重新执行；新入口的预览检查覆盖原14组交互。
 - 新增GitHub workflow的远端执行结果须查看PR Checks/Actions；本地通过不等于GitHub已经运行或通过。
+- 首次Linux CI暴露items-reader末尾手机场景复用前一个故意无效引文场景的竞态；已在手机场景重新载入文档并等待正确引文，保留原断言，不增加固定sleep或跳过检查。修复后该10组脚本本地通过，远端结果继续跟踪。
 
 所有用例为合成输入。受控API浏览器检查拦截响应，不调用真实后端、模型、消息或发送。#10实际HTTP只读取专用fixture后端，不同步邮箱或写入数据库。
 
@@ -57,6 +58,7 @@ Linux首次安装浏览器依赖可用`pnpm exec playwright install --with-deps 
 - B #7 `939c889`已有A正式APPROVE，未合并。
 - C #11 `3de0488`已有A正式APPROVE：[review](https://github.com/liuyinghui15-cpu/campus-radar/pull/11#pullrequestreview-6296146801)。范围是离线规则/候选/引文模块，不表示assistant API或真实模型已接通。
 - B #15已更新到`c9de75a`。原五项边界复测通过，A独立运行后端94 passed/5 subtests、原独立7 passed；追加两项失败：同名改期的弱匹配抢占后续精确匹配，及activity→task→activity后新建旧投影重置个人状态。已正式[REQUEST_CHANGES](https://github.com/liuyinghui15-cpu/campus-radar/pull/15#pullrequestreview-6296190210)。修复归B，A没有修改后端代码。
+- 本批期间发现B新开#16 `6efe703`：assistant编排接口，默认关闭，尚未由本批A审查或联调。不再记为“全仓库没有代码”，也不把PR作者的检查当作A独立验证。其描述中“C的#11两处待修”已过时，需B按当前批准版本更新并做组合验证。
 
 ## A 仍需完成的功能
 

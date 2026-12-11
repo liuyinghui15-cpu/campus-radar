@@ -73,7 +73,7 @@ API 设置页的“来源与隐私”（`#settings/sources`）现可独立读取
 - `node checks/connections.mjs`：17组受控来源状态/异常/导航/窄屏检查，包含缺失数据模式和旧快照失效，默认API前端5175。
 - `node checks/connections-http.mjs`：4组实际HTTP只读检查，需要隔离fixture后端；不会写库或触发同步。两个脚本均可用 `BAYMUSE_CONNECTION_APP_URL` 指定前端地址。
 
-Muse 的 API 前端对接代码现已加入：只在 `features.chat/recommend=ready` 时启用；来源 ID 和引文核查通过后再展示有引文的答案，建议须读取实际事项，安排沿用明确确认流程。当前 B 后端尚未实现 assistant 接口，因此这不代表真实问答/推荐已接通。
+Muse 的 API 前端对接代码现已加入：只在 `features.chat/recommend=ready` 时启用；来源 ID 和引文核查通过后再展示有引文的答案，建议须读取实际事项，安排沿用明确确认流程。main尚无assistant接口；B已新开默认关闭的编排PR #16，仍待审查和组合联调，因此这不代表真实问答/推荐已接通。
 
 `node checks/muse.mjs` 是20组受控合成检查；`node checks/muse-http.mjs` 是3组对隔离B后端的实际HTTP能力门控检查，确认助理尚未开放时正确禁用、不发POST。两个脚本可用 `BAYMUSE_MUSE_APP_URL` 指定API前端地址，默认5175。本轮通过源码一致的隔离安装完成类型检查、构建、功能与既有页面回归；结果、依赖与启动见 [MUSE_HANDOFF.md](MUSE_HANDOFF.md)。
 

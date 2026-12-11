@@ -117,7 +117,11 @@ try {
   results.push('Clearing an empty API search reloads data instead of retaining stale results');
   badQuote = false;
   await page.setViewportSize({ width: 390, height: 844 });
+  // The preceding case intentionally supplied a bad quote. Start a fresh
+  // document so its pending detail response cannot leak into this mobile case.
+  await page.reload({ waitUntil: 'networkidle' });
   await choose('task');
+  await page.waitForFunction(() => document.querySelector('[data-evidence="0"] q')?.textContent === '材料须在12月11日17:00前提交');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.screenshot({ path: 'checks/artifacts/items-mobile-detail.png', fullPage: true });
   await page.locator('[data-evidence="0"]').click(); await page.waitForSelector('.source-body mark');
