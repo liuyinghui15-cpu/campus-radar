@@ -60,3 +60,8 @@ node checks/preview.mjs
 - `checks/personal-time-dates.mjs`：日期/偏移、DST重复时刻、时区周边界、跨夜拆分、半开区间和并排展示检查。
 
 当前个人时间接入记录见 [PERSONAL_TIME_HANDOFF.md](PERSONAL_TIME_HANDOFF.md)，items 接入记录见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)，此前视觉迁移记录见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。
+
+API 设置页的“来源与隐私”（`#settings/sources`）现可独立读取连接状态、覆盖范围和能力说明，日程未就绪时也可访问。刷新状态只查询，不触发读取邮件；读取中每5秒查询，离开后停止。旧状态在查询中或失败后明确标为待核查。断开、删除与凭据编辑尚未开放。详见 [CONNECTIONS_HANDOFF.md](CONNECTIONS_HANDOFF.md)。
+
+- `node checks/connections.mjs`：14组受控来源状态/异常/导航/窄屏检查，默认API前端5175。
+- `node checks/connections-http.mjs`：4组实际HTTP只读检查，需要隔离fixture后端；不会写库或触发同步。两个脚本均可用 `BAYMUSE_CONNECTION_APP_URL` 指定前端地址。
