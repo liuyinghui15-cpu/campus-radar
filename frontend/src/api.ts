@@ -1,8 +1,10 @@
-/** Read-only v0.2 Items transport, with explicit M1 compatibility when capabilities is absent. */
+/** v0.2 API transport, with explicit M1 read compatibility when capabilities is absent. */
 import { validateEntry, validatePreferences } from './personal-time'
 import type { Preferences, ScheduleEntry, ScheduleRequest } from './personal-time'
 import { validateConnections, validateCapabilitySnapshot } from './connections'
 import { validateAssistantReply } from './assistant'
+import { isUserStatus } from './user-status'
+import type { UserStatus } from './user-status'
 export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
 export interface PreviewItem {
@@ -119,6 +121,15 @@ function itemV02(item: ItemPayload): PreviewItem {
 }
 
 export const api = {
+  async saveUserStatus(id: string, userStatus: UserStatus, signal?: AbortSignal) {
+    if (readEndpoint !== 'items') throw new ApiError('旧活动视图尚未开放个人状态保存', 501)
+    if (!isUserStatus(userStatus)) throw new ApiError('个人状态无效', 422)
+    const item = await request<ItemPayload>(`/items/${encodeURIComponent(id)}/user-status`, {
+      method: 'PATCH', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_status: userStatus }),
+    })
+    if (item.id !== id || item.user_status !== userStatus) throw new ApiError('状态响应与请求事项或所选状态不一致', 502)
+    return itemV02(item)
+  },
   async assistantChat(message: string, signal?: AbortSignal) {
     return validateAssistantReply(await request<unknown>('/assistant/chat', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) }), 'chat')
   },
@@ -150,9 +161,14 @@ export const api = {
     return { items, sources, mode: response.data_mode || response.mode, reference: response.demo_reference_at || null }
   },
   async detail(id: string, signal?: AbortSignal) {
-    return readEndpoint === 'items'
-      ? itemV02(await request<ItemPayload>(`/items/${encodeURIComponent(id)}`, { signal }))
-      : itemView(await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`, { signal }))
+    if (readEndpoint === 'items') {
+      const item = await request<ItemPayload>(`/items/${encodeURIComponent(id)}`, { signal })
+      if (item.id !== id) throw new ApiError('事项响应与请求 ID 不一致', 502)
+      return itemV02(item)
+    }
+    const event = await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`, { signal })
+    if (event.id !== id) throw new ApiError('事项响应与请求 ID 不一致', 502)
+    return itemView(event)
   },
   async source(id: string, signal?: AbortSignal) {
     const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`, { signal })

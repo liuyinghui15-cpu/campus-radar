@@ -1,0 +1,6 @@
+/* API feedback only; fixture layout and approved typography stay intact. */
+.api-status-feedback{font-size:11px;line-height:1.8;color:var(--muted);padding:10px 28px 0;overflow-wrap:anywhere}
+.api-status-feedback:empty{display:none}
+.api-status-feedback[role=alert]{color:var(--warn)}
+.api-status-feedback .text-link{margin-left:12px;font-size:11px}
+@media(max-width:760px){.api-status-feedback{padding:10px 24px 0}}

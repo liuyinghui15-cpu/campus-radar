@@ -6,6 +6,7 @@ import './preview/style.css'
 import './preview/personal-time.css'
 import './preview/connection-settings.css'
 import './preview/muse.css'
+import './preview/user-status.css'
 
 /** Preserve the signed-off DOM, CSS and motion while migrating into React/Vite. */
 export default function App() {
