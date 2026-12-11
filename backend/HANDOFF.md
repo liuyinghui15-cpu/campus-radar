@@ -1,5 +1,18 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-11｜PR #15 复审五点阻塞修复
+
+- **失败不删旧数据**：`save_items_for_source` 先完成 draft 校验；若所有候选都不可用，直接返回 `(0, skipped)` 且不进入写事务，来源标 `failed` 但旧事项保留。真正的 `items=[]` 才清理该来源数据，两者已区分并有回归。
+- **换序/插入保持身份**：不再用“来源+序号”生成 ID。改为按 `kind+title+start_at+due_at` 依次匹配该来源已有行，未匹配才用内容哈希新建 ID；重排、前置插入、甚至 activity→learning_task 重新分类都保留同一 `id` 与 `user_status`。
+- **旧数据升级不重复**：保存后清理该来源不再是当前候选的旧 event（以及 `item_legacy_<event_id>` 投影），重启迁移只对仍存在的 legacy event 生成投影。
+- **/items 与 /events 状态一致**：`set_user_status` 现在对同 ID 的 events 行同步 `user_status`，旧 `item_legacy_` 前缀仍映射回原 event。
+- **重新分类撤销投影**：非 `activity` 的保留事项会删除同 ID 的 events 行，旧 `/api/events/{id}` 返回 404。
+- 全部写库操作在同一事务内，异常回滚；已确认日程引用的 item 不会被清理。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **94 passed, 5 subtests passed**；另用复审方提供的独立脚本（7 项）在本地临时运行，全部通过后已删除，未提交。
+- **未验证**：真实邮箱读取、真实模型调用。合成检查不代表真实接入。
+
+---
+
 ## 2026-12-11｜B2 第四批：extract_items 统一事项入库（独立分支）
 
 - 分支 `codex/backend-b2-extract-items`，基于 `origin/main` `4526cf6`；仅改 `backend/**`，不动 C 的 `extraction/**`。

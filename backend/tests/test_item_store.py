@@ -179,3 +179,116 @@ def test_unknown_conflict_and_eligibility_stay_unknown(tmp_path):
     assert match["time_conflict"] == "unknown"
     assert match["eligibility_status"] == "unknown"
     conn.close()
+
+
+def _ids(conn) -> dict[str, str]:
+    return {
+        row["title"]: row["id"]
+        for row in conn.execute("SELECT id, title FROM items ORDER BY title")
+    }
+
+
+def test_rejected_replacement_keeps_previous_valid_rows(tmp_path):
+    conn = connect(tmp_path / "reject.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    save_items_for_source(conn, source_id, [_activity(source_id)])
+    conn.execute("UPDATE items SET user_status = 'completed'")
+    conn.commit()
+    before = conn.execute("SELECT id, user_status FROM items").fetchall()
+
+    written, skipped = save_items_for_source(
+        conn, source_id, [{"kind": "invalid", "title": "Invalid new result"}]
+    )
+    assert (written, skipped) == (0, 1)
+    after = conn.execute("SELECT id, user_status FROM items").fetchall()
+    assert [(row["id"], row["user_status"]) for row in after] == [
+        (row["id"], row["user_status"]) for row in before
+    ]
+    conn.close()
+
+
+def test_genuinely_empty_result_clears_previous_rows(tmp_path):
+    conn = connect(tmp_path / "empty.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    save_items_for_source(conn, source_id, [_activity(source_id), _task(source_id)])
+    assert save_items_for_source(conn, source_id, []) == (0, 0)
+    assert conn.execute("SELECT count(*) FROM items").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == 0
+    conn.close()
+
+
+def test_reordered_identical_drafts_keep_ids_and_user_status(tmp_path):
+    conn = connect(tmp_path / "reorder.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    drafts = [_activity(source_id), _task(source_id)]
+    save_items_for_source(conn, source_id, drafts)
+    before = _ids(conn)
+    conn.execute("UPDATE items SET user_status = 'completed'")
+    conn.commit()
+
+    save_items_for_source(conn, source_id, drafts[::-1])
+    assert _ids(conn) == before
+    statuses = {row[0] for row in conn.execute("SELECT user_status FROM items")}
+    assert statuses == {"completed"}
+    conn.close()
+
+
+def test_inserting_a_new_draft_first_keeps_existing_ids(tmp_path):
+    conn = connect(tmp_path / "insert.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    save_items_for_source(conn, source_id, [_activity(source_id), _task(source_id)])
+    before = _ids(conn)
+
+    extra = _task(source_id, title="提交实验报告", due_at="2026-12-10T23:59:00+08:00")
+    save_items_for_source(conn, source_id, [extra, _activity(source_id), _task(source_id)])
+    after = _ids(conn)
+    assert after["合成讲座"] == before["合成讲座"]
+    assert after["提交论文"] == before["提交论文"]
+    assert after["提交实验报告"] not in before.values()
+    conn.close()
+
+
+def test_legacy_source_upgrade_does_not_resurrect_duplicates(tmp_path):
+    from app.store import save_events_for_source
+
+    conn = connect(tmp_path / "upgrade.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    activity = _activity(source_id)
+    legacy = {
+        **activity,
+        "registration_deadline": activity["due_at"],
+        "registration_url": activity["action_url"],
+    }
+    save_events_for_source(conn, source_id, [legacy])
+    assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == 1
+
+    save_items_for_source(conn, source_id, [activity])
+    init_db(conn, "fixture")  # same migration path a restart triggers
+    assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM items").fetchone()[0] == 1
+    conn.close()
+
+
+def test_reclassified_item_drops_its_legacy_event(tmp_path):
+    conn = connect(tmp_path / "reclass.db")
+    init_db(conn, "fixture")
+    source_id = _source(conn)
+    activity = _activity(
+        source_id, start_at=None, end_at=None,
+        review_status="needs_review", review_reasons=["时间未知"],
+    )
+    save_items_for_source(conn, source_id, [activity])
+    (item_id,) = conn.execute("SELECT id FROM items").fetchone()
+    assert conn.execute("SELECT count(*) FROM events WHERE id = ?", (item_id,)).fetchone()[0] == 1
+
+    task = {**activity, "kind": "learning_task", "relevance": "action_required"}
+    save_items_for_source(conn, source_id, [task])
+    row = conn.execute("SELECT id, kind FROM items").fetchone()
+    assert (row["id"], row["kind"]) == (item_id, "learning_task")
+    assert conn.execute("SELECT count(*) FROM events WHERE id = ?", (item_id,)).fetchone()[0] == 0
+    conn.close()

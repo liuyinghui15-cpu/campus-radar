@@ -3,8 +3,9 @@
 C's ``extract_items`` returns business drafts only. B owns IDs, revisions,
 source links and user status:
 
-* item id is derived from ``source_id + ordinal + title + start_at`` so a retry
-  of the same source updates the same row instead of duplicating it;
+* item identity is matched against the rows this source already produced
+  (kind + title, refined by start/due), so retries, reordering and new
+  insertions keep the same id and therefore the same ``user_status``;
 * ``revision`` increases only when source content changes, never for user
   status or read activity;
 * every ``activity`` item is mirrored into ``events`` with the *same* id so the
@@ -32,9 +33,56 @@ _CONTENT_COLUMNS = (
 )
 
 
-def _stable_item_id(source_id: str, index: int, title: str, start_at: str | None) -> str:
-    raw = "|".join((source_id, str(index), title, start_at or ""))
-    return "item_" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+def _new_item_id(
+    source_id: str, item: dict[str, Any], taken: set[str]
+) -> str:
+    """Deterministic id for a draft this source has not produced before."""
+    raw = "|".join((
+        source_id, item["kind"], item["title"],
+        item["start_at"] or "", item["due_at"] or "",
+    ))
+    base = "item_" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+    candidate, suffix = base, 2
+    while candidate in taken:
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    taken.add(candidate)
+    return candidate
+
+
+def _claim_existing(
+    unclaimed: list[sqlite3.Row], item: dict[str, Any]
+) -> sqlite3.Row | None:
+    """Find the row this draft most plausibly continues, remembering nothing by position.
+
+    Reclassification (activity -> learning_task) keeps the same row: the title
+    and time still identify the item, and only ``kind`` changed.
+    """
+    def take(candidates: list[sqlite3.Row]) -> sqlite3.Row | None:
+        if not candidates:
+            return None
+        chosen = candidates[0]
+        unclaimed.remove(chosen)
+        return chosen
+
+    same_time = [
+        row for row in unclaimed
+        if row["title"] == item["title"]
+        and row["start_at"] == item["start_at"]
+        and row["due_at"] == item["due_at"]
+    ]
+    exact = [row for row in same_time if row["kind"] == item["kind"]]
+    same_kind_title = [
+        row for row in unclaimed
+        if row["kind"] == item["kind"] and row["title"] == item["title"]
+    ]
+    same_title = [row for row in unclaimed if row["title"] == item["title"]]
+    return (
+        take(exact)
+        or take(same_time)
+        or take(same_kind_title)
+        or take(same_title)
+    )
 
 
 def _text(value: Any) -> str:
@@ -239,8 +287,9 @@ def save_items_for_source(
 ) -> tuple[int, int]:
     """Persist one source's drafts. Returns (written, skipped).
 
-    Items this source no longer produces are removed, except when a confirmed
-    schedule entry still references them.
+    A rejected replacement (every draft unusable) leaves previous rows intact so
+    a bad extraction never destroys good data; a genuinely empty result does
+    clear this source's items. All writes happen in one transaction.
     """
     normalized: list[dict[str, Any]] = []
     skipped = 0
@@ -251,41 +300,86 @@ def save_items_for_source(
             continue
         normalized.append(item)
 
-    keep: list[str] = []
-    written = 0
-    for index, item in enumerate(normalized):
-        item_id = _stable_item_id(source_id, index, item["title"], item["start_at"])
-        keep.append(item_id)
-        _upsert_item(conn, item_id, source_id, item)
-        if item["kind"] == "activity":
-            _upsert_legacy_event(conn, item_id, source_id, item)
-        written += 1
+    if not normalized and skipped:
+        return 0, skipped
 
+    existing = [
+        row for row in conn.execute(
+            "SELECT i.* FROM items i JOIN item_sources s ON s.item_id = i.id "
+            "WHERE s.source_id = ? ORDER BY i.id",
+            (source_id,),
+        )
+    ]
+    unclaimed = list(existing)
+    taken = {row[0] for row in conn.execute("SELECT id FROM items")}
+    assignments: list[tuple[str, dict[str, Any]]] = []
+    for item in normalized:
+        claimed = _claim_existing(unclaimed, item)
+        item_id = claimed["id"] if claimed is not None else _new_item_id(source_id, item, taken)
+        assignments.append((item_id, item))
+    keep = [item_id for item_id, _ in assignments]
+
+    protected = _protected_item_ids(conn, keep)
+    try:
+        written = 0
+        for item_id, item in assignments:
+            _upsert_item(conn, item_id, source_id, item)
+            if item["kind"] == "activity":
+                _upsert_legacy_event(conn, item_id, source_id, item)
+            else:
+                # A reclassified item must not keep an activity projection.
+                conn.execute("DELETE FROM events WHERE id = ?", (item_id,))
+            written += 1
+        _drop_stale_rows(conn, source_id, keep, protected)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return written, skipped
+
+
+def _protected_item_ids(conn: sqlite3.Connection, keep: list[str]) -> set[str]:
+    """Ids a confirmed schedule still references must survive cleanup."""
+    if not _has_schedule(conn):
+        return set()
+    return {
+        row[0]
+        for row in conn.execute("SELECT DISTINCT item_id FROM schedule_entries WHERE item_id IS NOT NULL")
+    } - set(keep)
+
+
+def _drop_stale_rows(
+    conn: sqlite3.Connection, source_id: str, keep: list[str], protected: set[str]
+) -> None:
+    """Remove rows this source no longer produces, including old v0.1 leftovers."""
     placeholders = ",".join("?" for _ in keep) or "''"
-    stale = [
+    stale_items = [
         row[0]
         for row in conn.execute(
             f"SELECT item_id FROM item_sources WHERE source_id = ? AND item_id NOT IN ({placeholders})",
             (source_id, *keep),
         )
     ]
-    if stale:
-        stale_placeholders = ",".join("?" for _ in stale)
-        protected = {
-            row[0]
-            for row in conn.execute(
-                f"SELECT item_id FROM schedule_entries WHERE item_id IN ({stale_placeholders})",
-                stale,
-            )
-        } if _has_schedule(conn) else set()
-        removable = [item_id for item_id in stale if item_id not in protected]
-        if removable:
-            rm_placeholders = ",".join("?" for _ in removable)
-            conn.execute(f"DELETE FROM events WHERE id IN ({rm_placeholders})", removable)
-            conn.execute(f"DELETE FROM items WHERE id IN ({rm_placeholders})", removable)
-
-    conn.commit()
-    return written, skipped
+    stale_events = [
+        row[0]
+        for row in conn.execute(
+            f"SELECT event_id FROM event_sources WHERE source_id = ? AND event_id NOT IN ({placeholders})",
+            (source_id, *keep),
+        )
+    ]
+    doomed = {item_id for item_id in stale_items + stale_events if item_id not in protected}
+    legacy = {
+        f"item_legacy_{event_id}"
+        for event_id in stale_events
+        if f"item_legacy_{event_id}" not in protected
+    }
+    if doomed:
+        marks = ",".join("?" for _ in doomed)
+        conn.execute(f"DELETE FROM events WHERE id IN ({marks})", list(doomed))
+        conn.execute(f"DELETE FROM items WHERE id IN ({marks})", list(doomed))
+    if legacy:
+        marks = ",".join("?" for _ in legacy)
+        conn.execute(f"DELETE FROM items WHERE id IN ({marks})", list(legacy))
 
 
 def _has_schedule(conn: sqlite3.Connection) -> bool:
