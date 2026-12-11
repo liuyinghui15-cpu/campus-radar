@@ -1,0 +1,20 @@
+{
+  "usage": "Illustrative stock photographs only. No depiction of a verified campus event or venue.",
+  "photos": [
+    {
+      "asset": "discovery-lecture.jpg",
+      "url": "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1000&q=85",
+      "downloaded": true
+    },
+    {
+      "asset": "discovery-paper.jpg",
+      "url": "https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=1000&q=85",
+      "downloaded": true
+    },
+    {
+      "asset": "discovery-library.jpg",
+      "url": "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=1000&q=85",
+      "downloaded": true
+    }
+  ]
+}

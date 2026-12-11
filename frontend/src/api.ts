@@ -1,0 +1,152 @@
+/** Read-only v0.2 Items transport, with explicit M1 compatibility when capabilities is absent. */
+export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
+
+export interface PreviewItem {
+  id: string; kind: string; category: string; title: string; subtitle: string
+  source: string; date: string; time: string | null; start: string | null; end: string | null
+  due: string | null; venue: string | null; eligibility: string | null
+  review: string[]; summary: string; evidence: { field: string; quote: string; source_id?: string | null; apiField?: string }[]
+  conflict: boolean; stamp: string; lifecycle?: string; userStatus?: string
+  actionUrl?: string | null; revision?: number | null; updatedAt?: string | null
+  sourceIds?: string[]; rawKind?: string; reviewStatus?: string; relevance?: string
+  timeConflict?: string; eligibilityStatus?: string; dueAt?: string | null; matchReasons?: string[]
+}
+export interface PreviewSource {
+  label: string; type: string; subject: string; sent: string; body: string
+}
+export interface SyncSnapshot {
+  status: string; mode: string; demo_reference_at: string | null
+  last_success_at: string | null; error: { code: string; message: string } | null
+}
+interface LegacyEvent {
+  id: string; title: string; category?: string | null
+  start_at: string | null; end_at: string | null; registration_deadline: string | null
+  venue: string | null; eligibility_text: string | null; registration_url: string | null
+  review_status?: string; review_reasons: string[]; lifecycle_status: string; user_status: string
+  source_ids: string[]; evidence: { field: string; quote: string; source_id?: string | null }[]
+  match_info?: { time_conflict?: string }; updated_at?: string; revision?: number
+}
+interface SourcePayload {
+  source_id: string; subject: string; sent_at: string | null; body_text: string
+  source_type?: string; channel_label?: string
+}
+
+export interface ItemPayload {
+  id: string; revision: number; updated_at: string
+  kind: 'activity' | 'learning_task' | 'teaching_change' | 'campus_affair' | 'general_notice'
+  relevance: string; title: string; summary: string; category: string | null
+  start_at: string | null; end_at: string | null; due_at: string | null
+  venue: string | null; eligibility_text: string | null; action_url: string | null
+  lifecycle_status: string; review_status: string; review_reasons: string[]; user_status: string
+  source_ids: string[]; evidence: { source_id: string; field: string; quote: string }[]
+  match_info: { time_conflict?: string; eligibility_status?: string; reasons?: string[] }
+}
+let readEndpoint: 'items' | 'events' = 'items'
+export function currentReadEndpoint() { return readEndpoint }
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, { ...init, headers: { Accept: 'application/json', ...init?.headers } })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) throw new ApiError(payload?.error?.message || payload?.detail?.error?.message || `请求失败（${response.status}）`, response.status)
+  if (payload === null) throw new ApiError('后端未返回有效 JSON', response.status)
+  return payload as T
+}
+function date(value: string | null) {
+  if (!value) return '时间待公布'
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', weekday: 'short' }).format(new Date(value))
+}
+function clock(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
+}
+function sourceView(source: SourcePayload): PreviewSource {
+  if (typeof source.body_text !== 'string' || typeof source.subject !== 'string') throw new ApiError('来源正文响应格式无效', 502)
+  const sourceTypes: Record<string, string> = { email: '邮箱', wechat: '微信', wecom: '企业微信', website: '网站', manual: '手动录入' }
+  return { label: source.channel_label || '来源通知', type: sourceTypes[source.source_type || 'email'] || '未知来源', subject: source.subject,
+    sent: source.sent_at ? `${date(source.sent_at)} ${clock(source.sent_at)}` : '发送时间未知', body: source.body_text }
+}
+function itemView(event: LegacyEvent): PreviewItem {
+  if (!event.id || !Array.isArray(event.source_ids) || !Array.isArray(event.review_reasons) || !Array.isArray(event.evidence)) {
+    throw new ApiError('事项响应缺少必需字段，无法安全展示', 502)
+  }
+  return {
+    id: event.id, kind: '活动', category: event.category || '未分类', title: event.title, subtitle: '',
+    sourceIds: event.source_ids, rawKind: 'activity', reviewStatus: event.review_status || 'unknown',
+    timeConflict: event.match_info?.time_conflict || 'unknown', eligibilityStatus: 'unknown',
+    source: event.source_ids[0] || '', date: date(event.start_at),
+    time: event.start_at ? `${clock(event.start_at)}${event.end_at ? ' — ' + clock(event.end_at) : ' · 结束时间未知'}` : null,
+    start: event.start_at, end: event.end_at,
+    due: event.registration_deadline ? `${date(event.registration_deadline)} ${clock(event.registration_deadline)}` : null,
+    venue: event.venue, eligibility: event.eligibility_text, actionUrl: event.registration_url,
+    review: event.review_reasons, summary: '', evidence: event.evidence,
+    conflict: event.match_info?.time_conflict === 'conflict', stamp: '', lifecycle: event.lifecycle_status,
+    userStatus: event.user_status, revision: event.revision ?? null, updatedAt: event.updated_at ?? null,
+  }
+}
+
+const fieldLabels: Record<string, string> = { start_at: '开始时间', end_at: '结束时间', due_at: '截止时间', registration_deadline: '报名截止', registration_url: '原文入口', venue: '地点', eligibility_text: '适用条件', action_url: '原文入口', title: '标题', summary: '摘要' }
+function itemV02(item: ItemPayload): PreviewItem {
+  const kinds: Record<string, string> = { activity: '活动', learning_task: '任务', teaching_change: '通知', campus_affair: '通知', general_notice: '通知' }
+  if (typeof item.id !== 'string' || typeof item.title !== 'string' || !kinds[item.kind] ||
+      !Number.isInteger(item.revision) || item.revision < 1 || typeof item.summary !== 'string' ||
+      !Array.isArray(item.source_ids) || !item.source_ids.every(id => typeof id === 'string') ||
+      !Array.isArray(item.review_reasons) || !item.review_reasons.every(reason => typeof reason === 'string') ||
+      !Array.isArray(item.evidence) || !item.evidence.every(e => typeof e.source_id === 'string' && typeof e.field === 'string' && typeof e.quote === 'string')) {
+    throw new ApiError('事项响应缺少有效的版本、类别或来源字段', 502)
+  }
+  const displayAt = item.kind === 'learning_task' ? item.due_at : item.start_at || item.due_at
+  return {
+    id: item.id, revision: item.revision, updatedAt: item.updated_at, rawKind: item.kind,
+    kind: kinds[item.kind], category: item.category || '未分类', title: item.title, subtitle: '', summary: item.summary,
+    source: item.source_ids[0] || '', sourceIds: item.source_ids,
+    start: item.start_at, end: item.end_at, dueAt: item.due_at, date: date(displayAt),
+    time: item.start_at ? `${clock(item.start_at)}${item.end_at ? ' — ' + clock(item.end_at) : ' · 结束时间未知'}` : null,
+    due: item.due_at ? `${date(item.due_at)} ${clock(item.due_at)}` : null,
+    venue: item.venue, eligibility: item.eligibility_text, actionUrl: item.action_url,
+    lifecycle: item.lifecycle_status, reviewStatus: item.review_status, userStatus: item.user_status,
+    relevance: item.relevance, review: item.review_reasons,
+    evidence: item.evidence.map(e => ({ ...e, apiField: e.field, field: fieldLabels[e.field] || '原文依据' })),
+    timeConflict: item.match_info?.time_conflict || 'unknown', eligibilityStatus: item.match_info?.eligibility_status || 'unknown',
+    matchReasons: Array.isArray(item.match_info?.reasons) ? item.match_info.reasons.filter(reason => typeof reason === 'string') : [],
+    conflict: item.match_info?.time_conflict === 'conflict', stamp: '',
+  }
+}
+
+export const api = {
+  async capabilities() {
+    try {
+      const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities')
+      if (!capabilities.features || typeof capabilities.features !== 'object') throw new ApiError('能力状态响应格式无效', 502)
+      readEndpoint = 'items'
+      if (capabilities.features.items === 'unavailable') throw new ApiError('事项读取能力暂不可用', 503)
+      return capabilities
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) { readEndpoint = 'events'; return null }
+      throw error
+    }
+  },
+  async list(query: string) {
+    const response = await request<{ items: (LegacyEvent | ItemPayload)[]; mode?: string; data_mode?: string; demo_reference_at?: string }>(`/${readEndpoint}?${new URLSearchParams(query ? { q: query } : {})}`)
+    if (!Array.isArray(response.items)) throw new ApiError('列表响应缺少 items 数组', 502)
+    // Preserve backend ordering. Source errors must not destroy a valid item list.
+    const items = response.items.map(item => readEndpoint === 'items' ? itemV02(item as ItemPayload) : itemView(item as LegacyEvent))
+    const sources: Record<string, PreviewSource> = { '': { label: '来源缺失', type: '未知', subject: '未提供来源', sent: '发送时间未知', body: '此事项未提供可读取的来源原文。' } }
+    for (const item of items) for (const id of item.sourceIds || []) sources[id] = { label: '来源待载入', type: '未知', subject: '', sent: '发送时间未知', body: '' }
+    return { items, sources, mode: response.data_mode || response.mode, reference: response.demo_reference_at || null }
+  },
+  async detail(id: string) {
+    return readEndpoint === 'items'
+      ? itemV02(await request<ItemPayload>(`/items/${encodeURIComponent(id)}`))
+      : itemView(await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`))
+  },
+  async source(id: string) {
+    const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`)
+    // Validate identity before adapting, displaying or caching any source fields.
+    if (source.source_id !== id) throw new ApiError('来源响应与请求 ID 不一致，无法展示原文', 502)
+    return sourceView(source)
+  },
+  syncStatus() { return request<SyncSnapshot>('/sync/status') },
+  sync() { return request<{ job_id: string; status: string }>('/sync', { method: 'POST' }) },
+}
