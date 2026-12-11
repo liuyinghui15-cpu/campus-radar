@@ -83,12 +83,31 @@ try{
   state.failure=null;state.delay=0;state.rows=[connection('disconnected')];await page.locator('[data-connections-refresh]').click();
   await page.waitForFunction(()=>document.querySelector('.connection-status')?.textContent==='已断开');
  });results.push('Loading and failed refresh visibly invalidate old connected status; recovery replaces the snapshot');
- for(const payload of [{items:null},{items:[connection(),connection()]},{items:[connection('connected',{last_success_at:'yesterday'})]},{items:[connection('connected',{status:[]})]},{items:[],data_mode:'simulation'},{items:[],data_mode:['fixture']}]){
+ for(const payload of [{items:null,data_mode:'fixture'},{items:[connection(),connection()],data_mode:'fixture'},{items:[connection('connected',{last_success_at:'yesterday'})],data_mode:'fixture'},{items:[connection('connected',{status:[]})],data_mode:'fixture'},{items:[],data_mode:'simulation'},{items:[],data_mode:['fixture']}]){
   await scenario({payload},async page=>{
    assert.match(await page.locator('.connection-settings [role=alert]').innerText(),/来源状态/);
    assert.equal(await page.locator('.connection-row').count(),0);
   });
  }results.push('Malformed arrays, duplicate IDs, dates, status types and modes fail visibly');
+ for(const capMode of ['fixture','real']){
+  await scenario({capMode,payload:{items:[connection('connected')]}},async(page,state)=>{
+   assert.match(await page.locator('.connection-settings [role=alert]').innerText(),/来源状态/);
+   assert.equal(await page.locator('.connection-row').count(),0,'Missing source mode must not display a connected source');
+   assert.equal(await page.locator('.connection-mode').count(),0,'Do not infer source mode from capabilities');
+   state.payload={items:[connection('disconnected')],data_mode:capMode};
+   await page.locator('[data-connections-refresh]').click();
+   await page.waitForSelector('.connection-row');
+   assert.equal(await page.locator('.connection-status').innerText(),'已断开');
+   assert.match(await page.locator('.connection-mode').innerText(),capMode==='fixture'?/合成演示数据.*不代表真实邮箱已连接/:/真实数据模式/);
+  });results.push(`Missing connections.data_mode is rejected with ${capMode} capabilities; explicit valid response recovers`);
+ }
+ await scenario({rows:[connection('connected')]},async(page,state)=>{
+  state.payload={items:[connection('connected')]};
+  await page.locator('[data-connections-refresh]').click();
+  await page.waitForSelector('.connection-settings [role=alert]');
+  assert.match(await page.locator('.connection-status').innerText(),/当前状态待核查（上次：已连接）/);
+  assert.match(await page.locator('.connection-settings').innerText(),/本次读取失败/);
+ });results.push('A mode-less refresh invalidates a previously connected snapshot instead of confirming it');
  await scenario({capMode:'real'},async page=>{
   assert.match(await page.locator('.connection-settings [role=alert]').innerText(),/数据模式不一致/);
   assert.match(await page.locator('.connection-status').innerText(),/待核查/);

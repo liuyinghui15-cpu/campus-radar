@@ -1,5 +1,13 @@
 # A 来源与连接状态交接
 
+## 2026-12-11｜PR #10 的 C 侧阻塞修复
+
+`connections.data_mode` 现在是必需的 fixture/real，不再接受缺失值，也不从 capabilities 推断来源模式。首次读取缺模式时不显示来源行；刷新缺模式时已有快照标为待核查，用户可在有效响应恢复后重新确认状态。界面布局和样式不变。
+
+新增标准库 Node 合约回归 `checks/connections-contract.mjs`（Node 24，14项），浏览器 `connections.mjs` 扩展为17组：覆盖 capabilities 为fixture/real但来源缺模式、有效响应恢复、旧connected快照失效。旧非法字段用例均显式给有效模式，避免被模式检查提前挡住而失去原覆盖。
+
+本批已实际通过：14项Node合约回归、17组受控浏览器检查、4组隔离fixture后端实际HTTP检查、两个TypeScript项目noEmit、生产构建与git diff --check。浏览器覆盖深浅主题及390px，HTTP检查只GET、不写库/同步/发送。本段不代替真实来源验收。修复将按依赖传递到#12/#13/#14，保持所有PR未合并。
+
 日期：2026-12-09。分支：`codex/ui-connections-v02`；基于个人时间 PR #9 的 `1931d22`。只修改 `frontend/**`。
 
 ## 本批功能
