@@ -74,3 +74,8 @@ Muse 的 API 前端对接代码现已加入：只在 `features.chat/recommend=re
 
 - `node checks/user-status.mjs`：18组受控异常与竞态检查，含键盘、状态筛选、错误响应、重复操作和迟到GET。
 - `node checks/user-status-http.mjs`：5组实际HTTP检查，只针对独立fixture数据库；验证四种状态持久化、刷新读回、筛选数量、手机和键盘，结束时恢复该合成事项原状态。两个脚本支持 `BAYMUSE_STATUS_APP_URL`，默认前端5175。
+
+API“今日”现可概览已读取事项的开始/截止、已保存安排和明确区间重叠，沿用原页面设计。数据为空、时间未知或日程覆盖不足均如实提示；fixture参照与实际读取时间分别显示，刷新只GET。详情见 [TODAY_HANDOFF.md](TODAY_HANDOFF.md)。
+
+- `node checks/today.mjs`：20组受控读取、日期、局部失败、跨页、个人状态联动与窄屏检查。
+- `node checks/today-http.mjs`：3组对隔离fixture后端的实际HTTP只读检查。两个脚本支持 `BAYMUSE_TODAY_APP_URL`，默认5175。

@@ -5,6 +5,7 @@ import {resolveSourceId} from '../source-selection';
 import {createPersonalTime} from './personal-time.js';
 import {createConnectionSettings} from './connection-settings.js';
 import {createMuse} from './muse.js';
+import {createToday} from './today.js';
 import {UserStatusStore,userStatusLabels,userStatusLabel,isUserStatus} from '../user-status';
 
 // Preserve the approved preview renderer; only lifecycle and API transport are adapted.
@@ -84,6 +85,7 @@ function onUserStatusChanged(id,value){
  const label=userStatusLabel(value.status),changed=state.statuses[id]!==label;
  state.statuses[id]=label;for(const item of items)if(item.id===id)item.userStatus=value.status??undefined;
  if(detailItem?.id===id)detailItem.userStatus=value.status??undefined;
+ today.statusChanged();
  if(disposed||state.page!=='inbox')return;
  if(changed&&state.selected===id&&!filteredItems().some(item=>item.id===id)){refreshApiSelection(true);return;}
  const restore=state.selected===id&&(document.activeElement===document.body||document.activeElement?.id==='user-status');
@@ -163,7 +165,7 @@ function route(){
  document.querySelectorAll('[data-page]').forEach(link=>{if(link.dataset.page===state.page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
  render();window.scrollTo(0,0);if(apiMode&&state.page==='inbox'&&!apiLoading&&!apiError){const candidate=id?decodeURIComponent(id):filteredItems()[0]?.id;if(candidate)void loadDetail(candidate);}
 }
-function render(){if(apiMode&&state.page==='muse'){connectionSettings.leave();muse.render();return;}muse.leave();if(apiMode&&state.page==='settings'&&state.settingsSection!=='preferences'){connectionSettings.render(state.settingsSection);return;}connectionSettings.leave();if(apiMode&&['calendar','settings'].includes(state.page)){personalTime.renderPage(state.page);return;}if(apiMode&&!['home','inbox'].includes(state.page)){apiUnavailable();return;}({home:renderHome,today:renderToday,inbox:renderInbox,calendar:renderCalendar,muse:renderMuse,settings:renderSettings}[state.page])();}
+function render(){if(apiMode&&state.page==='today'){connectionSettings.leave();muse.leave();today.render();return;}today.leave();if(apiMode&&state.page==='muse'){connectionSettings.leave();muse.render();return;}muse.leave();if(apiMode&&state.page==='settings'&&state.settingsSection!=='preferences'){connectionSettings.render(state.settingsSection);return;}connectionSettings.leave();if(apiMode&&['calendar','settings'].includes(state.page)){personalTime.renderPage(state.page);return;}if(apiMode&&!['home','inbox'].includes(state.page)){apiUnavailable();return;}({home:renderHome,today:renderToday,inbox:renderInbox,calendar:renderCalendar,muse:renderMuse,settings:renderSettings}[state.page])();}
 function renderHome(){
  destroyGallery?.();destroyGallery=null;
  main.innerHTML='<section class="home-scene" aria-label="合成演示来信，悬停或轻触拆信"><div class="letter-space"><svg class="thread" viewBox="0 0 1440 1000" preserveAspectRatio="none" aria-hidden="true"><path/></svg><div class="gallery"></div></div><h1 class="home-title"><span class="title-main">BAYMUSE</span><span class="title-second"><em>for</em><span>GBUer</span></span></h1><a class="home-entry" href="#inbox">查看校园来信<span>↓</span></a></section>';
@@ -235,6 +237,8 @@ const personalTime=createPersonalTime({api,main,dialog:planDialog,getCapabilitie
 const connectionSettings=createConnectionSettings({api,main,e,heading:title=>pageHeading('',title,''),getSection:()=>state.settingsSection});
 const muse=createMuse({api,main,e,icon,heading:title=>pageHeading('',title,''),canPreview:item=>personalTime.canPreview(item),preview:id=>personalTime.preview(id),navigate});
 const userStatuses=new UserStatusStore({read:(id,signal)=>api.detail(id,signal),write:(id,status,signal)=>api.saveUserStatus(id,status,signal),canWrite:canSaveUserStatus,changed:onUserStatusChanged});
+function openTodayInbox(id){state.query='';state.filter='全部';state.statusFilter='全部状态';navigate(id?'#inbox/'+encodeURIComponent(id):'#inbox');void loadApi();}
+const today=createToday({api,main,e,icon,openItem:id=>openTodayInbox(id),openInbox:()=>openTodayInbox(),statusEpoch:()=>userStatuses.epoch(),reconcileItems:(items,epoch)=>items.map(item=>userStatuses.ingest(item,epoch)),applyCurrentStatus:items=>items.map(item=>({...item,userStatus:userStatuses.view(item.id).status??undefined}))});
 document.querySelector('.skip')?.addEventListener('click',event=>{event.preventDefault();main.focus();},{signal:lifecycle.signal});
 
 document.querySelector('[data-close=letter]').onclick=()=>letterDialog.close();document.querySelector('[data-close=plan]').onclick=()=>{if(!apiMode||!personalTime.isSaving())planDialog.close();};
@@ -267,5 +271,5 @@ main.addEventListener('click',async event=>{
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.sourceOpen&&!document.querySelector('dialog[open]')){sourceVersion++;state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}}, {signal: lifecycle.signal});
 window.addEventListener('hashchange',route, {signal: lifecycle.signal});route();if(apiMode)void loadApi().then(pollSync);
-return () => { userStatuses.dispose();muse.dispose();connectionSettings.dispose();personalTime.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
+return () => { today.dispose();userStatuses.dispose();muse.dispose();connectionSettings.dispose();personalTime.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
 }
