@@ -2,6 +2,7 @@
 import { validateEntry, validatePreferences } from './personal-time'
 import type { Preferences, ScheduleEntry, ScheduleRequest } from './personal-time'
 import { validateConnections, validateCapabilitySnapshot } from './connections'
+import { validateAssistantReply } from './assistant'
 export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
 export interface PreviewItem {
@@ -118,9 +119,15 @@ function itemV02(item: ItemPayload): PreviewItem {
 }
 
 export const api = {
+  async assistantChat(message: string, signal?: AbortSignal) {
+    return validateAssistantReply(await request<unknown>('/assistant/chat', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) }), 'chat')
+  },
+  async assistantRecommend(query: string, signal?: AbortSignal) {
+    return validateAssistantReply(await request<unknown>('/assistant/recommend', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, window_start: null, window_end: null, max_results: 5 }) }), 'recommend')
+  },
   async connections() { return validateConnections(await request<unknown>('/connections')) },
   // This read does not change the items/events compatibility transport.
-  async capabilitySnapshot() { return validateCapabilitySnapshot(await request<unknown>('/capabilities')) },
+  async capabilitySnapshot(signal?: AbortSignal) { return validateCapabilitySnapshot(await request<unknown>('/capabilities', { signal })) },
   async capabilities() {
     try {
       const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities')
@@ -142,13 +149,13 @@ export const api = {
     for (const item of items) for (const id of item.sourceIds || []) sources[id] = { label: '来源待载入', type: '未知', subject: '', sent: '发送时间未知', body: '' }
     return { items, sources, mode: response.data_mode || response.mode, reference: response.demo_reference_at || null }
   },
-  async detail(id: string) {
+  async detail(id: string, signal?: AbortSignal) {
     return readEndpoint === 'items'
-      ? itemV02(await request<ItemPayload>(`/items/${encodeURIComponent(id)}`))
-      : itemView(await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`))
+      ? itemV02(await request<ItemPayload>(`/items/${encodeURIComponent(id)}`, { signal }))
+      : itemView(await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`, { signal }))
   },
-  async source(id: string) {
-    const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`)
+  async source(id: string, signal?: AbortSignal) {
+    const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`, { signal })
     // Validate identity before adapting, displaying or caching any source fields.
     if (source.source_id !== id) throw new ApiError('来源响应与请求 ID 不一致，无法展示原文', 502)
     return sourceView(source)
