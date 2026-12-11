@@ -35,8 +35,15 @@ def backup_before_items_upgrade(conn: sqlite3.Connection) -> Path | None:
 
 
 def migrate_legacy_events(conn: sqlite3.Connection) -> int:
-    """Project historical activity rows without changing their legacy IDs or data."""
-    rows = conn.execute("SELECT * FROM events ORDER BY id").fetchall()
+    """Project historical activity rows without changing their legacy IDs or data.
+
+    Events written by the v0.2 pipeline reuse their item id, so an event that
+    already has a matching ``items.id`` is skipped to avoid a duplicate
+    ``item_legacy_*`` projection.
+    """
+    rows = conn.execute(
+        "SELECT * FROM events WHERE id NOT IN (SELECT id FROM items) ORDER BY id"
+    ).fetchall()
     count = 0
     for event in rows:
         item_id = f"item_legacy_{event['id']}"

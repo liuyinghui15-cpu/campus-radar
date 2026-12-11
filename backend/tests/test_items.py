@@ -46,3 +46,35 @@ def test_items_reject_invalid_filters_and_missing_status_target(client):
                                             "to": "2026-12-01T00:00:00+08:00"}).status_code == 422
     assert client.patch("/api/items/nope/user-status", json={"user_status": "interested"}).status_code == 404
     assert client.patch("/api/items/nope/user-status", json={"user_status": "bogus"}).status_code == 422
+
+
+def test_shared_id_keeps_items_and_events_status_in_step(client):
+    """A v0.2 activity shares its id with the legacy projection."""
+    from app.item_store import save_items_for_source
+    from app.store import upsert_source
+
+    conn = connect(client.app.state.settings.db_path)
+    row = upsert_source(
+        conn, account="demo@example.com", folder="INBOX", uidvalidity=1, uid=9,
+        subject="合成通知", sent_at="2026-12-01T09:00:00+08:00",
+        received_at="2026-12-01T09:01:00+08:00",
+        body_text="讲座 2026年12月5日19:00 在大礼堂。", links=[],
+    )
+    source_id = row["source_id"]
+    save_items_for_source(conn, source_id, [{
+        "kind": "activity", "relevance": "opportunity", "title": "合成讲座",
+        "summary": "", "category": "讲座",
+        "start_at": "2026-12-05T19:00:00+08:00", "end_at": None,
+        "due_at": None, "venue": "大礼堂", "eligibility_text": None,
+        "action_url": None, "review_status": "ready", "review_reasons": [],
+        "evidence": [{"source_id": source_id, "field": "start_at", "quote": "2026年12月5日19:00"}],
+        "change_info": None,
+    }])
+    conn.close()
+
+    item = client.get("/api/items").json()["items"][0]
+    response = client.patch(f"/api/items/{item['id']}/user-status", json={"user_status": "interested"})
+    assert response.status_code == 200
+    assert response.json()["user_status"] == "interested"
+    legacy = client.get(f"/api/events/{item['id']}").json()
+    assert legacy["user_status"] == "interested"

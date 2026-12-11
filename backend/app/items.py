@@ -72,8 +72,13 @@ def set_user_status(conn: sqlite3.Connection, item_id: str, status: str) -> dict
                           (status, utc_now_iso(), item_id, status))
     if cursor.rowcount:
         # Preserve the item revision: it describes source content, not user preference.
-        legacy_id = item_id.removeprefix("item_legacy_")
+        # Activity items share their id with the legacy event projection, so the
+        # same personal status must be visible from both endpoints.
+        conn.execute("UPDATE events SET user_status = ? WHERE id = ?", (status, item_id))
         if item_id.startswith("item_legacy_"):
-            conn.execute("UPDATE events SET user_status = ? WHERE id = ?", (status, legacy_id))
+            conn.execute(
+                "UPDATE events SET user_status = ? WHERE id = ?",
+                (status, item_id.removeprefix("item_legacy_")),
+            )
         conn.commit()
     return get_item(conn, item_id)

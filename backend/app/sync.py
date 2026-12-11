@@ -11,9 +11,10 @@ from .db import connect, init_db
 from .extraction_adapter import (
     ExtractionFailed,
     ExtractionUnavailable,
+    classify_result,
     get_extractor,
-    validate_result,
 )
+from .item_store import save_items_for_source
 from .mail.reader import ImapReader, MailReadError
 from .store import (
     active_run,
@@ -137,14 +138,14 @@ def _worker(settings: Settings, job_id: str) -> None:
 
 
 def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, int]:
-    """Extract every pending source. Returns (events_written, failed_sources)."""
+    """Extract every pending source. Returns (items_written, failed_sources)."""
     written = 0
     failed = 0
     for row in pending_sources(conn, limit=limit):
         mail = source_as_mail(row)
         try:
             extractor = get_extractor()
-            result = validate_result(extractor(mail))
+            kind, result = classify_result(extractor(mail))
         except ExtractionUnavailable:
             mark_source_failed(conn, row["source_id"], "extraction model unavailable")
             failed += 1
@@ -158,6 +159,21 @@ def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, in
             failed += 1
             continue
 
+        if kind == "items":
+            count, skipped = save_items_for_source(conn, row["source_id"], result["items"])
+            if count == 0 and skipped:
+                mark_source_failed(
+                    conn,
+                    row["source_id"],
+                    f"no usable item from {skipped} candidate(s)",
+                )
+                failed += 1
+                continue
+            written += count
+            mark_source_success(conn, row["source_id"], count > 0)
+            continue
+
+        # Legacy v0.1 envelope: still supported for older callers and tests.
         if result["is_activity"]:
             events, skipped = save_events_for_source(conn, row["source_id"], result["events"])
             if events == 0:
