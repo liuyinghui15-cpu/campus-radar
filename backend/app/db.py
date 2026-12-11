@@ -115,6 +115,36 @@ CREATE TABLE IF NOT EXISTS item_sources (
     FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE,
     FOREIGN KEY (source_id) REFERENCES sources(source_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS preferences (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    interests_json TEXT NOT NULL DEFAULT '[]',
+    goals_json TEXT NOT NULL DEFAULT '[]',
+    background_text TEXT NOT NULL DEFAULT '',
+    available_intervals_json TEXT NOT NULL DEFAULT '[]',
+    quiet_hours_json TEXT NOT NULL DEFAULT '{"enabled":false,"start":"22:00","end":"08:00"}',
+    commute_buffer_minutes INTEGER NOT NULL DEFAULT 15 CHECK (commute_buffer_minutes >= 0),
+    timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schedule_entries (
+    id TEXT PRIMARY KEY,
+    item_id TEXT,
+    item_revision INTEGER,
+    entry_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    start_at TEXT NOT NULL,
+    start_ts REAL NOT NULL,
+    end_at TEXT NOT NULL,
+    end_ts REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'confirmed',
+    review_reasons_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_start ON schedule_entries (start_ts);
+CREATE INDEX IF NOT EXISTS idx_schedule_end ON schedule_entries (end_ts);
 """
 
 
@@ -171,8 +201,10 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
                         "explicitly instead of mixing fixture and real records"
                     )
     from .item_migration import backup_before_items_upgrade, migrate_legacy_events
+    from .personal_time import backup_before_personal_time_upgrade
 
     backup_before_items_upgrade(conn)
+    backup_before_personal_time_upgrade(conn)
     conn.executescript(SCHEMA)
     if mode is not None:
         row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()

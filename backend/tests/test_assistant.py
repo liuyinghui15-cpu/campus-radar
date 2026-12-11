@@ -165,12 +165,14 @@ def test_assistant_validation_error_becomes_422(assistant_client):
 
 
 def test_enabled_without_c_module_reports_unavailable(tmp_path, monkeypatch):
-    """Until C's #11 merges there is no app.assistant; the flag alone is not enough."""
+    """The flag alone is not enough: a missing module must fail closed."""
+    import app.api as api_module
     from app import assistant_adapter
 
     monkeypatch.setenv("CAMPUS_RADAR_MODE", "fixture")
     settings = replace(load_settings(tmp_path / "missing-module.db"), assistant_enabled=True)
     monkeypatch.setattr(assistant_adapter, "available", lambda: False)
+    monkeypatch.setattr(api_module, "assistant_available", lambda: False)
     with TestClient(create_app(settings)) as client:
         response = client.post("/api/assistant/chat", json={"message": "你好"})
         assert response.status_code == 503
@@ -178,3 +180,15 @@ def test_enabled_without_c_module_reports_unavailable(tmp_path, monkeypatch):
         features = client.get("/api/capabilities").json()["features"]
         assert features["recommend"] == "unavailable"
         assert features["chat"] == "unavailable"
+
+
+def test_real_c_module_serves_a_grounded_answer(assistant_client):
+    """Enabled flag plus C's real module: B assembles candidates/sources and re-checks."""
+    response = assistant_client.post("/api/assistant/chat", json={"message": "讲座在哪举行"})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["data_mode"] == "fixture"
+    assert isinstance(payload["answer"], str) and payload["answer"].strip()
+    for citation in payload["citations"]:
+        assert citation["source_id"] == SOURCE_ID
+    assert isinstance(payload["warnings"], list)

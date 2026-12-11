@@ -9,8 +9,28 @@
 - 开关 `CAMPUS_RADAR_ASSISTANT`（默认 `off`）：关闭 → `503 ASSISTANT_DISABLED`、能力 `not_implemented`；开启但 `app.assistant` 不可用 → `503 ASSISTANT_UNAVAILABLE`、能力 `unavailable`。C 的 #11（`3de0488`）已合入 `main`；本分支合并主干后即可开启联调，合入前仍默认关闭，真实模块与模型标记为未验证。
 - 只读：查询不写 `items`、`events`、`schedule_entries`、`reminders` 或 `user_status`，回归中有前后计数断言。
 - 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **84 passed, 5 subtests passed**；新增 7 项覆盖开关、能力状态、候选限定、引文核对、422 与只读性。
-- 状态：默认关闭、待审查；尚未与最新 `main`（`94a24b7`）合并，冲突同步与组合验证待完成。
-- **未验证**：写入时主干尚无 `app.assistant`，未与 C 的真实模块联调，未调用真实模型；合成检查不代表真实接入。
+- 状态：默认关闭、已提交待审查。已同步 `main` `94a24b7`（含 #7、#11），本分支保留 `schedule` 与 assistant 开关；组合验证见下一节。
+- **未验证**：真实模型调用；规则基线为 C 的本地实现，不代表模型效果。
+
+---
+
+## 2026-12-08｜PR #7 复审阻塞修复
+
+- accepted_item 只允许 lifecycle_status=`active` 的活动；cancelled/ended/unknown 均拒绝确认并返回 409，不把取消活动写入 confirmed 日程。
+- `BEGIN IMMEDIATE` 先取得 SQLite 写锁，随后在同一个事务中读取 item 的 kind、lifecycle_status、revision 并插入 schedule_entries；错误回滚。并发更新若先完成，则旧 revision 拒绝；确认若先取得锁，版本更新等确认提交后再执行，不存在校验和插入之间被改写的窗口。
+- 回归测试覆盖取消状态、legacy 取消投影、并发更新先于校验和并发更新试图插入校验与写入之间。完整后端套件 **66 passed, 1 warning, 3 subtests passed**；本地未验证真实邮箱、真实模型和任何提醒发送。
+- 本修复只更新 PR #7 的 B 负责文件；PR #6 的 C 代码不修改、不合并。提醒仍按 B3。
+
+---
+
+## 2026-12-06｜B2 第三批：preferences 与手动个人时间
+
+- 基于 `codex/backend-b2-items` 新建 `codex/backend-b2-personal-time`，保留旧 events、来源、用户状态和 items 版本迁移。
+- 新增 `GET/PATCH /api/preferences`：单用户本地偏好、可用日期区间、安静时段、通勤缓冲与 IANA 时区校验。
+- 新增 `GET /api/schedule` 和 `POST /api/schedule`：只接受带明确时区且 `start_at < end_at` 的 course/personal/accepted_item。accepted_item 必须引用现有 item 和当前 revision；过期 revision 返回 409。schedule 查询按区间重叠返回。
+- 日程记录持久化；fixture 重置和旧活动投影不会删除仍被确认行程引用的事项。首次添加个人时间表前生成 `.pre-personal-time-v02.bak`，不覆盖已有备份。
+- `schedule` 能力标记 ready；items 仍为 not_implemented（C 的多类型 `extract_items` 尚未接入 B 同步）。提醒数组明确返回未实现错误，邮件发送和持久提醒仍属 B3。
+- 验证：`backend\\.venv\\Scripts\\python.exe -m pytest -q backend\\tests` → **60 passed, 1 warning, 3 subtests passed**；真实邮箱、模型和发送均未验证。
 
 ---
 

@@ -75,12 +75,15 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 |---|---|
 | `GET /api/items` / `GET /api/items/{id}` | v0.2 事项查询：当前仅旧活动投影；列表支持 `kind`、`relevance`、`user_status`、`q`、`from`、`to`、`include_inactive` |
 | `PATCH /api/items/{id}/user-status` | `{user_status}`，允许 undecided/interested/ignored/completed；旧活动同步更新旧状态，来源 revision 不因用户操作变化 |
+| `GET/PATCH /api/preferences` | 读取/部分更新单用户偏好；校验时区、可用日期区间、安静时段和通勤缓冲 |
+| `GET /api/schedule` | 按 `from`/`to`（含区间重叠）查询手动课程、个人时间和已确认事项 |
+| `POST /api/schedule` | 创建带明确起止时间的 `course`/`personal`/`accepted_item`；accepted_item 校验当前 item revision；B2 不接收 reminders |
 | `GET /api/events` | `q`（名称/地点不区分大小写子串）、`category`（精确）、`from`（含）、`to`（不含），返回 `{items,total,last_sync_at,mode,demo_reference_at}` |
 | `GET /api/events/{id}` | 单个活动，未找到 404 |
 | `GET /api/sources/{source_id}` | 来源邮件：主题、`sent_at`、`received_at`、**完整** `body_text`、`links` |
 | `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动 |
 | `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id}` |
-| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：仅已运行的旧活动/来源能力为 `ready`；items、schedule、recommend、chat、notifications、email_push、web_push、wechat 为 `not_implemented` |
+| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：旧活动/来源及手动 schedule 为 `ready`；items（多类型摄取）、recommend、chat、notifications、email_push、web_push、wechat 为 `not_implemented` |
 | `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 | `POST /api/assistant/recommend` | `{query,window_start?,window_end?,max_results?}` → `{data_mode,suggestions,warnings}`；仅使用本地 `items` 候选，不写入任何表 |
 | `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文 |

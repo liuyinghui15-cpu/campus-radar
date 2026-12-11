@@ -17,6 +17,8 @@ from .assistant_service import chat as assistant_chat, recommend as assistant_re
 from .capabilities import capabilities as capability_snapshot, connections as connection_snapshot
 from .db import connect, check_db_mode, to_timestamp
 from .items import KINDS, RELEVANCES, USER_STATUSES, get_item, list_items, set_user_status
+from .personal_time import (InputError, ConflictError, create_schedule, get_preferences,
+                            list_schedule, patch_preferences)
 from .store import (
     active_run,
     event_as_dict,
@@ -133,6 +135,45 @@ def update_item_status(item_id: str, payload: dict, conn: sqlite3.Connection = D
     if item is None:
         raise api_error(404, "ITEM_NOT_FOUND", "item not found")
     return item
+
+
+def _personal_error(exc: InputError | ConflictError) -> HTTPException:
+    if isinstance(exc, ConflictError):
+        return api_error(409, "SCHEDULE_CONFLICT", str(exc))
+    return api_error(422, "INVALID_PERSONAL_TIME", str(exc))
+
+
+@router.get("/preferences")
+def preferences(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    return get_preferences(conn)
+
+
+@router.patch("/preferences")
+def update_preferences(payload: dict, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return patch_preferences(conn, payload)
+    except InputError as exc:
+        raise _personal_error(exc) from exc
+
+
+@router.get("/schedule")
+def schedule(
+    from_: str | None = Query(default=None, alias="from"),
+    to: str | None = Query(default=None),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict:
+    try:
+        return {"items": list_schedule(conn, from_, to)}
+    except InputError as exc:
+        raise _personal_error(exc) from exc
+
+
+@router.post("/schedule", status_code=201)
+def add_schedule(payload: dict, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        return create_schedule(conn, payload)
+    except (InputError, ConflictError) as exc:
+        raise _personal_error(exc) from exc
 
 
 @router.get("/events")

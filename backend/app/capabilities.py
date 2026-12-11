@@ -15,9 +15,11 @@ B2_FEATURES = (
 
 
 def capabilities(settings: Settings) -> dict:
-    # Item endpoints currently project legacy activities; multi-kind ingestion is pending.
-    # Do not advertise the unified items feature ready until tasks can enter storage.
+    # ``schedule`` is ready from the personal-time increment. ``items`` and the
+    # assistant flags stay honest about what actually runs: items ingestion is
+    # still the legacy projection on this branch, and the assistant is gated.
     features = {feature: "not_implemented" for feature in B2_FEATURES}
+    features["schedule"] = "ready"
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
     if settings.assistant_enabled:
