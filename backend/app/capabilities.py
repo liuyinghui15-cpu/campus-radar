@@ -18,10 +18,14 @@ def capabilities(settings: Settings) -> dict:
     # Item endpoints currently project legacy activities; multi-kind ingestion is pending.
     # Do not advertise the unified items feature ready until tasks can enter storage.
     features = {feature: "not_implemented" for feature in B2_FEATURES}
-    # Item endpoints currently project legacy activities; multi-kind ingestion is pending.
-    # Do not advertise the unified items feature ready until tasks can enter storage.
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
+    if settings.assistant_enabled:
+        from .assistant_adapter import available as assistant_available
+
+        state = "ready" if assistant_available() else "unavailable"
+        features["recommend"] = state
+        features["chat"] = state
     return {
         "schema_version": "0.2",
         "data_mode": settings.mode,
