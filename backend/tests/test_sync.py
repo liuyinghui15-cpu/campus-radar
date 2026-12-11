@@ -32,14 +32,20 @@ class FakeReader:
         return list(FakeReader.messages)
 
 
-def _message(uid: int = 1, subject: str = "校园创意讲座") -> MailMessage:
+V02_BODY = (
+    "校园创意讲座将于2026年12月2日19:00在示例教学楼101举行。"
+    "课程论文请于2026年12月9日23:59前提交。"
+)
+
+
+def _message(uid: int = 1, subject: str = "校园创意讲座", body: str | None = None) -> MailMessage:
     return MailMessage(
         uid=uid,
         uidvalidity=100,
         subject=subject,
         sent_at="2026-11-30T10:00:00+08:00",
         received_at="2026-11-30T10:01:00+08:00",
-        body_text=SAMPLE_MAIL["body_text"],
+        body_text=SAMPLE_MAIL["body_text"] if body is None else body,
         links=list(SAMPLE_MAIL["links"]),
     )
 
@@ -78,6 +84,7 @@ def _v02_items(mail):
                 "review_reasons": [],
                 "evidence": [
                     {"source_id": source_id, "field": "start_at", "quote": "2026年12月2日19:00"},
+                    {"source_id": source_id, "field": "venue", "quote": "示例教学楼101"},
                 ],
                 "change_info": None,
             },
@@ -96,7 +103,7 @@ def _v02_items(mail):
                 "review_status": "ready",
                 "review_reasons": [],
                 "evidence": [
-                    {"source_id": source_id, "field": "due_at", "quote": "2026年12月2日19:00"},
+                    {"source_id": source_id, "field": "due_at", "quote": "2026年12月9日23:59"},
                 ],
                 "change_info": None,
             },
@@ -108,7 +115,7 @@ def _v02_items(mail):
 def test_v02_items_enter_items_and_only_activity_reaches_legacy_events(real_client, monkeypatch):
     reset_extractor()
     _install_reader(monkeypatch)
-    FakeReader.messages = [_message()]
+    FakeReader.messages = [_message(body=V02_BODY)]
     FakeReader.error = None
     set_extractor(_v02_items)
 
@@ -122,6 +129,16 @@ def test_v02_items_enter_items_and_only_activity_reaches_legacy_events(real_clie
     assert {item["kind"] for item in items["items"]} == {"activity", "learning_task"}
     task = next(item for item in items["items"] if item["kind"] == "learning_task")
     assert task["due_at"] == "2026-12-09T23:59:00+08:00"
+    # The stored task evidence must cite the deadline text, not the lecture time.
+    detail = real_client.get(f"/api/items/{task['id']}").json()
+    assert detail["evidence"] == [{
+        "source_id": task["source_ids"][0],
+        "field": "due_at",
+        "quote": "2026年12月9日23:59",
+    }]
+    assert "2026年12月9日23:59" in real_client.get(
+        f"/api/sources/{task['source_ids'][0]}"
+    ).json()["body_text"]
 
     # Legacy endpoint still exposes the activity projection only.
     # An explicit window bypasses the real-clock "upcoming" filter.
