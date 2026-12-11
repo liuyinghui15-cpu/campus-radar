@@ -1,0 +1,133 @@
+{
+  "case_id": "same-title-different-times-reschedule-one-only",
+  "clock": "2026-12-17T09:00:00+08:00",
+  "sources": [
+    {
+      "source_id": "mail-lecture-original-a",
+      "source_type": "email",
+      "subject": "[合成] 校园创意讲座安排",
+      "sent_at": "2026-12-01T09:00:00+08:00",
+      "received_at": "2026-12-01T09:01:00+08:00",
+      "body_text": "[合成] 校园创意讲座于2026年12月16日10:00至11:00举行。",
+      "links": [],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "wecom-lecture-original-b",
+      "source_type": "wecom",
+      "subject": "[合成] 校园创意讲座通知",
+      "sent_at": "2026-12-02T09:00:00+08:00",
+      "received_at": "2026-12-02T09:01:00+08:00",
+      "body_text": "[合成] 另一场校园创意讲座于2026年12月23日10:00至11:00举行。",
+      "links": [],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "mail-lecture-update-a",
+      "source_type": "email",
+      "subject": "[合成] 校园创意讲座改期",
+      "sent_at": "2026-12-17T09:00:00+08:00",
+      "received_at": "2026-12-17T09:01:00+08:00",
+      "body_text": "[合成更正] 原定2026年12月16日10:00至11:00的校园创意讲座改期至明天（2026年12月18日）10:00至11:00；2026年12月23日的同名校园创意讲座保持原时间不变。",
+      "links": [],
+      "data_mode": "fixture"
+    }
+  ],
+  "model_outputs": {
+    "mail-lecture-original-a": {
+      "items": [
+        {
+          "kind": "activity",
+          "relevance": "opportunity",
+          "title": "校园创意讲座",
+          "summary": "合成的第一场讲座。",
+          "category": "讲座",
+          "start_at": "2026-12-16T10:00:00+08:00",
+          "end_at": "2026-12-16T11:00:00+08:00",
+          "due_at": null,
+          "venue": null,
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "ready",
+          "review_reasons": [],
+          "change_info": null,
+          "evidence": [
+            {"source_id": "mail-lecture-original-a", "field": "start_at", "quote": "2026年12月16日10:00至11:00"},
+            {"source_id": "mail-lecture-original-a", "field": "end_at", "quote": "2026年12月16日10:00至11:00"}
+          ]
+        }
+      ],
+      "warnings": []
+    },
+    "wecom-lecture-original-b": {
+      "items": [
+        {
+          "kind": "activity",
+          "relevance": "opportunity",
+          "title": "校园创意讲座",
+          "summary": "合成的第二场同名讲座。",
+          "category": "讲座",
+          "start_at": "2026-12-23T10:00:00+08:00",
+          "end_at": "2026-12-23T11:00:00+08:00",
+          "due_at": null,
+          "venue": null,
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "ready",
+          "review_reasons": [],
+          "change_info": null,
+          "evidence": [
+            {"source_id": "wecom-lecture-original-b", "field": "start_at", "quote": "2026年12月23日10:00至11:00"},
+            {"source_id": "wecom-lecture-original-b", "field": "end_at", "quote": "2026年12月23日10:00至11:00"}
+          ]
+        }
+      ],
+      "warnings": []
+    },
+    "mail-lecture-update-a": {
+      "items": [
+        {
+          "kind": "activity",
+          "relevance": "opportunity",
+          "title": "校园创意讲座",
+          "summary": "合成更正：原定12月16日的讲座改到12月18日。",
+          "category": "讲座",
+          "start_at": "2026-12-18T10:00:00+08:00",
+          "end_at": "2026-12-18T11:00:00+08:00",
+          "due_at": null,
+          "venue": null,
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "needs_review",
+          "review_reasons": ["变更关联尚待人工确认"],
+          "change_info": {
+            "change_type": "update",
+            "related_item_ids": [],
+            "reasons": ["原定12月16日，来源明确改到12月18日；12月23日的同名场次明确不变。"]
+          },
+          "evidence": [
+            {"source_id": "mail-lecture-update-a", "field": "start_at", "quote": "原定2026年12月16日10:00至11:00的校园创意讲座改期至明天（2026年12月18日）10:00至11:00"},
+            {"source_id": "mail-lecture-update-a", "field": "end_at", "quote": "原定2026年12月16日10:00至11:00的校园创意讲座改期至明天（2026年12月18日）10:00至11:00"}
+          ]
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "candidate_ids": {
+    "changed_item": "item-lecture-dec16",
+    "unchanged_item": "item-lecture-dec23"
+  },
+  "human_expected": {
+    "changed_item_id": "item-lecture-dec16",
+    "changed_from": "2026-12-16T10:00+08:00",
+    "changed_to": "2026-12-18T10:00+08:00",
+    "unchanged_item_id": "item-lecture-dec23",
+    "unchanged_at": "2026-12-23T10:00+08:00",
+    "change_type": "update",
+    "automatic_related_item_ids": [],
+    "automatic_review_status": "needs_review",
+    "automatic_link_reason_contains": "未找到唯一可靠候选关联",
+    "note": "人工可依据完整原文与旧时间定位12月16日场次，但当前C的标准化同名候选规则不能安全区分两条同名事项；必须保留needs_review，不得自动关联或更改任一事项。B负责存储及用户确认后的应用，C只验证候选提议。"
+  }
+}
