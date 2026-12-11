@@ -83,7 +83,7 @@ function itemView(event: LegacyEvent): PreviewItem {
     timeConflict: event.match_info?.time_conflict || 'unknown', eligibilityStatus: 'unknown',
     source: event.source_ids[0] || '', date: date(event.start_at),
     time: event.start_at ? `${clock(event.start_at)}${event.end_at ? ' — ' + clock(event.end_at) : ' · 结束时间未知'}` : null,
-    start: event.start_at, end: event.end_at,
+    start: event.start_at, end: event.end_at, dueAt: event.registration_deadline,
     due: event.registration_deadline ? `${date(event.registration_deadline)} ${clock(event.registration_deadline)}` : null,
     venue: event.venue, eligibility: event.eligibility_text, actionUrl: event.registration_url,
     review: event.review_reasons, summary: '', evidence: event.evidence,
@@ -139,9 +139,9 @@ export const api = {
   async connections() { return validateConnections(await request<unknown>('/connections')) },
   // This read does not change the items/events compatibility transport.
   async capabilitySnapshot(signal?: AbortSignal) { return validateCapabilitySnapshot(await request<unknown>('/capabilities', { signal })) },
-  async capabilities() {
+  async capabilities(signal?: AbortSignal) {
     try {
-      const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities')
+      const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities', { signal })
       if (!capabilities.features || typeof capabilities.features !== 'object') throw new ApiError('能力状态响应格式无效', 502)
       readEndpoint = 'items'
       if (capabilities.features.items === 'unavailable') throw new ApiError('事项读取能力暂不可用', 503)
@@ -151,8 +151,8 @@ export const api = {
       throw error
     }
   },
-  async list(query: string) {
-    const response = await request<{ items: (LegacyEvent | ItemPayload)[]; mode?: string; data_mode?: string; demo_reference_at?: string }>(`/${readEndpoint}?${new URLSearchParams(query ? { q: query } : {})}`)
+  async list(query: string, signal?: AbortSignal) {
+    const response = await request<{ items: (LegacyEvent | ItemPayload)[]; mode?: string; data_mode?: string; demo_reference_at?: string }>(`/${readEndpoint}?${new URLSearchParams(query ? { q: query } : {})}`, { signal })
     if (!Array.isArray(response.items)) throw new ApiError('列表响应缺少 items 数组', 502)
     // Preserve backend ordering. Source errors must not destroy a valid item list.
     const items = response.items.map(item => readEndpoint === 'items' ? itemV02(item as ItemPayload) : itemView(item as LegacyEvent))
@@ -176,14 +176,14 @@ export const api = {
     if (source.source_id !== id) throw new ApiError('来源响应与请求 ID 不一致，无法展示原文', 502)
     return sourceView(source)
   },
-  syncStatus() { return request<SyncSnapshot>('/sync/status') },
+  syncStatus(signal?: AbortSignal) { return request<SyncSnapshot>('/sync/status', { signal }) },
   sync() { return request<{ job_id: string; status: string }>('/sync', { method: 'POST' }) },
-  async preferences() { return validatePreferences(await request<Preferences>('/preferences')) },
+  async preferences(signal?: AbortSignal) { return validatePreferences(await request<Preferences>('/preferences', { signal })) },
   async savePreferences(value: Preferences) {
     return validatePreferences(await request<Preferences>('/preferences', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) }))
   },
-  async schedule() {
-    const response = await request<{ items: ScheduleEntry[] }>('/schedule')
+  async schedule(signal?: AbortSignal) {
+    const response = await request<{ items: ScheduleEntry[] }>('/schedule', { signal })
     if (!Array.isArray(response.items)) throw new ApiError('日程列表响应格式无效', 502)
     return response.items.map(validateEntry)
   },
