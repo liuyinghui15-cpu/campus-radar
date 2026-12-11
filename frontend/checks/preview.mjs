@@ -2,10 +2,11 @@ import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 await mkdir('checks/artifacts',{recursive:true});
-const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const base=process.env.BAYMUSE_APP_URL||'http://127.0.0.1:5173/';
 const page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:1});
 const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('response',response=>{if(response.status()>=400)errors.push(`${response.status()} ${response.url()}`);});
-await page.goto('http://127.0.0.1:5173/',{waitUntil:'networkidle'});await page.evaluate(()=>document.fonts.ready);
+await page.goto(base,{waitUntil:'networkidle'});await page.evaluate(()=>document.fonts.ready);
 await page.locator('[data-theme-choice=dark]').click();await page.mouse.move(0,0);assert.equal(await page.locator('.envelope').count(),15);
 await page.screenshot({path:'checks/artifacts/home-dark.png'});
 const frontBounds=await page.locator('.envelope[data-face=front]').nth(3).boundingBox();
@@ -18,7 +19,7 @@ await page.mouse.move(0,0);await page.locator('.envelope[data-face=back]').nth(4
 await page.waitForSelector('.flight.turning.opened');await page.locator('.letter-detail').click();
 await page.waitForURL(/#inbox\//);
 await page.waitForSelector('.detail h2');assert.match(page.url(),/#inbox\//);assert.equal(await page.locator('.detail h2').count(),1);
-await page.goto('http://127.0.0.1:5173/#inbox/lecture',{waitUntil:'networkidle'});
+await page.goto(base+'#inbox/lecture',{waitUntil:'networkidle'});
 await page.locator('[data-theme-choice=light]').click();
 await page.waitForTimeout(500);
 await page.screenshot({path:'checks/artifacts/inbox-light.png'});
@@ -52,7 +53,7 @@ await page.screenshot({path:'checks/artifacts/mobile-detail.png',fullPage:true})
 await page.locator('[data-evidence="0"]').click();await page.screenshot({path:'checks/artifacts/mobile-source.png'});await page.keyboard.press('Escape');
 await page.locator('[data-list-back]').click();assert.equal(await page.locator('#inbox-search').inputValue(),'纸艺');assert.equal(await page.locator('[data-filter="活动"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('.mail-row').count(),1);
 await page.screenshot({path:'checks/artifacts/mobile-list.png',fullPage:true});
-for(const route of ['today','calendar','muse','settings','home']){await page.goto('http://127.0.0.1:5173/#'+route,{waitUntil:'networkidle'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`overflow on ${route}`);}
+for(const route of ['today','calendar','muse','settings','home']){await page.goto(base+'#'+route,{waitUntil:'networkidle'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`overflow on ${route}`);}
 assert.equal(await page.locator('.envelope img').evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0)),true);
 assert.equal(errors.length,0,errors.join('\n'));
 const result={result:'passed',checks:['front hover to center and unseal','back flip and keyword reveal','open letter to matching detail','source quotation highlights','search and empty state','category and status filters','conflict warning and explicit confirmation','duplicate demo schedule prevented','calendar renders confirmed demo entry','rule-based assistant and unknown query handling','theme persistence','mobile detail/source/back preserves filters','all pages without horizontal overflow','no browser or asset errors'],mode:'fixture only; no backend/model/mail calls'};

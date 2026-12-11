@@ -1,6 +1,6 @@
 # 湾觅新版开发｜新对话交接
 
-更新时间：2026-12-03。用于刘颖辉的新开发对话，也可供其他成员了解上下文。
+更新时间：2026-12-11。用于刘颖辉的新开发对话，也可供其他成员了解上下文。12月3日的首次开工状态保留为历史，不代表今天尚未开发。
 
 ## 可直接粘贴的新对话开场
 
@@ -10,11 +10,11 @@
 请打开项目目录：
 C:\Users\38372\Documents\ChatGPT\gbu_vibecoding_project\group_project\finial work\final_project_mvp
 
-先读取 README.md，以及 docs/NEW_CHAT_HANDOFF.md、docs/project_plan_v0.2.md、docs/task_plan_v0.2.md、docs/data_contract_v0.2.md、docs/fixtures_v0.2.md、docs/tasks/A_刘颖辉_新版开发任务书.md。
+先读取 README.md，以及 frontend/DELIVERY_HANDOFF.md、frontend/DESIGN_BASELINE.md、docs/NEW_CHAT_HANDOFF.md、docs/project_plan_v0.2.md、docs/task_plan_v0.2.md、docs/data_contract_v0.2.md、docs/fixtures_v0.2.md、docs/tasks/A_刘颖辉_新版开发任务书.md。
 
-检查 git 状态与已有文件，保留他人和未提交改动。在 codex/ui-assistant-v02 功能分支开始 A1；分支已存在就先检查，不重置。只修改 frontend/。先交付可运行的合成数据版信息列表、详情、来源核查和统一客户端，不等待队友后端，不一口气实现全产品。
+检查 git 状态、worktree、已有文件和GitHub当前PR，保留他人和未提交改动。A1及多个后续前端批次已在独立PR实现，不要重建工程或默认退回旧codex/ui-assistant-v02。先核对最新codex/ui-today-v02及交付记录，再为当前小任务创建codex/功能分支。A只处理前端、前端检查与协作记录，不修改B/C业务代码；保持现有未合并约定。
 
-视觉要清晰、精致、有校园生活感；我希望有审美和趣味，避免模板式渐变和密集仪表盘。按新版任务书直接实施，完成实际检查并给出网页地址、数据模式、结果和交接。若工具缺少浏览器或依赖，明确说明，先完成能执行的部分。
+视觉严格沿用已确认的BAYMUSE预览：摄影信封、S形细绳/风动/悬停开封、深灰与白冷灰、原字体与布局，右下角切换主题。不得换回米色/深绿或另起模板。完成实际检查并给出网页地址、数据模式、结果和交接；工具缺失时明确说明。
 
 不要加入组队、找搭子、共同约时间。不要把旧活动邮件方案当现行范围，不要覆盖队友后端，也不要把模拟结果说成真实邮箱/微信/模型/推送实测。
 ```
@@ -39,7 +39,7 @@ C:\Users\38372\Documents\ChatGPT\gbu_vibecoding_project\group_project\finial wor
 
 GitHub：https://github.com/liuyinghui15-cpu/campus-radar （私有）。
 
-2026-12-03检查：远端main主要为文档；B分支codex/mail-readonly-backend有提交480de1b，包括只读IMAP、SQLite、旧events/sources/sync接口。交接文档自述19项检查通过，本轮规划未重跑；真实IMAP/模型尚未验证。不要直接合并或重写，先审查。
+2026-12-11检查：远端main为4526cf6，已有B只读后端、活动向items的兼容投影及C1/C2。前端、个人时间后端、C3及新版提取入库仍在开放PR。当前状态见frontend/DELIVERY_HANDOFF.md与GitHub，不把“已写好”当作“已合并”。12月3日的480de1b/19项测试是历史记录，不是本轮验收。
 
 曾验证单账号IMAP认证；专用密码只在本机。朋友的个人微信参考包曾被静态检查，含本地数据读取和增量整理；尚未在我方环境验证，也不代表企业微信适用。需要私密数据时遵循用户实际授权范围。
 
@@ -51,6 +51,6 @@ M1保留旧events兼容链路，C保留extract_events；M2再加items/capabiliti
 
 每次只执行一个当前批次，实际运行再报告，模块交接写README/HANDOFF。契约变更先协调，代码通过PR审查，不能强推或覆盖。
 
-## 本次交接的能力说明
+## 交接记录要求
 
-当前对话未获得创建新对话的工具，因此本文件是可复用交接入口，不代表新对话已创建。用户在Codex新建对话并打开项目后，粘贴上面的开场即可继续；不要声称工具做过实际未完成的操作。
+本文件是可复用的项目入口，不代表自动创建了新对话、合并了PR或完成真实接入。接续时核对实际仓库和GitHub，把独立执行、作者报告和待验证项分别写清，凭据/真实消息/数据库不进入交接文档。
