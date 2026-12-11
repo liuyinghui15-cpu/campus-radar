@@ -66,6 +66,21 @@ class AssistantTests(unittest.TestCase):
         self.assertTrue(any("时间未知" in warning for warning in result["warnings"]))
         self.assertTrue(all(row["item_id"] not in {"cancelled", "ended", "other-day", "unknown-time"} for row in result["suggestions"]))
 
+    def test_invalid_window_is_rejected_with_empty_candidate_list(self):
+        with self.assertRaises(AssistantValidationError):
+            recommend_items({"window_start": "not-a-date"}, [], CONTEXT)
+        with self.assertRaises(AssistantValidationError):
+            recommend_items({"window_start": "2026-12-10T00:00:00+08:00",
+                             "window_end": "2026-12-09T00:00:00+08:00"}, [], CONTEXT)
+
+    def test_invalid_window_is_rejected_when_every_candidate_is_cancelled(self):
+        cancelled = {**copy.deepcopy(ITEM), "id": "cancelled", "lifecycle_status": "cancelled"}
+        with self.assertRaises(AssistantValidationError):
+            recommend_items({"window_end": "not-a-date"}, [cancelled], CONTEXT)
+        with self.assertRaises(AssistantValidationError):
+            recommend_items({"window_start": "2026-12-10T00:00:00+08:00",
+                             "window_end": "2026-12-09T00:00:00+08:00"}, [cancelled], CONTEXT)
+
     def test_confirmed_overlap_and_unknown_eligibility_are_review_constraints(self):
         context = {**CONTEXT, "schedule_entries": [{
             "id": "course", "entry_type": "course", "title": "[合成] 课程",
@@ -91,6 +106,21 @@ class AssistantTests(unittest.TestCase):
         self.assertIn("不足", no_match["answer"])
         items = [copy.deepcopy(ITEM), {**copy.deepcopy(ITEM), "id": "item-b"}]
         ambiguous = answer_question({"message": "AI交流讲座"}, items, [SOURCE], CONTEXT)
+        self.assertEqual(ambiguous["citations"], [])
+        self.assertIn("多个候选", ambiguous["answer"])
+
+    def test_action_required_does_not_make_unrelated_question_match_or_break_ambiguity(self):
+        action = {**copy.deepcopy(ITEM), "id": "task-action", "kind": "learning_task",
+                  "title": "[合成] 物理作业提交", "summary": "实验报告截止", "category": "课程任务",
+                  "relevance": "action_required", "source_ids": ["source-a"],
+                  "evidence": [{"source_id": "source-a", "field": "due_at", "quote": "2026年12月9日19:00"}]}
+        # The action-required prior alone must not manufacture a match for校车票.
+        unrelated = answer_question({"message": "如何办理校车票"}, [action], [SOURCE], CONTEXT)
+        self.assertEqual(unrelated["citations"], [])
+        self.assertIn("不足", unrelated["answer"])
+        # Both candidates match one term; the old +1 prior broke the tie and
+        # hid the real ambiguity between the lecture and the task.
+        ambiguous = answer_question({"message": "讲座 作业"}, [ITEM, action], [SOURCE], CONTEXT)
         self.assertEqual(ambiguous["citations"], [])
         self.assertIn("多个候选", ambiguous["answer"])
 

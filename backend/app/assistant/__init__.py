@@ -63,7 +63,7 @@ def _item_text(item: dict[str, Any]) -> str:
                     if isinstance((value := item.get(key)), str))
 
 
-def _in_window(item: dict[str, Any], request: dict[str, Any]) -> tuple[bool, str | None]:
+def _validated_window(request: dict[str, Any]) -> tuple[datetime | None, datetime | None]:
     lower_raw, upper_raw = request.get("window_start"), request.get("window_end")
     lower = _instant(lower_raw) if lower_raw is not None else None
     upper = _instant(upper_raw) if upper_raw is not None else None
@@ -71,6 +71,10 @@ def _in_window(item: dict[str, Any], request: dict[str, Any]) -> tuple[bool, str
         raise AssistantValidationError("window bounds must be ISO 8601 date-times with timezone")
     if lower and upper and lower >= upper:
         raise AssistantValidationError("window_start must be before window_end")
+    return lower, upper
+
+
+def _in_window(item: dict[str, Any], lower: datetime | None, upper: datetime | None) -> tuple[bool, str | None]:
     if not lower and not upper:
         return True, None
 
@@ -90,9 +94,7 @@ def _matched_terms(item: dict[str, Any], terms: list[str]) -> list[str]:
 
 
 def _relevance_score(item: dict[str, Any], query_terms: list[str], preference_terms: list[str]) -> int:
-    return (4 * len(_matched_terms(item, query_terms)) +
-            2 * len(_matched_terms(item, preference_terms)) +
-            (1 if item.get("relevance") == "action_required" else 0))
+    return 4 * len(_matched_terms(item, query_terms)) + 2 * len(_matched_terms(item, preference_terms))
 
 
 def recommend_items(request: dict, items: list[dict], context: dict) -> dict:
@@ -111,6 +113,7 @@ def recommend_items(request: dict, items: list[dict], context: dict) -> dict:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= _MAX_RESULTS:
         raise AssistantValidationError(f"max_results must be an integer from 1 to {_MAX_RESULTS}")
 
+    lower, upper = _validated_window(request)
     warnings = ["使用可解释的本地规则排序；未调用模型，也未保存安排。"]
     query_terms = _terms(query)
     preference_terms = _context_terms(context)
@@ -131,7 +134,7 @@ def recommend_items(request: dict, items: list[dict], context: dict) -> dict:
         if item.get("lifecycle_status") in ("cancelled", "ended"):
             skipped += 1
             continue
-        in_window, warning = _in_window(item, request)
+        in_window, warning = _in_window(item, lower, upper)
         if warning:
             unknown_window = True
         if not in_window:

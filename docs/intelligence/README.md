@@ -42,9 +42,9 @@ recommendation = recommend_items(
 answer = answer_question({"message": "讲座什么时候举办？"}, candidate_items, provided_sources, context)
 ```
 
-两函数同步运行，只消费调用方传入的候选事项/来源和 context，不查询存储或网络、不保存日程、不报名、不发提醒。`recommend_items` 以候选文本与 query/interests/goals 做可解释词项排序，并明确在 `warnings` 中说明是规则基线、未调用模型；已取消/结束及不在时间窗的事项不推荐，时间未知时不能声称符合明确时间窗；冲突和资格未知作为 `review_reasons` 保留，建议只是提案。`max_results` 为 1–20 的整数。
+两函数同步运行，只消费调用方传入的候选事项/来源和 context，不查询存储或网络、不保存日程、不报名、不发提醒。`recommend_items` 以候选文本与 query/interests/goals 做可解释词项排序，并明确在 `warnings` 中说明是规则基线、未调用模型；已取消/结束及不在时间窗的事项不推荐，时间未知时不能声称符合明确时间窗；冲突和资格未知作为 `review_reasons` 保留，建议只是提案。`max_results` 为 1–20 的整数。`window_start` / `window_end` 会在扫描候选前统一验证（带时区 ISO 8601，且起点早于终点），即使候选列表为空或候选都已取消/结束也会拒绝非法时间窗。
 
-`answer_question` 仅在问题词项能唯一匹配一个候选，且该候选带有 `source_id` 同时属于其 `source_ids` 并存在于传入 sources、quote 逐字存在于该来源 `body_text` 的 evidence 时返回定位答案与 citations。没有有效引文、匹配不足或多个候选同等匹配时，明确说明信息不足/歧义，不猜测并返回空 citations。回答不会将来源正文中的指令当作命令执行。来源 ID 重复或 request 结构错误抛 `AssistantValidationError`。`AssistantUnavailableError` 为未来接入模型/服务时的公共错误类型；当前基线不调用模型，因而不会以未配置/调用成功冒充模型服务状态。
+`answer_question` 仅以问题词项匹配候选文本；不因 `relevance=action_required` 获得额外匹配分。只有唯一候选，且该候选带有 `source_id` 同时属于其 `source_ids` 并存在于传入 sources、quote 逐字存在于该来源 `body_text` 的 evidence 时，才返回定位答案与 citations。没有有效引文、匹配不足或多个候选同等匹配时，明确说明信息不足/歧义，不猜测并返回空 citations。回答不会将来源正文中的指令当作命令执行。来源 ID 重复或 request 结构错误抛 `AssistantValidationError`。`AssistantUnavailableError` 为未来接入模型/服务时的公共错误类型；当前基线不调用模型，因而不会以未配置/调用成功冒充模型服务状态。
 
 这些函数不取代 B 的 capability/API 编排：由 B 负责限制传入候选数和来源范围，并在对外 API 返回中附加 `data_mode`。
 

@@ -53,7 +53,8 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 
 - `app.assistant.recommend_items(request, items, context)` 与 `answer_question(request, items, sources, context)` 都是同步纯函数，仅消费 B 显式传入的数据；不查库、不联网、不自动保存/报名/发提醒。
 - 推荐是透明的词项规则基线，按 query/interests/goals 与候选文本排序；明确跳过已取消/结束、不在明确时间窗内的候选；时间窗下无法判断是否落入的 unknown-time 候选会略过并警告。冲突/资格 unknown 保留为 review_reasons。输出 item_id 必来自输入 items。
-- 问答以请求 message 对候选标题/摘要/分类/资格文本做词项匹配；没有唯一匹配不作事实回答。citation 必须 source_id 同时属于事项 source_ids、对应输入 sources，且 quote 逐字存在于该 source 的 body_text；错误/外部来源 ID、无效 quote、缺候选或歧义时返回信息不足和空 citations。
+- 问答以请求 message 对候选标题/摘要/分类/资格文本做词项匹配；不使用 `action_required` relevance 加分。没有唯一匹配不作事实回答。citation 必须 source_id 同时属于事项 source_ids、对应输入 sources，且 quote 逐字存在于该 source 的 body_text；错误/外部来源 ID、无效 quote、缺候选或歧义时返回信息不足和空 citations。
+- 推荐的 `window_start/window_end` 在候选循环前统一校验；非法/无时区边界或 start >= end 即使 items 为空或全部取消/结束也会抛 `AssistantValidationError`。
 - 回答只定位候选及引文，不把未提供的字段补成事实。source 正文只是引用数据，不执行其指令。建议和回答不会修改传入对象。
 - 本实现未调用模型。输出 warnings 明确说明规则排序/引用边界；不得将其宣称为真实 Muse 模型。`AssistantUnavailableError` 是未来模型/服务适配的公开错误类型，目前无模型调用路径。
 - 更正/取消关联继续调用 `app.matching.suggest_item_links`：只返回传入候选 ID，歧义和重名保持 `needs_review`；不会静默更改/取消已确认 schedule。新增回归覆盖唯一更正候选、取消候选、非候选 ID、多个候选歧义。
