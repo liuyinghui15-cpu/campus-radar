@@ -20,6 +20,7 @@ def capabilities(settings: Settings) -> dict:
     features = {feature: "not_implemented" for feature in B2_FEATURES}
     # Item endpoints currently project legacy activities; multi-kind ingestion is pending.
     # Do not advertise the unified items feature ready until tasks can enter storage.
+    features["schedule"] = "ready"
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
     return {

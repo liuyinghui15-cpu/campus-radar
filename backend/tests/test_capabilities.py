@@ -28,7 +28,9 @@ def test_fixture_capabilities_and_connections_do_not_claim_live_mail(client):
     payload = cap.json()
     assert payload["schema_version"] == "0.2"
     assert payload["data_mode"] == "fixture"
-    assert all(payload["features"][name] == "not_implemented" for name in FEATURES)
+    assert payload["features"]["schedule"] == "ready"
+    assert payload["features"]["items"] == "not_implemented"
+    assert all(payload["features"][name] == "not_implemented" for name in FEATURES if name not in {"items", "schedule"})
     assert payload["features"]["legacy_events"] == "ready"
     status = client.get("/api/connections").json()
     assert status["data_mode"] == "fixture"
