@@ -28,9 +28,12 @@ def test_fixture_capabilities_and_connections_do_not_claim_live_mail(client):
     payload = cap.json()
     assert payload["schema_version"] == "0.2"
     assert payload["data_mode"] == "fixture"
+    assert payload["features"]["items"] == "ready"
     assert payload["features"]["schedule"] == "ready"
-    assert payload["features"]["items"] == "not_implemented"
-    assert all(payload["features"][name] == "not_implemented" for name in FEATURES if name not in {"items", "schedule"})
+    assert all(
+        payload["features"][name] == "not_implemented"
+        for name in FEATURES if name not in {"items", "schedule"}
+    )
     assert payload["features"]["legacy_events"] == "ready"
     status = client.get("/api/connections").json()
     assert status["data_mode"] == "fixture"
@@ -69,7 +72,8 @@ def test_configured_credentials_alone_are_not_proof_of_connection(tmp_path, monk
         assert "last 7 days" in item["coverage_note"]
         assert "private@example.invalid" not in response.text
         assert "PASSWORD_SENTINEL" not in response.text
-        assert client.get("/api/capabilities").json()["features"]["items"] == "not_implemented"
+        # items ingestion is implemented even without a verified mailbox.
+        assert client.get("/api/capabilities").json()["features"]["items"] == "ready"
 
 
 def test_running_failed_and_successful_limited_sync_are_distinct(tmp_path, monkeypatch):

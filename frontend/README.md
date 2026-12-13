@@ -4,10 +4,12 @@
 
 ## 启动
 
+环境：Node 24、pnpm 10。检查脚本直接导入可擦除类型的 TypeScript，因此不要用旧 Node 运行合约检查。先读取[当前交付记录](DELIVERY_HANDOFF.md)和[视觉基线](DESIGN_BASELINE.md)；已有页面不从 A1 重建。
+
 在 `frontend/` 执行：
 
 ```powershell
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
@@ -33,7 +35,7 @@ API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` �
 
 每次来源读取还会核对响应的 `source_id` 与请求 ID 完全一致。缺失、类型不符、其他来源 ID 或增加空白的 ID 都按来源错误处理；错误正文、标题和渠道信息不进入显示或缓存。此检查统一覆盖主来源预取、指定来源、引文与重试。
 
-API 模式不展示固定课表、规则助理或本地演示确认；个人状态仍只读。当后端 `features.schedule=ready` 时，开放实际周历、手动课程/个人安排、有效活动的确认保存和个人偏好；未就绪或能力检查失败时明确禁用/报错。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
+API 模式不展示固定课表、规则助理或本地演示确认。现代 items 视图可以保存关注、忽略、完成和待处理状态，成功后才更新显示；旧 events 兼容视图仍只读。当后端 `features.schedule=ready` 时，开放实际周历、手动课程/个人安排、有效活动的确认保存和个人偏好；未就绪或能力检查失败时明确禁用/报错。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
 
 日程保存需要明确确认，使用当前事项 revision。409 后重新读取且再次确认；已有安排不重复创建，也不直接覆盖旧版本。响应丢失时先查询日程，结果仍不明时不自动重复 POST。偏好保存失败保留编辑内容。提醒、报名、课程导入、日程编辑/取消和实际助理仍未接入。
 
@@ -41,13 +43,18 @@ API 模式不展示固定课表、规则助理或本地演示确认；个人状�
 
 ```powershell
 pnpm check
+pnpm test:contracts
 pnpm build
-node checks/preview.mjs
+pnpm exec playwright install chromium
+pnpm test:controlled
+pnpm test:preview
 ```
 
 `check` 真正检查应用与 Vite 配置两个 TypeScript 项目。React/TypeScript 负责入口和 API 传输；`src/preview/` 的现有 JavaScript 渲染器由 React 生命周期挂载，保留原 DOM 与交互，没有 iframe。后续组件化应在视觉对照通过后逐步进行。
 
-浏览器检查使用 Playwright 和本机 Chrome，可用 `CHROME_PATH` 指定浏览器路径。安装 Playwright 浏览器后也可调整检查脚本的启动配置。检查产物在已忽略的 `checks/artifacts/`。
+统一入口自动启动随机本机端口的专用前端，按顺序检查后停止该进程，不占用或关闭用户的5173/5175服务。`test:controlled` 运行8组脚本、126组受控API场景；`test:preview` 运行原14组fixture预览。两者都不需要后端、真实账号或模型。浏览器优先采用 `CHROME_PATH`，其次本机标准位置Chrome，其他环境使用已安装的Playwright Chromium。Linux CI安装浏览器时另需 `pnpm exec playwright install --with-deps chromium`。
+
+检查产物在已忽略的 `checks/artifacts/`。`.github/workflows/frontend.yml` 执行锁文件安装、类型/合约/构建和上述浏览器检查；这只覆盖前端合成场景，不替代下文的实际后端HTTP联调或真实来源验收。原版视觉对照依赖另行提供的确认原型，仍为本机专项检查，不在该CI中冒称已执行。
 
 - `checks/preview.mjs`：14 组预览交互，1440px 桌面与 390px 窄屏。
 - `checks/visual-parity.mjs`：另行启动原版预览服务（默认 5189），对照 6 个页面 × 深浅主题的布局、字体、颜色，并截图。原版地址可由 `BAYMUSE_PREVIEW_URL` 指定。
@@ -60,3 +67,22 @@ node checks/preview.mjs
 - `checks/personal-time-dates.mjs`：日期/偏移、DST重复时刻、时区周边界、跨夜拆分、半开区间和并排展示检查。
 
 当前个人时间接入记录见 [PERSONAL_TIME_HANDOFF.md](PERSONAL_TIME_HANDOFF.md)，items 接入记录见 [ITEMS_HANDOFF.md](ITEMS_HANDOFF.md)，此前视觉迁移记录见 [HANDOFF.md](HANDOFF.md)，视觉基线见 [DESIGN_BASELINE.md](DESIGN_BASELINE.md)。
+
+API 设置页的“来源与隐私”（`#settings/sources`）现可独立读取连接状态、覆盖范围和能力说明，日程未就绪时也可访问。刷新状态只查询，不触发读取邮件；读取中每5秒查询，离开后停止。旧状态在查询中或失败后明确标为待核查。断开、删除与凭据编辑尚未开放。详见 [CONNECTIONS_HANDOFF.md](CONNECTIONS_HANDOFF.md)。
+
+- `node checks/connections.mjs`：17组受控来源状态/异常/导航/窄屏检查，包含缺失数据模式和旧快照失效，默认API前端5175。
+- `node checks/connections-http.mjs`：4组实际HTTP只读检查，需要隔离fixture后端；不会写库或触发同步。两个脚本均可用 `BAYMUSE_CONNECTION_APP_URL` 指定前端地址。
+
+Muse 的 API 前端对接代码现已加入：只在 `features.chat/recommend=ready` 时启用；来源 ID 和引文核查通过后再展示有引文的答案，建议须读取实际事项，安排沿用明确确认流程。main尚无assistant接口；B已新开默认关闭的编排PR #16，仍待审查和组合联调，因此这不代表真实问答/推荐已接通。
+
+`node checks/muse.mjs` 是20组受控合成检查；`node checks/muse-http.mjs` 是3组对隔离B后端的实际HTTP能力门控检查，确认助理尚未开放时正确禁用、不发POST。两个脚本可用 `BAYMUSE_MUSE_APP_URL` 指定API前端地址，默认5175。本轮通过源码一致的隔离安装完成类型检查、构建、功能与既有页面回归；结果、依赖与启动见 [MUSE_HANDOFF.md](MUSE_HANDOFF.md)。
+
+个人状态保存、筛选/数量同步和失败恢复详见 [USER_STATUS_HANDOFF.md](USER_STATUS_HANDOFF.md)。响应不确定时先GET核查，不自动重复PATCH；未知状态不当作待处理。个人状态不会创建日程或表示已报名/获学校认可。
+
+- `node checks/user-status.mjs`：18组受控异常与竞态检查，含键盘、状态筛选、错误响应、重复操作和迟到GET。
+- `node checks/user-status-http.mjs`：5组实际HTTP检查，只针对独立fixture数据库；验证四种状态持久化、刷新读回、筛选数量、手机和键盘，结束时恢复该合成事项原状态。两个脚本支持 `BAYMUSE_STATUS_APP_URL`，默认前端5175。
+
+API“今日”现可概览已读取事项的开始/截止、已保存安排和明确区间重叠，沿用原页面设计。数据为空、时间未知或日程覆盖不足均如实提示；fixture参照与实际读取时间分别显示，刷新只GET。详情见 [TODAY_HANDOFF.md](TODAY_HANDOFF.md)。
+
+- `node checks/today.mjs`：20组受控读取、日期、局部失败、跨页、个人状态联动与窄屏检查。
+- `node checks/today-http.mjs`：3组对隔离fixture后端的实际HTTP只读检查。两个脚本支持 `BAYMUSE_TODAY_APP_URL`，默认5175。

@@ -73,7 +73,7 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 
 | 接口 | 说明 |
 |---|---|
-| `GET /api/items` / `GET /api/items/{id}` | v0.2 事项查询：当前仅旧活动投影；列表支持 `kind`、`relevance`、`user_status`、`q`、`from`、`to`、`include_inactive` |
+| `GET /api/items` / `GET /api/items/{id}` | v0.2 事项查询：活动、学习任务等已可由 `extract_items` 入库；列表支持 `kind`、`relevance`、`user_status`、`q`、`from`、`to`、`include_inactive` |
 | `PATCH /api/items/{id}/user-status` | `{user_status}`，允许 undecided/interested/ignored/completed；旧活动同步更新旧状态，来源 revision 不因用户操作变化 |
 | `GET/PATCH /api/preferences` | 读取/部分更新单用户偏好；校验时区、可用日期区间、安静时段和通勤缓冲 |
 | `GET /api/schedule` | 按 `from`/`to`（含区间重叠）查询手动课程、个人时间和已确认事项 |
@@ -83,14 +83,14 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET /api/sources/{source_id}` | 来源邮件：主题、`sent_at`、`received_at`、**完整** `body_text`、`links` |
 | `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动 |
 | `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id}` |
-| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：旧活动/来源及手动 schedule 为 `ready`；items（多类型摄取）、recommend、chat、notifications、email_push、web_push、wechat 为 `not_implemented` |
+| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、旧活动/来源为 `ready`；recommend、chat、notifications、email_push、web_push、wechat 为 `not_implemented` |
 | `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 | `POST /api/assistant/recommend` | `{query,window_start?,window_end?,max_results?}` → `{data_mode,suggestions,warnings}`；仅使用本地 `items` 候选，不写入任何表 |
 | `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文 |
 
 assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回 `503 ASSISTANT_DISABLED`，capabilities 的 `recommend`/`chat` 为 `not_implemented`。开启后若 `app.assistant` 不可用，返回 `503 ASSISTANT_UNAVAILABLE` 且能力为 `unavailable`；C 的规则基线（#11 `3de0488`）已在 `main`，合并本分支后即可开启。B 会在返回前再次核对：建议只能引用本次候选 ID，引文必须属于候选来源且逐字出现，否则隐藏并写入 `warnings`。**若 C 给出的引文全部未通过核对，事实答案不再返回**，改为明确的证据不足回复并撤销全部操作建议；C 自己给出的证据不足拒答原样保留。部分引文有效时保留答案与有效引文。查询本身不保存日程、提醒或用户状态。当前实现是 C 的本地规则基线，不是模型结论。
 
-B2 第二批新增 items 表、旧活动投影及查询/状态操作；**尚未**将 C 的 `extract_items` 接入同步，因此邮件任务等不会进入 items，capabilities 的 `items` 仍为 `not_implemented`。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 后续实现，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
+B2 第四批把 C 的 `extract_items` 接入同步：活动、学习任务等统一进入 `items`，活动同时以**相同 ID** 投影到旧 `events`，因此 `/api/events` 继续可用且不会产生重复的 `item_legacy_*`。事项 ID 由来源与候选序号稳定生成，重复同步更新同一行；`revision` 只在来源内容变化时递增，用户状态变化不会改版本。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 属另一分支，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
 在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；
 配置缺失为 `not_configured`，正在同步为 `syncing`，最近同步失败为 `error`，
 成功且范围明确的同步才报告 `connected`。当读取范围内确实没有消息，会在
@@ -108,13 +108,15 @@ B2 第二批新增 items 表、旧活动投影及查询/状态操作；**尚未*
 后端通过 `app.extraction_adapter` 调用 C 的公共入口：
 
 ```python
-from app.extraction import extract_events, ExtractionUnavailableError, ExtractionValidationError
+from app.extraction import extract_items, ExtractionUnavailableError, ExtractionValidationError
 ```
 
+- v0.2 结果 `{schema_version:"0.2", items:[...]}` 写入 `items`；`activity` 另外投影到旧 `events`。
+- 旧 v0.1 结果 `{is_activity, events}` 仍被接受，供旧调用方与回归测试使用。
 - 模块不存在或没有模型配置 → 来源标记为失败、`status=failed`，并给出原因；
-  **不会**伪造活动，也不会在 C 的目录里写替代实现。
-- 结果形状不合法（`events` 不是数组、`is_activity` 与 `events` 矛盾等）→ 同样判失败。
-- 测试可用 `set_extractor(fn)` 注入假提取器，验证流程而不需要真实模型。
+  **不会**伪造事项，也不会在 C 的目录里写替代实现。
+- 结果形状不合法（`items` 不是数组、条目不是对象等）→ 同样判失败。
+- 测试可用 `set_extractor(fn)` 注入假提取器；也可用 C 的 `set_model_client(fn)` 走真实校验后入库。
 
 C 合并后，`backend/app/extraction/__init__.py` 出现即可自动生效，无需改本仓库其他代码。
 

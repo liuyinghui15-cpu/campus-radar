@@ -1,0 +1,6 @@
+/* API content only, inside the approved Today geometry and theme. */
+.api-today .today-warnings{font-size:11px;line-height:1.8;color:var(--warn);margin:0 0 20px;overflow-wrap:anywhere}
+.api-today .timeline-row h3,.api-today .week-focus p,.api-today .discovery-card h3{overflow-wrap:anywhere}
+.api-today .today-empty{padding:20px 0}
+.api-today .today-provenance{margin-top:24px;overflow-wrap:anywhere}
+@media(max-width:760px){.api-today .timeline-row .small-status{white-space:normal;flex-shrink:0;max-width:92px}.api-today .today-welcome{flex-wrap:wrap}}

@@ -9,8 +9,43 @@
 - 开关 `CAMPUS_RADAR_ASSISTANT`（默认 `off`）：关闭 → `503 ASSISTANT_DISABLED`、能力 `not_implemented`；开启但 `app.assistant` 不可用 → `503 ASSISTANT_UNAVAILABLE`、能力 `unavailable`。C 的 #11（`3de0488`）已合入 `main`；本分支合并主干后即可开启联调，合入前仍默认关闭，真实模块与模型标记为未验证。
 - 只读：查询不写 `items`、`events`、`schedule_entries`、`reminders` 或 `user_status`，回归中有前后计数断言。
 - 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **84 passed, 5 subtests passed**；新增 7 项覆盖开关、能力状态、候选限定、引文核对、422 与只读性。
-- 状态：默认关闭、已提交待审查。已同步 `main` `94a24b7`（含 #7、#11），本分支保留 `schedule` 与 assistant 开关；组合验证见下一节。
+- 状态：默认关闭、待审查。已同步 `main` `17af0ee`（含 #7、#11、#15）。
+- **引文降级**（2026-12-13）：C 返回的引文若全部未通过 B 的核对，事实答案不再返回，改为明确的证据不足回复并撤销全部建议；部分有效保留答案与有效引文；C 自己的证据不足拒答原样保留。四类场景均有回归。
 - **未验证**：真实模型调用；规则基线为 C 的本地实现，不代表模型效果。
+
+---
+
+## 2026-12-11｜PR #15 第二批复审修复
+
+- **整批精确匹配优先**：`_assign_rows` 先为所有 draft 预留 `kind+title+start+due` 完全一致的已有行，再做“同名同时间但改分类”“同 kind+title 但改时间”“仅同名”的弱关联；弱关联只有在候选唯一时才采用，歧义不取第一条。避免前置的改期事项抢走后续未变事项的精确匹配，导致 ID 与个人状态错配。
+- **重建投影继承状态**：`_upsert_legacy_event` 新建 events 行时读取该事项当前 `user_status` 写入，`activity→learning_task→activity` 重建后不再回落 `undecided`；更新已有投影仍不改状态。
+- 回归新增：同名两事项其一改期并排在最前仍保持 ID 与 completed/interested；重建投影保留 completed。完整后端 **96 passed, 5 subtests passed**。
+- 注意：已同步 `main` `94a24b7`（含 #7、#11）；冲突只在能力标记与文档，`items` 与 `schedule` 同时标 `ready`。组合验证见后端 `codex/backend-integration-verify`。
+
+---
+
+## 2026-12-11｜PR #15 复审五点阻塞修复
+
+- **失败不删旧数据**：`save_items_for_source` 先完成 draft 校验；若所有候选都不可用，直接返回 `(0, skipped)` 且不进入写事务，来源标 `failed` 但旧事项保留。真正的 `items=[]` 才清理该来源数据，两者已区分并有回归。
+- **换序/插入保持身份**：不再用“来源+序号”生成 ID。改为按 `kind+title+start_at+due_at` 依次匹配该来源已有行，未匹配才用内容哈希新建 ID；重排、前置插入、甚至 activity→learning_task 重新分类都保留同一 `id` 与 `user_status`。
+- **旧数据升级不重复**：保存后清理该来源不再是当前候选的旧 event（以及 `item_legacy_<event_id>` 投影），重启迁移只对仍存在的 legacy event 生成投影。
+- **/items 与 /events 状态一致**：`set_user_status` 现在对同 ID 的 events 行同步 `user_status`，旧 `item_legacy_` 前缀仍映射回原 event。
+- **重新分类撤销投影**：非 `activity` 的保留事项会删除同 ID 的 events 行，旧 `/api/events/{id}` 返回 404。
+- 全部写库操作在同一事务内，异常回滚；已确认日程引用的 item 不会被清理。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **94 passed, 5 subtests passed**；另用复审方提供的独立脚本（7 项）在本地临时运行，全部通过后已删除，未提交。
+- **未验证**：真实邮箱读取、真实模型调用。合成检查不代表真实接入。
+
+---
+
+## 2026-12-11｜B2 第四批：extract_items 统一事项入库（独立分支）
+
+- 分支 `codex/backend-b2-extract-items`，基于 `origin/main` `4526cf6`；仅改 `backend/**`，不动 C 的 `extraction/**`。
+- 新增 `app/item_store.py`：把 C 的 v0.2 draft 写入 `items`。ID 由 `source_id + 序号 + title + start_at` 稳定生成，重复同步更新同一行；`revision` 仅在内容变化时 +1，用户状态变化不增版本。
+- `activity` 同时以**相同 ID** 投影到旧 `events`，`/api/events` 继续可用；`migrate_legacy_events` 跳过已有同名 item 的 event，避免重复 `item_legacy_*`。任务类（`learning_task` 等）只进 `items`，不混入旧活动列表。
+- `extraction_adapter` 同时接受 v0.2 `{items}` 与旧 v0.1 `{is_activity,events}`；模型不可用/输出不合法仍判失败，不伪造事项。`capabilities.features.items` 改为 `ready`，`schedule` 仍属另一分支，未在本分支声明。
+- 回归覆盖：多类型入库、重复同步幂等、仅在内容变化时升版、用户状态保留、删除不再产出的候选、非法 draft 计入失败、未知冲突/资格保持 `unknown`、B↔C 真实校验链路（用 C 的 `set_model_client` 注入离线响应）。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **87 passed, 1 warning, 5 subtests passed**；`compileall` 通过。
+- **未验证**：真实邮箱读取、真实模型调用；本分支未包含 `schedule`/preferences（已随 #7 合入 `main`）。邮件发送与持久提醒仍属 B3。
 
 ---
 

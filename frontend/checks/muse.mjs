@@ -1,0 +1,192 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+
+const base=process.env.BAYMUSE_MUSE_APP_URL||'http://127.0.0.1:5175/';
+await mkdir('checks/artifacts',{recursive:true});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const results=[],quote='合成活动明确在19:00开始',answer='依据指定的合成通知，这项活动19:00开始。';
+const item=(id='activity',extra={})=>({id,revision:1,updated_at:'2026-12-07T08:00:00+08:00',kind:'activity',relevance:'opportunity',title:'[合成] 可核查活动',summary:'合成联调',category:'讲座',start_at:'2026-12-09T19:00:00+08:00',end_at:'2026-12-09T20:00:00+08:00',due_at:null,venue:'示例教室',eligibility_text:null,action_url:null,lifecycle_status:'active',review_status:'needs_review',review_reasons:['需核对条件'],user_status:'undecided',source_ids:['s1','s2'],evidence:[{source_id:'s2',field:'start_at',quote}],match_info:{time_conflict:'unknown',eligibility_status:'unknown',reasons:[]},...extra});
+const suggestion=(id='activity',extra={})=>({item_id:id,reason:'与查询相关，请自行核对条件。',proposed_start_at:null,proposed_end_at:null,review_reasons:[],...extra});
+async function scenario(options,run){
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
+ const state={features:{items:'ready',schedule:'ready',chat:'ready',recommend:'ready'},record:item(),requests:[],posts:[],entries:[],citations:[{source_id:'s2',quote}],suggestions:[suggestion()],...options};
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname,method=route.request().method();state.requests.push(method+' '+path);
+  let status=200,json;
+  if(path==='/api/capabilities'){status=state.capFailure||200;json=status===200?{data_mode:'fixture',features:state.features}:{error:{message:'CAPABILITY_FAILURE'}};}
+  else if(path==='/api/sync/status')json={status:'idle',mode:'fixture',last_success_at:null,demo_reference_at:'2026-12-07T08:00:00+08:00',error:null};
+  else if(path==='/api/items')json={items:[state.record],total:1,data_mode:'fixture'};
+  else if(path.startsWith('/api/items/')){
+   const id=decodeURIComponent(path.split('/').at(-1));
+   if(state.detailDelay)await new Promise(resolve=>setTimeout(resolve,state.detailDelay));
+   if(id!==state.record.id&&!state.itemRepaired){status=404;json={error:{message:'UNKNOWN_ITEM'}};}
+   else json=state.detailMismatch?{...state.record,id:'wrong-item',title:'WRONG_ITEM_MUST_NOT_RENDER'}:{...state.record,id};
+  }else if(path.startsWith('/api/sources/')){
+   const id=decodeURIComponent(path.split('/').at(-1));
+   if(state.sourceFailure){status=503;json={error:{message:'SOURCE_FAILURE'}};}
+   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':'[合成] 指定来源 '+id,body_text:state.quoteMissing?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null};
+  }else if(path.startsWith('/api/assistant/')){
+   state.posts.push({path,body:route.request().postDataJSON()});
+   if(state.delay)await new Promise(resolve=>setTimeout(resolve,state.delay));
+   status=state.assistantFailure||200;
+   json=status===200?(state.reply??{...(path.endsWith('/chat')?{answer:state.answer??answer,citations:state.citations}:{}),suggestions:state.suggestions,warnings:state.warnings||[],data_mode:state.replyMode||'fixture'}):{error:{message:'ASSISTANT_FAILURE'}};
+  }else if(path==='/api/preferences')json={interests:[],goals:[],background_text:'',available_intervals:[],quiet_hours:{enabled:false,start:'22:00',end:'08:00'},commute_buffer_minutes:15,timezone:'Asia/Shanghai'};
+  else if(path==='/api/schedule'&&method==='GET')json={items:state.entries};
+  else if(path==='/api/schedule'&&method==='POST'){
+   const body=route.request().postDataJSON();state.posts.push({path,body});
+   if(state.conflict){state.conflict=false;state.record.revision++;status=409;json={error:{message:'ITEM_CHANGED'}};}
+   else{const entry={...body,id:'schedule-1',status:'confirmed',review_reasons:[],updated_at:'2026-12-07T08:00:00+08:00'};state.entries.push(entry);json={entry,reminders:[]};}
+  }else{status=501;json={error:{message:'UNEXPECTED_ENDPOINT'}};}
+  await route.fulfill({status,json}).catch(()=>{});
+ });
+ try{
+  await page.goto(base+'#muse',{waitUntil:'networkidle'});
+  await page.waitForSelector('.api-muse');
+  await run(page,state);
+  assert.deepEqual(errors,[]);
+  assert.ok(state.posts.every(post=>['/api/assistant/chat','/api/assistant/recommend','/api/schedule'].includes(post.path)));
+ }finally{await page.unrouteAll({behavior:'wait'});await page.close();}
+}
+async function ask(page,text='活动几点开始？'){
+ await page.waitForFunction(()=>document.querySelector('#chat-input')?.disabled===false);
+ await page.locator('#chat-input').fill(text);await page.locator('#muse-api-form').evaluate(form=>form.requestSubmit());
+}
+async function settled(page){await page.waitForFunction(()=>document.querySelector('#muse-api-form button')?.disabled===false);}
+try{
+ await scenario({features:{items:'not_implemented',chat:'not_implemented',recommend:'unavailable'}},async(page,state)=>{
+  assert.equal(await page.locator('#chat-input').isDisabled(),true);
+  assert.match(await page.locator('.composer').innerText(),/尚未开放/);
+  await page.locator('[data-muse-mode=recommend]').click();assert.match(await page.locator('.composer').innerText(),/暂不可用/);
+  assert.equal(state.posts.length,0);
+ });results.push('Chat/recommend capability gates are independent and never call an unavailable service');
+ for(const status of [404,503])await scenario({capFailure:status},async(page,state)=>{
+  assert.equal(await page.locator('#chat-input').isDisabled(),true);
+  assert.equal(state.posts.length,0);state.capFailure=null;
+  await page.locator('[data-muse-check]').click();await page.waitForFunction(()=>document.querySelector('#chat-input')?.disabled===false);
+ });results.push('Capability 404 and 503 are explicit and recover by GET without fixture answers');
+ await scenario({},async(page,state)=>{
+  await ask(page);await settled(page);
+  assert.match(await page.locator('.chat-message.assistant').innerText(),/依据指定/);
+  assert.match(await page.locator('.candidate').innerText(),/时间冲突未知/);
+  assert.match(await page.locator('.candidate').innerText(),/资格背景未知/);
+  assert.deepEqual(state.posts,[{path:'/api/assistant/chat',body:{message:'活动几点开始？'}}]);
+  assert.ok(state.requests.includes('GET /api/sources/s2'));
+  await page.locator('[data-muse-citation]').click();await page.waitForSelector('.muse-source-view mark');
+  assert.equal(await page.locator('.muse-source-view mark').innerText(),quote);
+  assert.match(await page.locator('.muse-source-view h3').innerText(),/s2/);
+  await page.locator('[data-muse-close-source]').click();assert.equal(await page.locator('.candidate').count(),1);
+ });results.push('Chat uses the contracted payload, verifies the exact cited source and retains unknown match states');
+ for(const options of [{sourceMismatch:true},{quoteMissing:true},{sourceFailure:true}])await scenario(options,async(page,state)=>{
+  await ask(page);await settled(page);
+  assert.equal((await page.locator('#main').innerText()).includes(answer),false);
+  assert.equal((await page.locator('#main').innerText()).includes('WRONG_SOURCE_MUST_NOT_RENDER'),false);
+  assert.equal(await page.locator('.candidate').count(),0);
+  state.sourceMismatch=false;state.quoteMissing=false;state.sourceFailure=false;
+  await page.locator('[data-muse-recheck]').click();await settled(page);
+  assert.match(await page.locator('.chat-message.assistant').innerText(),/依据指定/);
+  assert.equal(state.posts.length,1,'Evidence retries must only GET, not repeat the model request');
+ });results.push('Wrong source identity, missing quotes and source failures withhold answers; source recheck only GETs');
+ await scenario({},async(page,state)=>{
+  await ask(page);await settled(page);state.sourceMismatch=true;
+  await page.locator('[data-muse-citation]').click();await page.waitForSelector('.muse-source-view [role=alert]');
+  assert.equal(await page.locator('.muse-source-view .source-body').count(),0);
+  assert.equal(await page.locator('.muse-source-view mark').count(),0);
+  assert.equal((await page.locator('#main').innerText()).includes('WRONG_SOURCE_MUST_NOT_RENDER'),false);
+  assert.equal((await page.locator('.chat-message.assistant').innerText()).includes(answer),false);
+ });results.push('Opening a previously verified citation rereads and rejects a newly mismatched source');
+ await scenario({detailDelay:600},async(page,state)=>{
+  const detail=page.waitForRequest('**/api/items/activity');
+  await ask(page);await detail;
+  state.sourceMismatch=true;await page.locator('[data-muse-citation]').click();
+  await page.waitForSelector('.muse-source-view [role=alert]');
+  await settled(page);await page.locator('[data-muse-close-source]').click();
+  assert.equal(await page.locator('.candidate').count(),0);
+  assert.equal((await page.locator('.chat-message.assistant').innerText()).includes(answer),false);
+ });results.push('Late candidate details cannot restore suggestions after their reply source fails revalidation');
+ for(const citations of [[{source_id:'',quote}],[{quote}],[{source_id:[],quote}],[{source_id:'s2',quote:''}]])await scenario({citations},async(page,state)=>{
+  await ask(page);await settled(page);
+  assert.match(await page.locator('.conversation [role=alert]').innerText(),/引文来源/);
+  assert.equal(state.requests.includes('GET /api/sources/s1'),false);
+  assert.equal(state.requests.includes('GET /api/sources/s2'),false);
+ });results.push('Missing, blank or malformed citation IDs never fall back to the primary source');
+ await scenario({citations:[],suggestions:[]},async page=>{
+  await ask(page);await settled(page);assert.match(await page.locator('.chat-message.assistant').innerText(),/没有提供引文/);
+ });results.push('A reply without citations stays explicitly unverified');
+ await scenario({replyMode:'real'},async page=>{
+  await ask(page);await settled(page);assert.match(await page.locator('.conversation [role=alert]').innerText(),/数据模式/);
+  assert.equal((await page.locator('#main').innerText()).includes(answer),false);
+ });results.push('Response data mode mismatch blocks display');
+ await scenario({suggestions:[suggestion('invented')]},async(page,state)=>{
+  await ask(page);await settled(page);assert.match(await page.locator('.candidate').innerText(),/无法核查/);
+  assert.equal(await page.locator('[data-muse-plan]').count(),0);
+  state.itemRepaired=true;await page.locator('[data-muse-candidate-retry]').click();await settled(page);
+  assert.match(await page.locator('.candidate').innerText(),/可核查活动/);
+  assert.equal(state.posts.length,1);
+ });results.push('Unknown suggested item IDs do not become fabricated cards; detail retry only GETs');
+ await scenario({detailMismatch:true},async page=>{
+  await ask(page);await settled(page);assert.match(await page.locator('.candidate').innerText(),/ID 不一致/);
+  assert.equal((await page.locator('#main').innerText()).includes('WRONG_ITEM_MUST_NOT_RENDER'),false);
+  assert.equal(await page.locator('[data-muse-plan]').count(),0);
+ });results.push('A detail response for another item never becomes the suggested item');
+ await scenario({suggestions:[suggestion('activity',{proposed_start_at:'2026-12-10T19:00:00+08:00',proposed_end_at:'2026-12-10T20:00:00+08:00'})]},async page=>{
+  await ask(page);await settled(page);assert.equal(await page.locator('[data-muse-plan]').isDisabled(),true);
+  assert.match(await page.locator('.candidate').innerText(),/不会按建议时段保存/);
+ });results.push('Proposed times never silently replace the current item interval');
+ for(const record of [item('activity',{kind:'learning_task',start_at:null,end_at:null,due_at:'2026-12-11T17:00:00+08:00'}),item('activity',{lifecycle_status:'cancelled'}),item('activity',{end_at:null})])await scenario({record},async page=>{
+  await ask(page);await settled(page);
+  assert.equal(await page.locator('[data-muse-plan]:enabled').count(),0);
+ });results.push('Deadline tasks, cancelled activities and missing intervals cannot be directly accepted');
+ await scenario({assistantFailure:503},async(page,state)=>{
+  await ask(page,'保留这个问题');await settled(page);
+  assert.equal(await page.locator('#chat-input').inputValue(),'保留这个问题');
+  assert.match(await page.locator('.conversation [role=alert]').innerText(),/ASSISTANT_FAILURE/);
+  assert.equal(state.posts.length,1);state.assistantFailure=null;
+  await page.locator('[data-muse-retry]').click();await settled(page);assert.equal(state.posts.length,2);
+ });results.push('Assistant failures preserve the question and only an explicit retry repeats POST');
+ await scenario({delay:600},async(page,state)=>{
+  await ask(page);await page.locator('#muse-api-form').evaluate(form=>{form.requestSubmit();form.requestSubmit();});
+  await settled(page);assert.equal(state.posts.length,1);
+ });results.push('In-flight submissions cannot duplicate requests');
+ await scenario({delay:800},async(page,state)=>{
+  await ask(page,'慢请求');await page.waitForFunction(()=>document.querySelector('#muse-api-form button')?.disabled===true);
+  await page.locator('[data-page=inbox]').click();await page.waitForSelector('.reader');
+  await page.waitForTimeout(1000);assert.equal(await page.locator('.api-muse').count(),0);
+  await page.locator('[data-page=muse]').click();await page.waitForSelector('.api-muse');
+  assert.equal(await page.locator('#chat-input').inputValue(),'慢请求');assert.equal(state.posts.length,1);
+  assert.match(await page.locator('.conversation [role=alert]').innerText(),/停止等待/);
+ });results.push('Navigation stops waiting; late results cannot overwrite another page or silently resubmit');
+ await scenario({answer:'<img src=x onerror="window.bad=1">',warnings:['<script>window.bad=1</script>']},async page=>{
+  await ask(page,'<b>合成问题</b>');await settled(page);
+  assert.equal(await page.locator('.api-muse img,.api-muse script,.chat-message b').count(),0);
+  assert.equal(await page.evaluate(()=>window.bad),undefined);
+ });results.push('Question, answer, warnings and source text never render untrusted HTML');
+ await scenario({features:{items:'ready',schedule:'ready',chat:'not_implemented',recommend:'ready'},citations:[]},async(page,state)=>{
+  await page.locator('[data-muse-mode=recommend]').click();await ask(page,'推荐可核查活动');await settled(page);
+  assert.deepEqual(state.posts[0],{path:'/api/assistant/recommend',body:{query:'推荐可核查活动',window_start:null,window_end:null,max_results:5}});
+  assert.equal(state.posts.length,1);state.record.revision=2;
+  await page.locator('[data-muse-plan]').click();await page.waitForSelector('#pt-acknowledge');
+  assert.equal(state.posts.length,1);assert.equal(await page.locator('[data-pt-action=confirm]').isDisabled(),true);
+  state.conflict=true;await page.locator('#pt-acknowledge').check();await page.locator('[data-pt-action=confirm]').click();
+  await page.waitForSelector('[data-pt-action=refresh-plan]');assert.equal(state.posts.at(-1).body.item_revision,2);
+  assert.equal(await page.locator('#pt-acknowledge').isChecked(),false);
+  await page.locator('[data-pt-action=refresh-plan]').click();await page.waitForSelector('#pt-acknowledge');
+  await page.locator('#pt-acknowledge').check();await page.locator('[data-pt-action=confirm]').click();
+  await page.waitForSelector('.pt-success');assert.equal(state.posts.at(-1).body.item_revision,3);
+  assert.deepEqual(state.posts.at(-1).body.reminders,[]);assert.equal(state.entries.length,1);
+ });results.push('Recommendation waits for explicit acknowledgement; preview rereads revision and 409 requires reconfirmation');
+ await scenario({suggestions:[suggestion('activity',{proposed_start_at:'invalid-date'})]},async page=>{
+  await ask(page);await settled(page);assert.match(await page.locator('.conversation [role=alert]').innerText(),/有效事项、时间/);
+  assert.equal(await page.locator('.candidate').count(),0);
+ });results.push('Malformed suggested intervals are rejected before rendering actionable suggestions');
+ await scenario({},async page=>{
+  await ask(page);await settled(page);
+  for(const theme of ['dark','light']){await page.locator(`[data-theme-choice=${theme}]`).click();await page.waitForTimeout(350);await page.screenshot({path:`checks/artifacts/muse-${theme}-desktop.png`,fullPage:true});}
+  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('[data-muse-citation]').focus();await page.keyboard.press('Enter');await page.waitForSelector('.muse-source-view mark');
+  await page.screenshot({path:'checks/artifacts/muse-light-mobile.png',fullPage:true});
+ });results.push('Approved Muse layout supports both themes, 390px source reading and keyboard citation actions');
+ await writeFile('checks/artifacts/muse-results.json',JSON.stringify({result:'passed',groups:results.length,checks:results,scope:'Controlled synthetic assistant/source/schedule responses; no real model or mailbox'},null,2));
+ console.log(JSON.stringify({result:'passed',groups:results.length,checks:results},null,2));
+}finally{await browser.close();}

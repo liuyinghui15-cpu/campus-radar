@@ -1,6 +1,10 @@
-/** Read-only v0.2 Items transport, with explicit M1 compatibility when capabilities is absent. */
+/** v0.2 API transport, with explicit M1 read compatibility when capabilities is absent. */
 import { validateEntry, validatePreferences } from './personal-time'
 import type { Preferences, ScheduleEntry, ScheduleRequest } from './personal-time'
+import { validateConnections, validateCapabilitySnapshot } from './connections'
+import { validateAssistantReply } from './assistant'
+import { isUserStatus } from './user-status'
+import type { UserStatus } from './user-status'
 export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
 export interface PreviewItem {
@@ -79,7 +83,7 @@ function itemView(event: LegacyEvent): PreviewItem {
     timeConflict: event.match_info?.time_conflict || 'unknown', eligibilityStatus: 'unknown',
     source: event.source_ids[0] || '', date: date(event.start_at),
     time: event.start_at ? `${clock(event.start_at)}${event.end_at ? ' — ' + clock(event.end_at) : ' · 结束时间未知'}` : null,
-    start: event.start_at, end: event.end_at,
+    start: event.start_at, end: event.end_at, dueAt: event.registration_deadline,
     due: event.registration_deadline ? `${date(event.registration_deadline)} ${clock(event.registration_deadline)}` : null,
     venue: event.venue, eligibility: event.eligibility_text, actionUrl: event.registration_url,
     review: event.review_reasons, summary: '', evidence: event.evidence,
@@ -117,9 +121,27 @@ function itemV02(item: ItemPayload): PreviewItem {
 }
 
 export const api = {
-  async capabilities() {
+  async saveUserStatus(id: string, userStatus: UserStatus, signal?: AbortSignal) {
+    if (readEndpoint !== 'items') throw new ApiError('旧活动视图尚未开放个人状态保存', 501)
+    if (!isUserStatus(userStatus)) throw new ApiError('个人状态无效', 422)
+    const item = await request<ItemPayload>(`/items/${encodeURIComponent(id)}/user-status`, {
+      method: 'PATCH', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_status: userStatus }),
+    })
+    if (item.id !== id || item.user_status !== userStatus) throw new ApiError('状态响应与请求事项或所选状态不一致', 502)
+    return itemV02(item)
+  },
+  async assistantChat(message: string, signal?: AbortSignal) {
+    return validateAssistantReply(await request<unknown>('/assistant/chat', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) }), 'chat')
+  },
+  async assistantRecommend(query: string, signal?: AbortSignal) {
+    return validateAssistantReply(await request<unknown>('/assistant/recommend', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, window_start: null, window_end: null, max_results: 5 }) }), 'recommend')
+  },
+  async connections() { return validateConnections(await request<unknown>('/connections')) },
+  // This read does not change the items/events compatibility transport.
+  async capabilitySnapshot(signal?: AbortSignal) { return validateCapabilitySnapshot(await request<unknown>('/capabilities', { signal })) },
+  async capabilities(signal?: AbortSignal) {
     try {
-      const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities')
+      const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities', { signal })
       if (!capabilities.features || typeof capabilities.features !== 'object') throw new ApiError('能力状态响应格式无效', 502)
       readEndpoint = 'items'
       if (capabilities.features.items === 'unavailable') throw new ApiError('事项读取能力暂不可用', 503)
@@ -129,8 +151,8 @@ export const api = {
       throw error
     }
   },
-  async list(query: string) {
-    const response = await request<{ items: (LegacyEvent | ItemPayload)[]; mode?: string; data_mode?: string; demo_reference_at?: string }>(`/${readEndpoint}?${new URLSearchParams(query ? { q: query } : {})}`)
+  async list(query: string, signal?: AbortSignal) {
+    const response = await request<{ items: (LegacyEvent | ItemPayload)[]; mode?: string; data_mode?: string; demo_reference_at?: string }>(`/${readEndpoint}?${new URLSearchParams(query ? { q: query } : {})}`, { signal })
     if (!Array.isArray(response.items)) throw new ApiError('列表响应缺少 items 数组', 502)
     // Preserve backend ordering. Source errors must not destroy a valid item list.
     const items = response.items.map(item => readEndpoint === 'items' ? itemV02(item as ItemPayload) : itemView(item as LegacyEvent))
@@ -138,25 +160,30 @@ export const api = {
     for (const item of items) for (const id of item.sourceIds || []) sources[id] = { label: '来源待载入', type: '未知', subject: '', sent: '发送时间未知', body: '' }
     return { items, sources, mode: response.data_mode || response.mode, reference: response.demo_reference_at || null }
   },
-  async detail(id: string) {
-    return readEndpoint === 'items'
-      ? itemV02(await request<ItemPayload>(`/items/${encodeURIComponent(id)}`))
-      : itemView(await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`))
+  async detail(id: string, signal?: AbortSignal) {
+    if (readEndpoint === 'items') {
+      const item = await request<ItemPayload>(`/items/${encodeURIComponent(id)}`, { signal })
+      if (item.id !== id) throw new ApiError('事项响应与请求 ID 不一致', 502)
+      return itemV02(item)
+    }
+    const event = await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`, { signal })
+    if (event.id !== id) throw new ApiError('事项响应与请求 ID 不一致', 502)
+    return itemView(event)
   },
-  async source(id: string) {
-    const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`)
+  async source(id: string, signal?: AbortSignal) {
+    const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`, { signal })
     // Validate identity before adapting, displaying or caching any source fields.
     if (source.source_id !== id) throw new ApiError('来源响应与请求 ID 不一致，无法展示原文', 502)
     return sourceView(source)
   },
-  syncStatus() { return request<SyncSnapshot>('/sync/status') },
+  syncStatus(signal?: AbortSignal) { return request<SyncSnapshot>('/sync/status', { signal }) },
   sync() { return request<{ job_id: string; status: string }>('/sync', { method: 'POST' }) },
-  async preferences() { return validatePreferences(await request<Preferences>('/preferences')) },
+  async preferences(signal?: AbortSignal) { return validatePreferences(await request<Preferences>('/preferences', { signal })) },
   async savePreferences(value: Preferences) {
     return validatePreferences(await request<Preferences>('/preferences', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) }))
   },
-  async schedule() {
-    const response = await request<{ items: ScheduleEntry[] }>('/schedule')
+  async schedule(signal?: AbortSignal) {
+    const response = await request<{ items: ScheduleEntry[] }>('/schedule', { signal })
     if (!Array.isArray(response.items)) throw new ApiError('日程列表响应格式无效', 502)
     return response.items.map(validateEntry)
   },
