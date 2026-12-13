@@ -65,6 +65,8 @@ class Settings:
     api_host: str
     api_port: int
     demo_reference_at: str | None = None
+    # Assistant endpoints stay closed until the rule baseline passes review.
+    assistant_enabled: bool = False
 
     @property
     def fixture_mode(self) -> bool:
@@ -136,4 +138,6 @@ def load_settings(db_path: str | Path | None = None) -> Settings:
         api_host=_env("API_HOST", "127.0.0.1") or "127.0.0.1",
         api_port=_env_int("API_PORT", 8000) or 8000,
         demo_reference_at=reference,
+        assistant_enabled=(_env("CAMPUS_RADAR_ASSISTANT", "off") or "off").lower()
+        in ("on", "true", "1", "yes"),
     )

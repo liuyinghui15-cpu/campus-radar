@@ -17,13 +17,19 @@ B2_FEATURES = (
 def capabilities(settings: Settings) -> dict:
     # ``items`` is ready: C's extract_items drafts are persisted with IDs,
     # revisions, source links and an activity projection into legacy events.
-    # ``schedule`` is ready from the personal-time increment. Whether a model is
-    # configured is reported by sync/connection status, not by these flags.
+    # ``schedule`` is ready from the personal-time increment. The assistant
+    # flags follow the explicit switch, not the mere presence of the module.
     features = {feature: "not_implemented" for feature in B2_FEATURES}
     features["items"] = "ready"
     features["schedule"] = "ready"
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
+    if settings.assistant_enabled:
+        from .assistant_adapter import available as assistant_available
+
+        state = "ready" if assistant_available() else "unavailable"
+        features["recommend"] = state
+        features["chat"] = state
     return {
         "schema_version": "0.2",
         "data_mode": settings.mode,

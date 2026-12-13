@@ -1,5 +1,20 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-11｜B2 第五批：assistant 接口骨架与契约测试（独立分支）
+
+- 分支 `codex/backend-assistant-orchestration`，基于 `origin/main` `4526cf6`；只新增 B 侧编排，不修改 C 的 `assistant/**`。
+- 新增 `app/assistant_adapter.py`：封装 C 的 `recommend_items`/`answer_question` 与两个异常；模块缺失 → `ASSISTANT_UNAVAILABLE`，请求非法 → `ASSISTANT_INVALID_REQUEST`。
+- 新增 `app/assistant_service.py`：候选只取 `lifecycle_status='active'` 的 items（上限 50），`context` 由 B 组装（`now/timezone/preferences/schedule_entries`，表不存在时给安全默认值），chat 只为候选来源加载**完整正文**。
+- 返回前二次核对：建议 `item_id` 必须在本次候选内，引文 `source_id` 必须在候选来源内且 `quote` 逐字见于正文；未通过者隐藏并写入 `warnings`，不静默展示。
+- 开关 `CAMPUS_RADAR_ASSISTANT`（默认 `off`）：关闭 → `503 ASSISTANT_DISABLED`、能力 `not_implemented`；开启但 `app.assistant` 不可用 → `503 ASSISTANT_UNAVAILABLE`、能力 `unavailable`。C 的 #11（`3de0488`）已合入 `main`；本分支合并主干后即可开启联调，合入前仍默认关闭，真实模块与模型标记为未验证。
+- 只读：查询不写 `items`、`events`、`schedule_entries`、`reminders` 或 `user_status`，回归中有前后计数断言。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **84 passed, 5 subtests passed**；新增 7 项覆盖开关、能力状态、候选限定、引文核对、422 与只读性。
+- 状态：默认关闭、待审查。已同步 `main` `17af0ee`（含 #7、#11、#15）。
+- **引文降级**（2026-12-13）：C 返回的引文若全部未通过 B 的核对，事实答案不再返回，改为明确的证据不足回复并撤销全部建议；部分有效保留答案与有效引文；C 自己的证据不足拒答原样保留。四类场景均有回归。
+- **未验证**：真实模型调用；规则基线为 C 的本地实现，不代表模型效果。
+
+---
+
 ## 2026-12-11｜PR #15 第二批复审修复
 
 - **整批精确匹配优先**：`_assign_rows` 先为所有 draft 预留 `kind+title+start+due` 完全一致的已有行，再做“同名同时间但改分类”“同 kind+title 但改时间”“仅同名”的弱关联；弱关联只有在候选唯一时才采用，歧义不取第一条。避免前置的改期事项抢走后续未变事项的精确匹配，导致 ID 与个人状态错配。
