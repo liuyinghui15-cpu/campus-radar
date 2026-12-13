@@ -111,9 +111,12 @@ try{
   assert.equal(state.requests.includes('GET /api/sources/s1'),false);
   assert.equal(state.requests.includes('GET /api/sources/s2'),false);
  });results.push('Missing, blank or malformed citation IDs never fall back to the primary source');
- await scenario({citations:[],suggestions:[]},async page=>{
-  await ask(page);await settled(page);assert.match(await page.locator('.chat-message.assistant').innerText(),/没有提供引文/);
- });results.push('A reply without citations stays explicitly unverified');
+ await scenario({citations:[],suggestions:[],answer:'UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE'},async page=>{
+  await ask(page);await settled(page);
+  assert.match(await page.locator('.chat-message.assistant [role=alert]').innerText(),/没有提供可核实引文/);
+  assert.doesNotMatch(await page.locator('.chat-message.assistant').innerText(),/UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE/);
+  assert.equal(await page.locator('.candidate').count(),0);
+ });results.push('A chat reply without citations withholds the answer instead of showing an unverified factual response');
  await scenario({replyMode:'real'},async page=>{
   await ask(page);await settled(page);assert.match(await page.locator('.conversation [role=alert]').innerText(),/数据模式/);
   assert.equal((await page.locator('#main').innerText()).includes(answer),false);
