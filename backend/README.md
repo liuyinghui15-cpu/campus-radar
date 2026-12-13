@@ -3,6 +3,8 @@
 Python 3.11+ / FastAPI / SQLite。负责邮件只读读取、来源与活动存储、第一轮 API，
 以及和 C 的 `app.extraction` 的适配。不包含提取逻辑本身（C 的目录）。
 
+部署、后台常驻、迁移回滚与部署后验收清单见 [DEPLOY.md](DEPLOY.md)。
+
 ## 安装
 
 ```sh
