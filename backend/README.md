@@ -100,6 +100,8 @@ assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回
 
 提醒只做持久化：`delivery_status` 固定为 `unknown`，**没有发送器**。幂等键为 `item/schedule/revision/channel/due_at`；重启时 `processing` 回到 `pending` 并保留「结果未知」语义，不当作已送达；失败按 1/5/15/60/180 分钟退避，5 次后标 `failed`。邮件与 Web Push 发送尚未实现。
 
+站内提醒派发：`CAMPUS_RADAR_DISPATCH_SECONDS>0` 时启动后台线程（默认 0 = 关闭），每个周期领取到期提醒并写入消息中心；只领取 `in_app`，`email`/`web_push` 保持 `pending`，不会因缺少发送器被反复记为失败。同一条提醒只生成一条通知（通知 ID 由提醒 ID 派生），重启后从 `processing` 恢复再补投，不重复。
+
 B2 第四批把 C 的 `extract_items` 接入同步：活动、学习任务等统一进入 `items`，活动同时以**相同 ID** 投影到旧 `events`，因此 `/api/events` 继续可用且不会产生重复的 `item_legacy_*`。事项 ID 由来源与候选序号稳定生成，重复同步更新同一行；`revision` 只在来源内容变化时递增，用户状态变化不会改版本。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 属另一分支，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
 在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；
 配置缺失为 `not_configured`，正在同步为 `syncing`，最近同步失败为 `error`，

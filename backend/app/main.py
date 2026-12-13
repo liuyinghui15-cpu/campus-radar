@@ -53,7 +53,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "[campus-radar] fixture mode: real mailbox sync is disabled; "
                 f"demo_reference_at={settings.demo_reference_at}"
             )
+        dispatch_thread = None
+        stop_dispatch = None
+        if settings.dispatch_seconds > 0:
+            import threading
+
+            from .reminders import dispatch_due
+
+            stop_dispatch = threading.Event()
+
+            def loop() -> None:
+                while not stop_dispatch.wait(settings.dispatch_seconds):
+                    worker = connect(settings.db_path)
+                    try:
+                        init_db(worker)
+                        dispatch_due(worker)
+                    except Exception:
+                        pass  # a failed tick must not kill the loop
+                    finally:
+                        worker.close()
+
+            dispatch_thread = threading.Thread(target=loop, name="reminder-dispatch", daemon=True)
+            dispatch_thread.start()
+            print(f"[campus-radar] reminder dispatch every {settings.dispatch_seconds}s")
+
         yield
+
+        # The loop only runs when explicitly enabled; tests and one-off runs keep it off.
+        if stop_dispatch is not None:
+            stop_dispatch.set()
+        if dispatch_thread is not None:
+            dispatch_thread.join(timeout=5)
 
     app = FastAPI(
         title="Campus Radar API",

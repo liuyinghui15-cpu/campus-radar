@@ -1,5 +1,19 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-13｜B3 第三批：站内提醒派发（独立分支，基于 B3 第一批）
+
+- 分支 `codex/backend-reminder-dispatch`，基于 `codex/backend-b3-reminders`。
+- `dispatch_due`：同一事务领取到期提醒，投递 `in_app` 时写入消息中心，通知 ID 固定为 `ntf_<reminder_id>`，重复派发不会产生第二条。
+- 只领取 `in_app`；`email`/`web_push` 保持 `pending`，避免因缺少发送器被反复记失败。
+- 成功：`status=submitted`、`delivery_status=delivered`（本地写入是可靠回执）、`attempts+1`。
+- 失败：走既有退避（1/5/15/60/180 分钟），5 次后 `failed`；错误只记录类型与消息，不含凭据。
+- 重启：`processing` 恢复为 `pending`，随后补投一次，测试验证仍只生成一条通知。
+- 可选后台循环：`CAMPUS_RADAR_DISPATCH_SECONDS`（默认 0 关闭），线程异常不终止循环，关闭时 join。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **136 passed, 5 subtests passed**；新增 4 项派发回归。
+- **未验证**：邮件/Web Push 发送、真实到期时间与长时间运行；循环仅做静态接线与默认关闭验证。
+
+---
+
 ## 2026-12-13｜B3 第一批：持久提醒与消息中心（独立分支）
 
 - 分支 `codex/backend-b3-reminders`，基于 `main` `17af0ee`，已 rebase 到 `ca950ec`。

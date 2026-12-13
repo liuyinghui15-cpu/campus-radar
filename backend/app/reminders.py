@@ -208,15 +208,30 @@ def cancel_reminder(conn: sqlite3.Connection, reminder_id: str) -> bool:
     raise ReminderConflict("only a pending or failed reminder can be cancelled")
 
 
-def claim_due(conn: sqlite3.Connection, now: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
-    """Atomically hand due reminders to a single dispatcher."""
+def claim_due(
+    conn: sqlite3.Connection,
+    now: str | None = None,
+    limit: int = 20,
+    channels: tuple[str, ...] | None = ("in_app",),
+) -> list[dict[str, Any]]:
+    """Atomically hand due reminders to a single dispatcher.
+
+    Only channels this build can actually deliver are claimed; email and push
+    stay pending until a real sender exists, instead of failing repeatedly.
+    """
     stamp = now or utc_now_iso()
+    marks = ""
+    params: list[Any] = []
+    if channels:
+        marks = " AND channel IN (" + ",".join("?" for _ in channels) + ")"
+        params = list(channels)
     conn.execute("BEGIN IMMEDIATE")
     try:
         rows = conn.execute(
             "SELECT * FROM reminders WHERE status IN ('pending', 'failed') "
-            "AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY due_ts, id LIMIT ?",
-            (stamp, limit),
+            "AND (next_attempt_at IS NULL OR next_attempt_at <= ?)" + marks +
+            " ORDER BY due_ts, id LIMIT ?",
+            (stamp, *params, limit),
         ).fetchall()
         for row in rows:
             conn.execute(
@@ -265,6 +280,49 @@ def fail_reminder(conn: sqlite3.Connection, reminder_id: str, message: str) -> d
         conn.rollback()
         raise
     return _row(conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone())
+
+
+def deliver_in_app(conn: sqlite3.Connection, reminder: dict[str, Any]) -> None:
+    """Write the message-centre entry; the deterministic id makes it idempotent."""
+    if reminder["channel"] != "in_app":
+        raise ReminderError(f"channel {reminder['channel']} has no sender yet")
+    item = conn.execute(
+        "SELECT title FROM items WHERE id = ?", (reminder["item_id"],)
+    ).fetchone()
+    title = "事项提醒"
+    body = f"你为「{item['title']}」设置的提醒到点了。" if item is not None else "你设置的提醒到点了。"
+    conn.execute(
+        "INSERT OR IGNORE INTO notifications (id, kind, item_id, title, body, created_at) "
+        "VALUES (?, 'reminder', ?, ?, ?, ?)",
+        (f"ntf_{reminder['id']}", reminder["item_id"], title, body, utc_now_iso()),
+    )
+
+
+def dispatch_due(
+    conn: sqlite3.Connection,
+    now: str | None = None,
+    limit: int = 20,
+    deliver=deliver_in_app,
+) -> dict[str, int]:
+    """Deliver due in-app reminders once. Failures are retried with backoff."""
+    claimed = claim_due(conn, now=now, limit=limit)
+    delivered = 0
+    failed = 0
+    for reminder in claimed:
+        try:
+            deliver(conn, reminder)
+            conn.execute(
+                "UPDATE reminders SET status = 'submitted', delivery_status = 'delivered', "
+                "attempts = attempts + 1, next_attempt_at = NULL, last_error = NULL, "
+                "updated_at = ? WHERE id = ?",
+                (utc_now_iso(), reminder["id"]),
+            )
+            conn.commit()
+            delivered += 1
+        except Exception as exc:  # message text is shown to the user, never credentials
+            fail_reminder(conn, reminder["id"], type(exc).__name__ + ": " + str(exc))
+            failed += 1
+    return {"claimed": len(claimed), "delivered": delivered, "failed": failed}
 
 
 def recover_interrupted(conn: sqlite3.Connection) -> int:
