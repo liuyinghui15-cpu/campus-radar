@@ -19,6 +19,11 @@ from .db import SHANGHAI, utc_now_iso
 MAX_CANDIDATES = 50
 MAX_SOURCES = 50
 
+INSUFFICIENT_EVIDENCE_ANSWER = (
+    "现有来源证据未能通过服务端核对，无法给出可核查的答案；请打开相关原文核对。"
+)
+UNVERIFIED_CITATION_WARNING = "回答中的引文均未通过服务端核对，已改为证据不足回复，且未展示任何操作建议。"
+
 _ITEM_FIELDS = (
     "id", "kind", "relevance", "title", "summary", "category", "start_at", "end_at",
     "due_at", "venue", "eligibility_text", "lifecycle_status", "review_status",
@@ -255,14 +260,29 @@ def chat(
     answer = result.get("answer")
     if not isinstance(answer, str):
         raise AssistantInvalid("assistant response must contain an answer string")
-    citations, citation_warnings = _clean_citations(result.get("citations"), source_ids, sources)
+    raw_citations = result.get("citations") or []
+    citations, citation_warnings = _clean_citations(raw_citations, source_ids, sources)
     suggestions, suggestion_warnings = _clean_suggestions(
         result.get("suggestions") or [], {item["id"] for item in candidates}
     )
+    warnings = _warnings(result.get("warnings")) + citation_warnings + suggestion_warnings
+
+    # Every citation C offered failed B's check: the factual answer is no longer
+    # backed by anything the server can verify, so it must not be shown as an
+    # answer, and actions that leaned on that evidence must be withdrawn. C's own
+    # "evidence insufficient" reply (no citations supplied) is kept as-is.
+    if raw_citations and not citations:
+        return {
+            "data_mode": settings.mode,
+            "answer": INSUFFICIENT_EVIDENCE_ANSWER,
+            "citations": [],
+            "suggestions": [],
+            "warnings": warnings + [UNVERIFIED_CITATION_WARNING],
+        }
     return {
         "data_mode": settings.mode,
         "answer": answer,
         "citations": citations,
         "suggestions": suggestions,
-        "warnings": _warnings(result.get("warnings")) + citation_warnings + suggestion_warnings,
+        "warnings": warnings,
     }

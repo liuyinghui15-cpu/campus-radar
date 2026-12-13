@@ -192,3 +192,80 @@ def test_real_c_module_serves_a_grounded_answer(assistant_client):
     for citation in payload["citations"]:
         assert citation["source_id"] == SOURCE_ID
     assert isinstance(payload["warnings"], list)
+
+
+def _chat_with(assistant_client, answer):
+    set_assistant(_recommend, lambda *_: answer)
+    response = assistant_client.post("/api/assistant/chat", json={"message": "讲座在哪"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_chat_downgrades_when_every_citation_fails_verification(assistant_client):
+    payload = _chat_with(assistant_client, {
+        "answer": "讲座在第二教学楼302，请提前十分钟到场。",
+        "citations": [
+            {"source_id": SOURCE_ID, "quote": "这段引文并不在正文里"},
+            {"source_id": "src_not_a_candidate", "quote": "合成开发数据"},
+        ],
+        "suggestions": [{
+            "item_id": ITEM_ID,
+            "reason": "建议提前到场",
+            "proposed_start_at": None,
+            "proposed_end_at": None,
+            "review_reasons": [],
+        }],
+        "warnings": [],
+    })
+
+    assert payload["answer"] == (
+        "现有来源证据未能通过服务端核对，无法给出可核查的答案；请打开相关原文核对。"
+    )
+    assert "第二教学楼302" not in payload["answer"]
+    assert payload["citations"] == []
+    assert payload["suggestions"] == []
+    assert any("均未通过服务端核对" in warning for warning in payload["warnings"])
+
+
+def test_chat_keeps_answer_when_some_citations_verify(assistant_client):
+    payload = _chat_with(assistant_client, {
+        "answer": "讲座在示例教学楼101举行。",
+        "citations": [
+            {"source_id": SOURCE_ID, "quote": "在示例教学楼101举行"},
+            {"source_id": SOURCE_ID, "quote": "这段引文并不在正文里"},
+        ],
+        "suggestions": [],
+        "warnings": [],
+    })
+
+    assert payload["answer"].startswith("讲座在示例教学楼101")
+    assert payload["citations"] == [{"source_id": SOURCE_ID, "quote": "在示例教学楼101举行"}]
+    assert any("引文未通过服务端核对" in warning for warning in payload["warnings"])
+
+
+def test_chat_keeps_a_fully_grounded_answer(assistant_client):
+    payload = _chat_with(assistant_client, {
+        "answer": "讲座在示例教学楼101举行。",
+        "citations": [{"source_id": SOURCE_ID, "quote": "在示例教学楼101举行"}],
+        "suggestions": [],
+        "warnings": [],
+    })
+
+    assert payload["answer"].startswith("讲座在示例教学楼101")
+    assert payload["citations"] == [{"source_id": SOURCE_ID, "quote": "在示例教学楼101举行"}]
+    assert not any("未通过服务端核对" in warning for warning in payload["warnings"])
+
+
+def test_chat_keeps_c_own_insufficient_evidence_reply(assistant_client):
+    refusal = "现有候选事项和来源证据不足以可靠回答这个问题；请打开相关原文核对。"
+    payload = _chat_with(assistant_client, {
+        "answer": refusal,
+        "citations": [],
+        "suggestions": [],
+        "warnings": ["未找到唯一且明确匹配的问题候选，未拼接多个事项来回答。"],
+    })
+
+    assert payload["answer"] == refusal
+    assert payload["citations"] == []
+    assert payload["suggestions"] == []
+    assert payload["warnings"] == ["未找到唯一且明确匹配的问题候选，未拼接多个事项来回答。"]
