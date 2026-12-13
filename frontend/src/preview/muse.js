@@ -48,6 +48,14 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
    if(!current(token))return;
    if(reply.data_mode!==caps.data_mode)throw new Error('助理回复的数据模式与当前服务不一致，暂不展示结果。');
    const message={role:'assistant',reply,kind,verified:false,error:''};messages.push(message);repaint();
+   // A chat answer without any citation is not safe to display as a factual
+   // response. The backend must also downgrade an all-citations-rejected
+   // answer, but keep this client boundary so a stale/misconfigured backend
+   // cannot leak its original answer into the conversation.
+   if(kind==='chat'&&!reply.citations?.length){
+    message.error='回复没有提供可核实引文，暂不显示答案。请打开相关原文或重新提问。';
+    candidates=[];repaint();return;
+   }
    try{await verifyCitations(message,abort.signal);if(!current(token))return;message.verified=true;}
    catch(cause){if(abort.signal.aborted)throw cause;message.error='来源核查未通过：'+cause.message;}
    if(!message.verified)return;
