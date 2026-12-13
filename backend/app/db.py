@@ -145,6 +145,37 @@ CREATE TABLE IF NOT EXISTS schedule_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_schedule_start ON schedule_entries (start_ts);
 CREATE INDEX IF NOT EXISTS idx_schedule_end ON schedule_entries (end_ts);
+
+CREATE TABLE IF NOT EXISTS reminders (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL,
+    schedule_id TEXT,
+    item_revision INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    due_at TEXT NOT NULL,
+    due_ts REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    delivery_status TEXT NOT NULL DEFAULT 'unknown',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error TEXT,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders (status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_reminders_item ON reminders (item_id);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    item_id TEXT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications (created_at);
 """
 
 
@@ -202,9 +233,11 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
                     )
     from .item_migration import backup_before_items_upgrade, migrate_legacy_events
     from .personal_time import backup_before_personal_time_upgrade
+    from .reminders import backup_before_reminders_upgrade
 
     backup_before_items_upgrade(conn)
     backup_before_personal_time_upgrade(conn)
+    backup_before_reminders_upgrade(conn)
     conn.executescript(SCHEMA)
     if mode is not None:
         row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()

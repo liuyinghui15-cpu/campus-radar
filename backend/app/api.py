@@ -19,6 +19,15 @@ from .db import connect, check_db_mode, to_timestamp
 from .items import KINDS, RELEVANCES, USER_STATUSES, get_item, list_items, set_user_status
 from .personal_time import (InputError, ConflictError, create_schedule, get_preferences,
                             list_schedule, patch_preferences)
+from .reminders import (
+    ReminderConflict,
+    ReminderError,
+    cancel_reminder,
+    create_reminder,
+    list_notifications,
+    list_reminders,
+    mark_read,
+)
 from .store import (
     active_run,
     event_as_dict,
@@ -174,6 +183,65 @@ def add_schedule(payload: dict, conn: sqlite3.Connection = Depends(get_conn)) ->
         return create_schedule(conn, payload)
     except (InputError, ConflictError) as exc:
         raise _personal_error(exc) from exc
+
+
+def _reminder_error(exc: ReminderError | ReminderConflict) -> HTTPException:
+    if isinstance(exc, ReminderConflict):
+        return api_error(409, "REMINDER_CONFLICT", str(exc))
+    return api_error(422, "INVALID_REMINDER", str(exc))
+
+
+@router.get("/reminders")
+def reminders(
+    item_id: str | None = Query(default=None),
+    schedule_id: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict:
+    try:
+        return {"items": list_reminders(conn, item_id=item_id, schedule_id=schedule_id, status=status)}
+    except ReminderError as exc:
+        raise _reminder_error(exc) from exc
+
+
+@router.post("/reminders")
+def add_reminder(
+    request: Request, payload: dict, conn: sqlite3.Connection = Depends(get_conn)
+) -> dict:
+    from fastapi.responses import JSONResponse
+
+    try:
+        reminder, created = create_reminder(conn, payload)
+    except (ReminderError, ReminderConflict) as exc:
+        raise _reminder_error(exc) from exc
+    return JSONResponse(status_code=201 if created else 200, content=reminder)
+
+
+@router.delete("/reminders/{reminder_id}", status_code=204)
+def remove_reminder(reminder_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> None:
+    try:
+        found = cancel_reminder(conn, reminder_id)
+    except ReminderConflict as exc:
+        raise _reminder_error(exc) from exc
+    if not found:
+        raise api_error(404, "REMINDER_NOT_FOUND", "reminder not found")
+
+
+@router.get("/notifications")
+def notifications(
+    unread_only: bool = Query(default=False),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict:
+    items = list_notifications(conn, unread_only=unread_only)
+    return {"items": items, "total": len(items)}
+
+
+@router.patch("/notifications/{notification_id}/read")
+def read_notification(notification_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    payload = mark_read(conn, notification_id)
+    if payload is None:
+        raise api_error(404, "NOTIFICATION_NOT_FOUND", "notification not found")
+    return payload
 
 
 @router.get("/events")

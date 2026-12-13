@@ -85,12 +85,20 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET /api/sources/{source_id}` | 来源邮件：主题、`sent_at`、`received_at`、**完整** `body_text`、`links` |
 | `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动 |
 | `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id}` |
-| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、旧活动/来源为 `ready`；recommend、chat、notifications、email_push、web_push、wechat 为 `not_implemented` |
+| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；recommend、chat、email_push、web_push、wechat 为 `not_implemented` |
 | `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 | `POST /api/assistant/recommend` | `{query,window_start?,window_end?,max_results?}` → `{data_mode,suggestions,warnings}`；仅使用本地 `items` 候选，不写入任何表 |
 | `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文 |
 
 assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回 `503 ASSISTANT_DISABLED`，capabilities 的 `recommend`/`chat` 为 `not_implemented`。开启后若 `app.assistant` 不可用，返回 `503 ASSISTANT_UNAVAILABLE` 且能力为 `unavailable`；C 的规则基线（#11 `3de0488`）已在 `main`，合并本分支后即可开启。B 会在返回前再次核对：建议只能引用本次候选 ID，引文必须属于候选来源且逐字出现，否则隐藏并写入 `warnings`。**若 C 给出的引文全部未通过核对，事实答案不再返回**，改为明确的证据不足回复并撤销全部操作建议；C 自己给出的证据不足拒答原样保留。部分引文有效时保留答案与有效引文。查询本身不保存日程、提醒或用户状态。当前实现是 C 的本地规则基线，不是模型结论。
+
+| `POST /api/reminders` | `{item_id,schedule_id?,item_revision,channel,due_at}`；同键重复提交返回已有记录（200），首次 201；revision 过期或日程已取消 409 |
+| `GET /api/reminders` | 支持 `item_id`、`schedule_id`、`status`；返回 `{items}` |
+| `DELETE /api/reminders/{id}` | 取消未发送提醒 204；已提交或已取消 409；不存在 404 |
+| `GET /api/notifications` | `{items,total}`，支持 `unread_only` |
+| `PATCH /api/notifications/{id}/read` | 标记已读并返回通知；不存在 404 |
+
+提醒只做持久化：`delivery_status` 固定为 `unknown`，**没有发送器**。幂等键为 `item/schedule/revision/channel/due_at`；重启时 `processing` 回到 `pending` 并保留「结果未知」语义，不当作已送达；失败按 1/5/15/60/180 分钟退避，5 次后标 `failed`。邮件与 Web Push 发送尚未实现。
 
 B2 第四批把 C 的 `extract_items` 接入同步：活动、学习任务等统一进入 `items`，活动同时以**相同 ID** 投影到旧 `events`，因此 `/api/events` 继续可用且不会产生重复的 `item_legacy_*`。事项 ID 由来源与候选序号稳定生成，重复同步更新同一行；`revision` 只在来源内容变化时递增，用户状态变化不会改版本。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 属另一分支，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
 在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；
