@@ -31,6 +31,9 @@ cp .env.example .env            # macOS / Linux
 | `MAIL_ADDRESS` / `MAIL_PASSWORD` | 授权邮箱账号与**客户端专用密码** |
 | `MAIL_FOLDER` | 邮箱文件夹，默认 `INBOX` |
 | `MAIL_LOOKBACK_DAYS` / `MAIL_MAX_MESSAGES` | 同步范围与数量均需正整数；缺任一项就拒绝批量同步。只读一封指定 UID 只需本机账号/密码 |
+| `SMTP_HOST` / `SMTP_PORT` | 提醒邮件服务器，默认端口 465（隐式 TLS，证书与主机名校验，不支持关闭） |
+| `SMTP_USER` / `SMTP_PASSWORD` | SMTP 账号与专用密码；只留本机 |
+| `SMTP_FROM` / `SMTP_TO` | 发件人与**授权测试收件人**；缺任一项则邮件提醒保持 pending |
 
 ## 启动
 
@@ -101,6 +104,8 @@ assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回
 提醒只做持久化：`delivery_status` 固定为 `unknown`，**没有发送器**。幂等键为 `item/schedule/revision/channel/due_at`；重启时 `processing` 回到 `pending` 并保留「结果未知」语义，不当作已送达；失败按 1/5/15/60/180 分钟退避，5 次后标 `failed`。邮件与 Web Push 发送尚未实现。
 
 站内提醒派发：`CAMPUS_RADAR_DISPATCH_SECONDS>0` 时启动后台线程（默认 0 = 关闭），每个周期领取到期提醒并写入消息中心；只领取 `in_app`，`email`/`web_push` 保持 `pending`，不会因缺少发送器被反复记为失败。同一条提醒只生成一条通知（通知 ID 由提醒 ID 派生），重启后从 `processing` 恢复再补投，不重复。
+
+邮件提醒：仅当 `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD`/`SMTP_TO` 全部配置时才领取 `email` 渠道；使用隐式 TLS 且强制证书与主机名校验，失败不写入凭据或服务器原文。SMTP 接受投递**不等于**收件人已读，因此邮件成功后 `delivery_status` 仍为 `unknown`；真实实发需授权测试收件人另行验收。
 
 B2 第四批把 C 的 `extract_items` 接入同步：活动、学习任务等统一进入 `items`，活动同时以**相同 ID** 投影到旧 `events`，因此 `/api/events` 继续可用且不会产生重复的 `item_legacy_*`。事项 ID 由来源与候选序号稳定生成，重复同步更新同一行；`revision` 只在来源内容变化时递增，用户状态变化不会改版本。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 属另一分支，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
 在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；

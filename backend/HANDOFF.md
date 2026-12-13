@@ -1,5 +1,18 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-13｜B3 第四批：提醒邮件发送（独立分支，基于派发分支）
+
+- 分支 `codex/backend-email-sender`，基于 `codex/backend-reminder-dispatch`。
+- 新增 `app/mail/sender.py`：`SMTP_SSL` 隐式 TLS，显式 `create_default_context(SERVER_AUTH)`，强制证书链与主机名校验，不提供关闭开关。
+- 配置：`SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASSWORD`/`SMTP_FROM`/`SMTP_TO`；缺任一项 `email_ready()` 为假，邮件提醒保持 `pending`，不会被领取。
+- 派发：`dispatch_due(handlers=...)` 按渠道分派，只有配置了 transport 才领取 `email`；失败沿用退避，错误只记录异常类型，不含凭据或服务器原文。
+- **如实**：SMTP 接受投递不等于收件人已读，邮件成功后 `delivery_status` 仍为 `unknown`（仅站内写入记 `delivered`）。
+- 离线测试：用假 `SMTP_SSL` 验证 TLS 上下文（`CERT_REQUIRED`、`check_hostname`）、凭据不入错误、成功/失败状态与重试。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **141 passed, 5 subtests passed**。
+- **未验证**：真实 SMTP 登录与实发、授权收件人收信、退信与限流；需要本机配置与授权收件人后单独验收。
+
+---
+
 ## 2026-12-13｜B3 第三批：站内提醒派发（独立分支，基于 B3 第一批）
 
 - 分支 `codex/backend-reminder-dispatch`，基于 `codex/backend-b3-reminders`。

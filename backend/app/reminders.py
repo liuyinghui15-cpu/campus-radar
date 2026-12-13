@@ -285,12 +285,8 @@ def fail_reminder(conn: sqlite3.Connection, reminder_id: str, message: str) -> d
 def deliver_in_app(conn: sqlite3.Connection, reminder: dict[str, Any]) -> None:
     """Write the message-centre entry; the deterministic id makes it idempotent."""
     if reminder["channel"] != "in_app":
-        raise ReminderError(f"channel {reminder['channel']} has no sender yet")
-    item = conn.execute(
-        "SELECT title FROM items WHERE id = ?", (reminder["item_id"],)
-    ).fetchone()
-    title = "事项提醒"
-    body = f"你为「{item['title']}」设置的提醒到点了。" if item is not None else "你设置的提醒到点了。"
+        raise ReminderError(f"channel {reminder['channel']} has no in-app deliverer")
+    title, body = _reminder_text(conn, reminder)
     conn.execute(
         "INSERT OR IGNORE INTO notifications (id, kind, item_id, title, body, created_at) "
         "VALUES (?, 'reminder', ?, ?, ?, ?)",
@@ -298,24 +294,51 @@ def deliver_in_app(conn: sqlite3.Connection, reminder: dict[str, Any]) -> None:
     )
 
 
+def _reminder_text(conn: sqlite3.Connection, reminder: dict[str, Any]) -> tuple[str, str]:
+    item = conn.execute(
+        "SELECT title FROM items WHERE id = ?", (reminder["item_id"],)
+    ).fetchone()
+    body = f"你为「{item['title']}」设置的提醒到点了。" if item is not None else "你设置的提醒到点了。"
+    return "事项提醒", body
+
+
+def make_email_handler(transport) -> "callable":
+    """Adapt an SMTP transport (subject, body) to the dispatcher's handler shape."""
+    def handler(conn: sqlite3.Connection, reminder: dict[str, Any]) -> None:
+        subject, body = _reminder_text(conn, reminder)
+        transport(subject, body)
+    return handler
+
+
 def dispatch_due(
     conn: sqlite3.Connection,
     now: str | None = None,
     limit: int = 20,
     deliver=deliver_in_app,
+    handlers: dict[str, Any] | None = None,
 ) -> dict[str, int]:
-    """Deliver due in-app reminders once. Failures are retried with backoff."""
-    claimed = claim_due(conn, now=now, limit=limit)
+    """Deliver due reminders once per channel handler. Failures are retried with backoff.
+
+    ``handlers`` maps a channel to a callable; only those channels are claimed,
+    so e-mail stays pending until a transport is actually configured.
+    """
+    if handlers is None:
+        handlers = {"in_app": deliver}
+    claimed = claim_due(conn, now=now, limit=limit, channels=tuple(handlers))
     delivered = 0
     failed = 0
     for reminder in claimed:
+        handler = handlers[reminder["channel"]]
         try:
-            deliver(conn, reminder)
+            handler(conn, reminder)
+            # Only the local in-app write is a reliable receipt; SMTP acceptance
+            # says nothing about the recipient actually seeing the message.
+            delivery = "delivered" if reminder["channel"] == "in_app" else "unknown"
             conn.execute(
-                "UPDATE reminders SET status = 'submitted', delivery_status = 'delivered', "
+                "UPDATE reminders SET status = 'submitted', delivery_status = ?, "
                 "attempts = attempts + 1, next_attempt_at = NULL, last_error = NULL, "
                 "updated_at = ? WHERE id = ?",
-                (utc_now_iso(), reminder["id"]),
+                (delivery, utc_now_iso(), reminder["id"]),
             )
             conn.commit()
             delivered += 1
