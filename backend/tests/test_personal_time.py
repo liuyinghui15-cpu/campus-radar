@@ -103,6 +103,35 @@ def test_confirming_with_stale_item_revision_is_409(client):
     assert ok.status_code == 200
 
 
+def test_confirming_a_new_revision_persists_it_on_the_entry(client):
+    from app.db import connect
+    from app.fixtures import seed
+
+    conn = connect(client.app.state.settings.db_path)
+    seed(conn)
+    entry = client.post("/api/schedule", json={
+        "entry_type": "accepted_item", "title": "参加讲座",
+        "item_id": "item_legacy_fixture-event-001", "item_revision": 1,
+        "start_at": "2026-12-02T19:00:00+08:00", "end_at": "2026-12-02T20:30:00+08:00",
+    }).json()["entry"]
+    assert entry["item_revision"] == 1
+
+    # A second extraction bumps the item revision; the user confirms it.
+    conn.execute("UPDATE items SET revision = 2 WHERE id = 'item_legacy_fixture-event-001'")
+    conn.commit()
+    conn.close()
+
+    confirmed = client.patch(f"/api/schedule/{entry['id']}", json={
+        "item_revision": 2,
+        "start_at": "2026-12-04T19:00:00+08:00",
+        "end_at": "2026-12-04T20:30:00+08:00",
+    })
+    assert confirmed.status_code == 200
+    assert confirmed.json()["item_revision"] == 2
+    listed = client.get("/api/schedule").json()["items"]
+    assert listed[0]["item_revision"] == 2
+
+
 def test_reschedule_and_delete_cancel_pending_reminders(client):
     from app.db import connect
 
