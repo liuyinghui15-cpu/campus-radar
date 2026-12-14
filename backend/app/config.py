@@ -76,6 +76,8 @@ class Settings:
     smtp_password: str | None = None
     smtp_from: str | None = None
     smtp_to: str | None = None
+    # 0 disables the periodic mailbox sync; positive values are seconds.
+    sync_seconds: int = 0
 
     @property
     def fixture_mode(self) -> bool:
@@ -160,4 +162,5 @@ def load_settings(db_path: str | Path | None = None) -> Settings:
         smtp_password=_env("SMTP_PASSWORD"),
         smtp_from=_env("SMTP_FROM"),
         smtp_to=_env("SMTP_TO"),
+        sync_seconds=max(0, _env_int("CAMPUS_RADAR_SYNC_SECONDS", 0) or 0),
     )

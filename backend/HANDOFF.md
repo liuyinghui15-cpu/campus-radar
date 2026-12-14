@@ -58,6 +58,18 @@
 
 ---
 
+## 2026-12-14｜B3 第五批：周期同步（独立分支）
+
+- 分支 `codex/backend-periodic-sync`，基于 `main` `ca950ec`。
+- 新增 `app/periodic.py::sync_tick`：复用 `POST /api/sync` 的 `start_sync`，不另写抓取逻辑。
+- 跳过条件（返回 `started=false` 并说明原因，不抛错）：fixture 模式、凭据缺失、扫描范围未配置、已有运行中任务；竞态下对方先启动时按 `already_running` 处理。
+- 后台循环：`CAMPUS_RADAR_SYNC_SECONDS`（默认 0 关闭）；单次 tick 异常不会终止循环。
+- 不伪造 `last_success_at`：成功时间仍只来自真实完成的 run。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **167 passed, 5 subtests passed**；新增 7 项覆盖各跳过分支、启动、完成后恢复与竞态。
+- **未验证**：真实邮箱周期抓取、长时间运行与限流；循环默认关闭。
+
+---
+
 ## 2026-12-11｜B2 第五批：assistant 接口骨架与契约测试（独立分支）
 
 - 分支 `codex/backend-assistant-orchestration`，基于 `origin/main` `4526cf6`；只新增 B 侧编排，不修改 C 的 `assistant/**`。
