@@ -31,6 +31,7 @@ cp .env.example .env            # macOS / Linux
 | `MAIL_ADDRESS` / `MAIL_PASSWORD` | 授权邮箱账号与**客户端专用密码** |
 | `MAIL_FOLDER` | 邮箱文件夹，默认 `INBOX` |
 | `MAIL_LOOKBACK_DAYS` / `MAIL_MAX_MESSAGES` | 同步范围与数量均需正整数；缺任一项就拒绝批量同步。只读一封指定 UID 只需本机账号/密码 |
+| `CAMPUS_RADAR_SYNC_SECONDS` | 周期同步间隔（秒），默认 `0` 关闭；仅 real 模式且账号与范围齐全时才会真正触发 |
 
 ## 启动
 
@@ -70,6 +71,10 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 真实同步在进程重启后会将上次遗留的 `running` 标记为 `failed` / `SYNC_INTERRUPTED`；
 已入库未成功提取的来源保留待重试。手动再调用 `POST /api/sync` 可启动新任务，
 不会因为旧任务永久占用；这一恢复基于单进程本机运行。
+
+周期同步：设置 `CAMPUS_RADAR_SYNC_SECONDS>0` 后，后台线程按间隔调用与 `POST /api/sync` 相同的入口。
+每次 tick 先判断：fixture 模式、凭据缺失、扫描范围未配置、已有运行中的任务，任一成立就**跳过且不报错**；
+竞态下另一个调用已启动时也按 `already_running` 处理。单次失败不会终止循环，也不会伪造成功时间。
 
 ## API（默认 `http://127.0.0.1:8000`）
 

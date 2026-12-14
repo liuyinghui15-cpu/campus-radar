@@ -86,13 +86,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 f"channels={','.join(sorted(handlers))}"
             )
 
+        sync_thread = None
+        stop_sync = None
+        if settings.sync_seconds > 0:
+            import threading
+
+            from .periodic import sync_tick
+
+            stop_sync = threading.Event()
+
+            def loop() -> None:
+                while not stop_sync.wait(settings.sync_seconds):
+                    try:
+                        sync_tick(settings)
+                    except Exception:
+                        pass  # one bad tick must not stop the schedule
+
+            sync_thread = threading.Thread(target=loop, name="periodic-sync", daemon=True)
+            sync_thread.start()
+            print(
+                f"[campus-radar] periodic sync every {settings.sync_seconds}s "
+                f"(fixture_mode={settings.fixture_mode}, mail_ready={settings.mail_ready()})"
+            )
+
         yield
 
-        # The loop only runs when explicitly enabled; tests and one-off runs keep it off.
+        # The loops only run when explicitly enabled; tests and one-off runs keep them off.
         if stop_dispatch is not None:
             stop_dispatch.set()
         if dispatch_thread is not None:
             dispatch_thread.join(timeout=5)
+        if stop_sync is not None:
+            stop_sync.set()
+        if sync_thread is not None:
+            sync_thread.join(timeout=5)
 
     app = FastAPI(
         title="Campus Radar API",
