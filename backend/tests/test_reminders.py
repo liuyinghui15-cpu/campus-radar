@@ -153,3 +153,49 @@ def test_notifications_list_and_mark_read(tmp_path):
     assert list_notifications(conn, unread_only=True) == []
     assert mark_read(conn, "ntf_missing") is None
     conn.close()
+
+
+def test_thirty_two_concurrent_identical_requests_share_one_reminder(tmp_path):
+    """Real threads, real connections: no request may raise UNIQUE."""
+    import threading
+
+    conn, item_id = _fixture(tmp_path)
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    conn.close()
+
+    payload = {
+        "item_id": item_id, "item_revision": 1, "channel": "in_app",
+        "due_at": "2026-12-05T18:00:00+08:00",
+    }
+    workers = 32
+    barrier = threading.Barrier(workers)
+    results: list[str] = []
+    errors: list[BaseException] = []
+    lock = threading.Lock()
+
+    def worker() -> None:
+        worker_conn = connect(path)
+        try:
+            barrier.wait(timeout=10)
+            reminder, _created = create_reminder(worker_conn, dict(payload))
+            with lock:
+                results.append(reminder["id"])
+        except BaseException as exc:  # collected so the test can report it
+            with lock:
+                errors.append(exc)
+        finally:
+            worker_conn.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(workers)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=40)
+
+    assert errors == [], [type(error).__name__ + ": " + str(error) for error in errors]
+    assert len(results) == workers
+    assert len(set(results)) == 1, "every request must return the same reminder"
+
+    check = connect(path)
+    assert check.execute("SELECT count(*) FROM reminders").fetchone()[0] == 1
+    check.close()

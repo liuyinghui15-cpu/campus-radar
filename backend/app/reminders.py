@@ -107,38 +107,61 @@ def create_reminder(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[
         raise ReminderError("channel must be in_app, email or web_push")
     due_at = _instant(payload.get("due_at"), "due_at")
 
-    item = conn.execute("SELECT revision FROM items WHERE id = ?", (item_id,)).fetchone()
-    if item is None:
-        raise ReminderError("item_id not found")
-    if item["revision"] != revision:
-        raise ReminderConflict("item_revision is stale; refresh the item before scheduling")
-    if schedule_id is not None:
-        entry = conn.execute(
-            "SELECT item_id, item_revision, status FROM schedule_entries WHERE id = ?", (schedule_id,)
-        ).fetchone()
-        if entry is None:
-            raise ReminderError("schedule_id not found")
-        if entry["item_id"] != item_id:
-            raise ReminderError("schedule_id belongs to another item")
-        if entry["status"] == "cancelled":
-            raise ReminderConflict("the schedule entry was cancelled")
-
     key = _key(item_id, schedule_id, revision, channel, due_at)
-    existing = conn.execute("SELECT * FROM reminders WHERE idempotency_key = ?", (key,)).fetchone()
-    if existing is not None:
-        return _row(existing), False
-
     now = utc_now_iso()
     reminder_id = "rem_" + uuid.uuid4().hex[:20]
-    conn.execute(
-        """INSERT INTO reminders (id, item_id, schedule_id, item_revision, channel, due_at, due_ts,
-                                  status, delivery_status, attempts, next_attempt_at,
-                                  idempotency_key, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'unknown', 0, ?, ?, ?, ?)""",
-        (reminder_id, item_id, schedule_id, revision, channel, due_at,
-         to_timestamp(due_at), now, key, now, now),
-    )
-    conn.commit()
+
+    # Serialize the check-and-insert. Without the write lock two concurrent
+    # requests both see "absent" and the loser raises UNIQUE instead of
+    # returning the row the winner just created.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = conn.execute("SELECT revision FROM items WHERE id = ?", (item_id,)).fetchone()
+        if item is None:
+            raise ReminderError("item_id not found")
+        if item["revision"] != revision:
+            raise ReminderConflict("item_revision is stale; refresh the item before scheduling")
+        if schedule_id is not None:
+            entry = conn.execute(
+                "SELECT item_id, item_revision, status FROM schedule_entries WHERE id = ?",
+                (schedule_id,),
+            ).fetchone()
+            if entry is None:
+                raise ReminderError("schedule_id not found")
+            if entry["item_id"] != item_id:
+                raise ReminderError("schedule_id belongs to another item")
+            if entry["status"] == "cancelled":
+                raise ReminderConflict("the schedule entry was cancelled")
+
+        existing = conn.execute(
+            "SELECT * FROM reminders WHERE idempotency_key = ?", (key,)
+        ).fetchone()
+        if existing is not None:
+            conn.rollback()
+            return _row(existing), False
+
+        conn.execute(
+            """INSERT INTO reminders (id, item_id, schedule_id, item_revision, channel, due_at, due_ts,
+                                      status, delivery_status, attempts, next_attempt_at,
+                                      idempotency_key, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'unknown', 0, ?, ?, ?, ?)""",
+            (reminder_id, item_id, schedule_id, revision, channel, due_at,
+             to_timestamp(due_at), now, key, now, now),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        # A writer outside this lock (another process) won the race: return its row.
+        conn.rollback()
+        existing = conn.execute(
+            "SELECT * FROM reminders WHERE idempotency_key = ?", (key,)
+        ).fetchone()
+        if existing is None:
+            raise
+        return _row(existing), False
+    except BaseException:
+        conn.rollback()
+        raise
+
     row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
     return _row(row), True
 
