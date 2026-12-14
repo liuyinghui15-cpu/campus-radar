@@ -199,3 +199,46 @@ def test_thirty_two_concurrent_identical_requests_share_one_reminder(tmp_path):
     check = connect(path)
     assert check.execute("SELECT count(*) FROM reminders").fetchone()[0] == 1
     check.close()
+
+
+def test_failure_callback_respects_the_state_machine(tmp_path):
+    """Late callbacks must not undo a cancellation or rewrite a submitted row."""
+    from app.reminders import cancel_reminder
+
+    conn, item_id = _fixture(tmp_path)
+    payload = {"item_id": item_id, "item_revision": 1, "channel": "in_app",
+               "due_at": "2026-12-05T18:00:00+08:00"}
+
+    # cancelled: a stale failure callback is ignored entirely.
+    cancelled, _ = create_reminder(conn, payload)
+    cancel_reminder(conn, cancelled["id"])
+    after = fail_reminder(conn, cancelled["id"], "late timeout")
+    assert after["status"] == "cancelled"
+    assert after["attempts"] == 0
+    assert after["last_error"] is None
+
+    # submitted: no status change and no attempts rewrite.
+    submitted, _ = create_reminder(conn, {**payload, "due_at": "2026-12-05T19:00:00+08:00"})
+    conn.execute(
+        "UPDATE reminders SET status = 'submitted', delivery_status = 'delivered', attempts = 1 "
+        "WHERE id = ?", (submitted["id"],),
+    )
+    conn.commit()
+    kept = fail_reminder(conn, submitted["id"], "late timeout")
+    assert kept["status"] == "submitted"
+    assert kept["delivery_status"] == "delivered"
+    assert kept["attempts"] == 1
+
+    # processing: the normal failure path still backs off.
+    in_flight, _ = create_reminder(conn, {**payload, "due_at": "2026-12-05T20:00:00+08:00"})
+    claim_due(conn)
+    retried = fail_reminder(conn, in_flight["id"], "smtp timeout")
+    assert retried["status"] == "pending"
+    assert retried["attempts"] == 1
+    assert retried["last_error"] == "smtp timeout"
+
+    # pending: a second failure keeps counting towards the retry budget.
+    again = fail_reminder(conn, in_flight["id"], "smtp timeout again")
+    assert again["status"] == "pending"
+    assert again["attempts"] == 2
+    conn.close()

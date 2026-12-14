@@ -231,24 +231,39 @@ def claim_due(conn: sqlite3.Connection, now: str | None = None, limit: int = 20)
 
 
 def fail_reminder(conn: sqlite3.Connection, reminder_id: str, message: str) -> dict[str, Any]:
-    """Record a delivery failure with bounded exponential backoff."""
-    row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
-    if row is None:
-        raise ReminderError("reminder not found")
-    attempts = int(row["attempts"]) + 1
-    now = datetime.now(SHANGHAI)
-    if attempts >= MAX_ATTEMPTS:
-        status, next_at = "failed", None
-    else:
-        delay = BACKOFF_MINUTES[min(attempts - 1, len(BACKOFF_MINUTES) - 1)]
-        status = "pending"
-        next_at = (now + timedelta(minutes=delay)).isoformat(timespec="seconds")
-    conn.execute(
-        "UPDATE reminders SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, "
-        "updated_at = ? WHERE id = ?",
-        (status, attempts, next_at, (message or "delivery failed")[:300], now.isoformat(timespec="seconds"), reminder_id),
-    )
-    conn.commit()
+    """Record a delivery failure with bounded exponential backoff.
+
+    Only an in-flight or awaiting reminder may fail. A late callback for a
+    cancelled reminder must not resurrect the user's cancellation, and a
+    submitted one must not have its attempts rewritten.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+        if row is None:
+            raise ReminderError("reminder not found")
+        if row["status"] not in ("processing", "pending"):
+            # Ignored by design: cancelled stays cancelled, submitted stays as-is.
+            conn.rollback()
+            return _row(row)
+        attempts = int(row["attempts"]) + 1
+        now = datetime.now(SHANGHAI)
+        if attempts >= MAX_ATTEMPTS:
+            status, next_at = "failed", None
+        else:
+            delay = BACKOFF_MINUTES[min(attempts - 1, len(BACKOFF_MINUTES) - 1)]
+            status = "pending"
+            next_at = (now + timedelta(minutes=delay)).isoformat(timespec="seconds")
+        conn.execute(
+            "UPDATE reminders SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?, "
+            "updated_at = ? WHERE id = ? AND status IN ('processing', 'pending')",
+            (status, attempts, next_at, (message or "delivery failed")[:300],
+             now.isoformat(timespec="seconds"), reminder_id),
+        )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     return _row(conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone())
 
 
