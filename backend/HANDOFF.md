@@ -1,5 +1,37 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-14｜本阶段收口（主干 `ce07933`）
+
+**已合入 main 的 B 侧能力**
+
+| 能力 | 入口 |
+|---|---|
+| 只读邮箱同步 + 提取入库 | `POST /api/sync`、`GET /api/sync/status` |
+| 统一事项（活动/任务等） | `GET /api/items`、`PATCH /api/items/{id}/user-status` |
+| 日程与个人时间 | `GET/PATCH /api/preferences`、`GET/POST /api/schedule`、`PATCH/DELETE /api/schedule/{id}` |
+| 提醒与消息中心 | `POST/GET/DELETE /api/reminders`、`GET /api/notifications`、`PATCH /api/notifications/{id}/read` |
+| 提醒派发（站内） | `CAMPUS_RADAR_DISPATCH_SECONDS` |
+| 提醒邮件 | `SMTP_*` + 派发循环 |
+| 周期同步 | `CAMPUS_RADAR_SYNC_SECONDS` |
+| assistant 编排 | `/api/assistant/recommend`、`/api/assistant/chat`（`CAMPUS_RADAR_ASSISTANT` 默认关闭） |
+| 部署与回滚 | `backend/DEPLOY.md` |
+
+- 两个后台循环默认关闭；单次失败只记录循环名与异常类型（不含消息正文），不终止循环。
+- 状态诚实：无发送器时 `delivery_status=unknown`；SMTP 接受投递不等于已读；失败运行必带 `error`。
+
+**仍未验收（不能用合成测试代替）**
+
+1. 真实邮箱读取（TLS/证书、真实抓取）
+2. 真实模型调用（assistant 仍为规则基线）
+3. **真实 SMTP 实发**（需授权测试收件人）
+4. Web Push、多源接入、断开/删除数据
+5. 长时间运行与限流
+
+**验证**：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **170 passed, 5 subtests passed**。
+真实 SMTP 实发步骤见本次提交说明与 `DEPLOY.md` 第 7 节。
+
+---
+
 ## 2026-12-14｜B3 第二批：日程编辑/取消与旧提醒撤销（已 rebase 到合并后的 main）
 
 - 分支 `codex/backend-schedule-edit`，已 rebase 到含 #20/#23/#25 的 `main` `e99068f`。
