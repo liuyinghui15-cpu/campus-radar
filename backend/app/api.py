@@ -17,8 +17,8 @@ from .assistant_service import chat as assistant_chat, recommend as assistant_re
 from .capabilities import capabilities as capability_snapshot, connections as connection_snapshot
 from .db import connect, check_db_mode, to_timestamp
 from .items import KINDS, RELEVANCES, USER_STATUSES, get_item, list_items, set_user_status
-from .personal_time import (InputError, ConflictError, create_schedule, get_preferences,
-                            list_schedule, patch_preferences)
+from .personal_time import (InputError, ConflictError, cancel_schedule, create_schedule,
+                            get_preferences, list_schedule, patch_preferences, update_schedule)
 from .reminders import (
     ReminderConflict,
     ReminderError,
@@ -183,6 +183,27 @@ def add_schedule(payload: dict, conn: sqlite3.Connection = Depends(get_conn)) ->
         return create_schedule(conn, payload)
     except (InputError, ConflictError) as exc:
         raise _personal_error(exc) from exc
+
+
+@router.patch("/schedule/{entry_id}")
+def edit_schedule(entry_id: str, payload: dict, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    try:
+        entry = update_schedule(conn, entry_id, payload)
+    except (InputError, ConflictError) as exc:
+        raise _personal_error(exc) from exc
+    if entry is None:
+        raise api_error(404, "SCHEDULE_NOT_FOUND", "schedule entry not found")
+    return entry
+
+
+@router.delete("/schedule/{entry_id}", status_code=204)
+def remove_schedule(entry_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> None:
+    try:
+        found = cancel_schedule(conn, entry_id)
+    except (InputError, ConflictError) as exc:
+        raise _personal_error(exc) from exc
+    if not found:
+        raise api_error(404, "SCHEDULE_NOT_FOUND", "schedule entry not found")
 
 
 def _reminder_error(exc: ReminderError | ReminderConflict) -> HTTPException:

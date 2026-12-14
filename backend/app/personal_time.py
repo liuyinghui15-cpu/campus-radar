@@ -209,3 +209,92 @@ def create_schedule(conn: sqlite3.Connection, payload: dict) -> dict:
         raise
     row = conn.execute("SELECT * FROM schedule_entries WHERE id = ?", (ident,)).fetchone()
     return {"entry": _entry(row), "reminders": []}
+
+
+def _cancel_entry_reminders(conn: sqlite3.Connection, entry_id: str) -> int:
+    """Rescheduling or cancelling invalidates every reminder for that entry.
+
+    Delegates to the reminders module so there is one state machine, not two.
+    """
+    from .reminders import cancel_for_schedule
+
+    return cancel_for_schedule(conn, entry_id)
+
+
+def update_schedule(conn: sqlite3.Connection, entry_id: str, payload: dict) -> dict | None:
+    """Partial update of one entry; a confirmed reschedule retires old reminders."""
+    if not isinstance(payload, dict):
+        raise InputError("schedule body must be an object")
+    allowed = {"title", "start_at", "end_at", "status", "item_revision"}
+    if set(payload) - allowed:
+        raise InputError("unknown schedule fields")
+    status = payload.get("status")
+    if status is not None and status not in ("confirmed", "tentative", "cancelled"):
+        raise InputError("status must be confirmed, tentative or cancelled")
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute("SELECT * FROM schedule_entries WHERE id = ?", (entry_id,)).fetchone()
+        if row is None:
+            conn.rollback()
+            return None
+        title = payload.get("title", row["title"])
+        if not isinstance(title, str) or not title.strip():
+            raise InputError("title must be nonempty")
+        start_at = payload.get("start_at", row["start_at"])
+        end_at = payload.get("end_at", row["end_at"])
+        first, last = _interval(start_at, end_at)
+
+        expected = payload.get("item_revision")
+        if expected is not None:
+            if row["item_id"] is None:
+                raise InputError("manual time has no item revision to confirm")
+            if type(expected) is not int or expected < 1:
+                raise InputError("item_revision must be a positive integer")
+            current = conn.execute(
+                "SELECT revision FROM items WHERE id = ?", (row["item_id"],)
+            ).fetchone()
+            if current is None:
+                raise ConflictError("the referenced item no longer exists")
+            if current["revision"] != expected:
+                raise ConflictError("item_revision is stale; refresh the item before confirming")
+
+        # Compare normalised instants, not raw strings: "19:00+08:00" and
+        # "11:00Z" are the same moment and must not count as a reschedule.
+        moved = (first, last) != (row["start_ts"], row["end_ts"])
+        next_status = status if status is not None else row["status"]
+        conn.execute(
+            "UPDATE schedule_entries SET title = ?, start_at = ?, start_ts = ?, end_at = ?, "
+            "end_ts = ?, status = ?, updated_at = ? WHERE id = ?",
+            (title.strip(), start_at, first, end_at, last, next_status, utc_now_iso(), entry_id),
+        )
+        if moved or next_status == "cancelled":
+            _cancel_entry_reminders(conn, entry_id)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    updated = conn.execute("SELECT * FROM schedule_entries WHERE id = ?", (entry_id,)).fetchone()
+    return _entry(updated)
+
+
+def cancel_schedule(conn: sqlite3.Connection, entry_id: str) -> bool | None:
+    """Cancel an entry and its unsent reminders. None means it does not exist."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute(
+            "SELECT status FROM schedule_entries WHERE id = ?", (entry_id,)
+        ).fetchone()
+        if row is None:
+            conn.rollback()
+            return None
+        conn.execute(
+            "UPDATE schedule_entries SET status = 'cancelled', updated_at = ? WHERE id = ?",
+            (utc_now_iso(), entry_id),
+        )
+        _cancel_entry_reminders(conn, entry_id)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return True

@@ -1,5 +1,20 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-14｜B3 第二批：日程编辑/取消与旧提醒撤销（已 rebase 到合并后的 main）
+
+- 分支 `codex/backend-schedule-edit`，已 rebase 到含 #20/#23/#25 的 `main` `e99068f`。
+- 新增 `PATCH /api/schedule/{id}`：更新 title/start_at/end_at/status（`confirmed`/`tentative`/`cancelled`），字段白名单；区间必须 `start < end`，否则 422。
+- 版本确认：带 `item_revision` 时与 `items.revision` 比对，过期 409；引用事项已不存在也 409。
+- 改期判断使用**规范化时间戳**：`19:00+08:00` 与 `11:00Z` 视为同一时刻，不会误撤提醒。
+- **语义**：`confirmed → tentative` 不撤销提醒（仅确认程度变化）；时间变化或变为 `cancelled` 才撤销。
+- **撤销入口已收口**：`_cancel_entry_reminders` 现在调用 `reminders.cancel_for_schedule`，不再保留裸 SQL。
+- 新增 `DELETE /api/schedule/{id}`：取消并撤销未发送提醒，204；重复删除仍 204；不存在 404；不删除来源与事项。
+- 写入均在 `BEGIN IMMEDIATE` 事务内，异常回滚。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **160 passed, 5 subtests passed**。
+- **未验证**：真实邮件投递；本轮只验证日程与提醒记录联动。
+
+---
+
 ## 2026-12-13｜B3 第四批：提醒邮件发送（独立分支，基于派发分支）
 
 - 分支 `codex/backend-email-sender`，基于 `codex/backend-reminder-dispatch`。
