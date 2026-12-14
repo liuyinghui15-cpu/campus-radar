@@ -65,12 +65,18 @@ def start_sync(settings: Settings) -> str:
 
 
 def _worker(settings: Settings, job_id: str) -> None:
+    print("DBG worker start", job_id, flush=True)  # DBG-REMOVE
     conn = connect(settings.db_path)
-    init_db(conn)
+    try:
+        init_db(conn)
+    except BaseException as probe:  # DBG-REMOVE
+        print("DBG init_db failed", type(probe).__name__, str(probe)[:300], flush=True)  # DBG-REMOVE
+        raise  # DBG-REMOVE
     sources_seen = 0
     events_written = 0
     try:
         settings.require_mail_settings()
+        print("DBG require ok", flush=True)  # DBG-REMOVE
         with ImapReader(settings) as reader:
             messages = reader.fetch_recent()
         for message in messages:
@@ -108,6 +114,7 @@ def _worker(settings: Settings, job_id: str) -> None:
                 events_written=events_written,
             )
     except ConfigError as exc:
+        print("DBG ConfigError handler", type(exc).__name__, flush=True)  # DBG-REMOVE
         finish_run(
             conn,
             job_id,
@@ -124,7 +131,8 @@ def _worker(settings: Settings, job_id: str) -> None:
             error_message="IMAP read failed; check local account, TLS and folder settings",
             sources_seen=sources_seen,
         )
-    except Exception:  # keep the API alive without logging sensitive exception text
+    except Exception as exc:  # keep the API alive without logging sensitive exception text
+        print("DBG generic handler", type(exc).__name__, str(exc)[:300], flush=True)  # DBG-REMOVE
         finish_run(
             conn,
             job_id,
