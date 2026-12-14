@@ -72,3 +72,10 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 - 结构化校验不能证明模型对自然语言日期、分类或事实的语义理解正确，必须人工核查真实脱敏授权样本后才可报告准确度。
 - 无 sent_at 且证据出现“明天/下周”等相对日期时，日期清空并提示复核；无 sent_at 时明确年月日仍可解析。
 - C3 当前仅为确定性规则基线，尚未接入真实 Muse/LLM、B 的 assistant API 编排或授权邮箱；准确率未评估。C1/C2 的真实提取模型与真实邮箱也仍未验证。提醒、发送及持久调度不在 C 模块范围。
+
+## 人工预期集第二批（2026-12-14，分支 `codex/intelligence-expectation-batch2`）
+
+- 新增 `backend/tests/intelligence/test_golden_expectations.py` 与两个固定时钟合成 fixture：`supplement_cancellation_ambiguity.json`、`injection_fabricated_evidence.json`。全套 C 智能离线用例现为 69 项（`python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant backend.tests.intelligence.test_golden_multisource backend.tests.intelligence.test_golden_expectations`），C 本地实测 OK。
+- 覆盖：唯一同名候选的补充/取消单一关联提案（保持 needs_review）、两个同名候选的取消歧义返回空关联、显式非候选 ID 丢弃、无候选不猜 ID、正文提示注入不被执行且不产生动作承诺、虚构引文/不可追溯 URL/跨来源引用在提取层拒绝、问答层伪造引文丢弃后按信息不足作答、传入 items/sources 不被修改。
+- 新固化的已知边界：`action_url` 追溯只证明出处不证明安全；URL 与后续中文文本无空格分隔时追溯 token 不匹配而保守拒绝（fail-closed）。均写入 fixture note，供 A/B 在展示层与安全过滤上分工参考。
+- 全部为离线合成验证，注入模型输出只验证流程，不代表真实模型准确率；真实模型与真实来源仍未验证。
