@@ -43,7 +43,7 @@ export function validatePreferences(value: Preferences): Preferences {
   return value
 }
 export function canAccept(item: PreviewItem): boolean {
-  return item.rawKind === 'activity' && item.lifecycle === 'active' && Number.isInteger(item.revision) &&
+  return !item.changeCandidate && !item.changeWarning && item.rawKind === 'activity' && item.lifecycle === 'active' && Number.isInteger(item.revision) &&
     (item.revision ?? 0) > 0 && validInterval(item.start, item.end)
 }
 export function existingAcceptance(entries: ScheduleEntry[], item: PreviewItem) {

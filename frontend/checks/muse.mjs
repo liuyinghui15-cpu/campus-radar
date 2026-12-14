@@ -111,11 +111,15 @@ try{
   assert.equal(state.requests.includes('GET /api/sources/s1'),false);
   assert.equal(state.requests.includes('GET /api/sources/s2'),false);
  });results.push('Missing, blank or malformed citation IDs never fall back to the primary source');
- await scenario({citations:[],suggestions:[],answer:'UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE'},async page=>{
+ await scenario({citations:[],suggestions:[],answer:'UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE'},async(page,state)=>{
   await ask(page);await settled(page);
   assert.match(await page.locator('.chat-message.assistant [role=alert]').innerText(),/没有提供可核实引文/);
   assert.doesNotMatch(await page.locator('.chat-message.assistant').innerText(),/UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE/);
   assert.equal(await page.locator('.candidate').count(),0);
+  await page.locator('[data-muse-recheck]').click();await settled(page);
+  assert.doesNotMatch(await page.locator('.chat-message.assistant').innerText(),/UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE/);
+  assert.equal(await page.locator('.candidate').count(),0);
+  assert.equal(state.posts.length,1,'Rechecking an empty citation set must never repeat the question or reveal its answer');
  });results.push('A chat reply without citations withholds the answer instead of showing an unverified factual response');
  await scenario({replyMode:'real'},async page=>{
   await ask(page);await settled(page);assert.match(await page.locator('.conversation [role=alert]').innerText(),/数据模式/);

@@ -5,6 +5,7 @@ import { validateConnections, validateCapabilitySnapshot } from './connections'
 import { validateAssistantReply } from './assistant'
 import { isUserStatus } from './user-status'
 import type { UserStatus } from './user-status'
+import { validateNotification, validateNotifications, validateReminders } from './notifications'
 export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
 export interface PreviewItem {
@@ -16,6 +17,8 @@ export interface PreviewItem {
   actionUrl?: string | null; revision?: number | null; updatedAt?: string | null
   sourceIds?: string[]; rawKind?: string; reviewStatus?: string; relevance?: string
   timeConflict?: string; eligibilityStatus?: string; dueAt?: string | null; matchReasons?: string[]
+  changeCandidate?: { change_type: 'update' | 'cancellation'; related_item_ids: string[]; reasons: string[] } | null
+  changeWarning?: boolean
 }
 export interface PreviewSource {
   label: string; type: string; subject: string; sent: string; body: string
@@ -46,6 +49,7 @@ export interface ItemPayload {
   lifecycle_status: string; review_status: string; review_reasons: string[]; user_status: string
   source_ids: string[]; evidence: { source_id: string; field: string; quote: string }[]
   match_info: { time_conflict?: string; eligibility_status?: string; reasons?: string[] }
+  change_info?: unknown
 }
 let readEndpoint: 'items' | 'events' = 'items'
 export function currentReadEndpoint() { return readEndpoint }
@@ -103,6 +107,13 @@ function itemV02(item: ItemPayload): PreviewItem {
     throw new ApiError('事项响应缺少有效的版本、类别或来源字段', 502)
   }
   const displayAt = item.kind === 'learning_task' ? item.due_at : item.start_at || item.due_at
+  const change=item.change_info
+  const changeValid=change!==null&&typeof change==='object'&&!Array.isArray(change)&&
+    ['update','cancellation'].includes((change as Record<string,unknown>).change_type as string)&&
+    Array.isArray((change as Record<string,unknown>).related_item_ids)&&
+    ((change as Record<string,unknown>).related_item_ids as unknown[]).every(id=>typeof id==='string'&&Boolean(id.trim())&&id===id.trim())&&
+    Array.isArray((change as Record<string,unknown>).reasons)&&
+    ((change as Record<string,unknown>).reasons as unknown[]).every(reason=>typeof reason==='string')
   return {
     id: item.id, revision: item.revision, updatedAt: item.updated_at, rawKind: item.kind,
     kind: kinds[item.kind], category: item.category || '未分类', title: item.title, subtitle: '', summary: item.summary,
@@ -117,10 +128,26 @@ function itemV02(item: ItemPayload): PreviewItem {
     timeConflict: item.match_info?.time_conflict || 'unknown', eligibilityStatus: item.match_info?.eligibility_status || 'unknown',
     matchReasons: Array.isArray(item.match_info?.reasons) ? item.match_info.reasons.filter(reason => typeof reason === 'string') : [],
     conflict: item.match_info?.time_conflict === 'conflict', stamp: '',
+    changeCandidate:changeValid?change as NonNullable<PreviewItem['changeCandidate']>:null,
+    changeWarning:change!==undefined&&change!==null&&!changeValid,
   }
 }
 
 export const api = {
+  async notifications(signal?: AbortSignal) {
+    return validateNotifications(await request<unknown>('/notifications',{signal}))
+  },
+  async markNotificationRead(id: string) {
+    const value=validateNotification(await request<unknown>(`/notifications/${encodeURIComponent(id)}/read`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:'{}'}))
+    if(value.id!==id||value.read_at===null)throw new ApiError('已读响应与请求消息不一致，结果需要核查',502)
+    return value
+  },
+  async reminders(scheduleId?: string,signal?: AbortSignal) {
+    const query=scheduleId?'?'+new URLSearchParams({schedule_id:scheduleId}):''
+    const items=validateReminders(await request<unknown>('/reminders'+query,{signal}))
+    if(scheduleId&&items.some(item=>item.schedule_id!==scheduleId))throw new ApiError('提醒响应不属于所选日程',502)
+    return items
+  },
   async saveUserStatus(id: string, userStatus: UserStatus, signal?: AbortSignal) {
     if (readEndpoint !== 'items') throw new ApiError('旧活动视图尚未开放个人状态保存', 501)
     if (!isUserStatus(userStatus)) throw new ApiError('个人状态无效', 422)

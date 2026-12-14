@@ -8,6 +8,7 @@ import './preview/connection-settings.css'
 import './preview/muse.css'
 import './preview/user-status.css'
 import './preview/today.css'
+import './preview/message-center.css'
 
 /** Preserve the signed-off DOM, CSS and motion while migrating into React/Vite. */
 export default function App() {
