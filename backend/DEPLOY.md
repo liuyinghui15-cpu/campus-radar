@@ -28,7 +28,14 @@ pip install -r requirements-dev.txt
 | `MAIL_ADDRESS` / `MAIL_PASSWORD` | 空 | 专用密码只留本机 |
 | `MAIL_LOOKBACK_DAYS` / `MAIL_MAX_MESSAGES` | 空 | 缺任一项拒绝批量同步 |
 | `CAMPUS_RADAR_DISPATCH_SECONDS` | `0` | 站内提醒派发周期；0 关闭 |
-| `CAMPUS_RADAR_ASSISTANT` | `off` | assistant 接口总开关（合入后由负责人开启） |
+| `CAMPUS_RADAR_SYNC_SECONDS` | `0` | 周期只读同步间隔；0 关闭。fixture、缺凭据或缺范围时自动跳过 |
+| `CAMPUS_RADAR_ASSISTANT` | `off` | assistant 总开关；`on` 时若 `app.assistant` 不可用则接口 503、能力 `unavailable` |
+| `SMTP_HOST` / `SMTP_PORT` | 空 / `465` | 提醒邮件服务器，隐式 TLS，强制证书与主机名校验 |
+| `SMTP_USER` / `SMTP_PASSWORD` | 空 | SMTP 账号与专用密码，只留本机 |
+| `SMTP_FROM` / `SMTP_TO` | 空 | 发件人与**授权测试收件人**；缺任一项则邮件提醒保持 `pending` |
+
+提醒与 assistant 的开关默认都是关闭；**没有配置发送器或真实模型时不会假装可用**。
+`CAMPUS_RADAR_ASSISTANT=on` 只表示接口开放，规则基线不等于模型效果。
 
 ## 3. 启动
 
@@ -54,6 +61,8 @@ Windows 用计划任务或 `nssm`/`pm2` 均可，关键是：
 - 启动命令 `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`
 - 只用**一个**进程；SQLite 与内存中的同步/派发状态都假设单进程
 - 若开启 `CAMPUS_RADAR_DISPATCH_SECONDS`，重启后 `processing` 提醒会自动回到 `pending` 再补投
+- 若开启 `CAMPUS_RADAR_SYNC_SECONDS`，后台按间隔触发一次只读同步；已有任务运行时该 tick 直接跳过
+- 两个循环都在进程内，进程退出即停止；没有外部队列，也不需要额外守护进程
 
 ```powershell
 # 计划任务示例（管理员）
