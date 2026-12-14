@@ -59,8 +59,13 @@ def _sync_status_payload(conn: sqlite3.Connection, request: Request) -> dict:
     else:
         status = "succeeded" if run["status"] == "succeeded" else "failed"
     error = None
-    if status == "failed" and run is not None and run["error_code"]:
-        error = {"code": run["error_code"], "message": run["error_message"] or ""}
+    if status == "failed" and run is not None:
+        if run["error_code"]:
+            error = {"code": run["error_code"], "message": run["error_message"] or ""}
+        else:
+            # A failed run must never be reported without a reason: clients use
+            # the presence of `error` to tell "failed" from "no sync yet".
+            error = {"code": "SYNC_FAILED", "message": "sync failed without a recorded reason"}
     return {
         "status": status,
         "last_success_at": last_success_at(conn),

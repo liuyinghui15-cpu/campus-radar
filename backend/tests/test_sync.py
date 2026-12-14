@@ -262,9 +262,28 @@ def test_imap_error_sets_failed_status(real_client, monkeypatch):
 
     real_client.post("/api/sync")
     status = wait_for_sync(real_client)
-    assert status["status"] == "failed"
-    assert status["error"]["code"] == "IMAP_ERROR"
+    assert status["status"] == "failed", status
+    assert status["error"], status
+    assert status["error"]["code"] == "IMAP_ERROR", status
     assert "app-password" not in str(status)
+
+
+def test_failed_run_without_recorded_reason_still_reports_an_error(real_client):
+    """`failed` must never come back with `error: null`."""
+    from app.db import connect
+    from app.store import create_run, finish_run
+
+    conn = connect(real_client.app.state.settings.db_path)
+    job = create_run(conn, "real")
+    finish_run(conn, job, status="failed")
+    conn.close()
+
+    payload = real_client.get("/api/sync/status").json()
+    assert payload["status"] == "failed"
+    assert payload["error"] == {
+        "code": "SYNC_FAILED",
+        "message": "sync failed without a recorded reason",
+    }
 
 
 def test_missing_mail_config_is_reported(tmp_path, monkeypatch):
