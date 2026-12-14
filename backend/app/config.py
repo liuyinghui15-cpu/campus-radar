@@ -69,10 +69,21 @@ class Settings:
     assistant_enabled: bool = False
     # 0 disables the in-process reminder loop; positive values are seconds.
     dispatch_seconds: int = 0
+    # Reminder e-mail delivery. Without host/user/password, email reminders stay pending.
+    smtp_host: str | None = None
+    smtp_port: int = 465
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_to: str | None = None
 
     @property
     def fixture_mode(self) -> bool:
         return self.mode == MODE_FIXTURE
+
+    def email_ready(self) -> bool:
+        return bool(self.smtp_host and self.smtp_user and self.smtp_password
+                    and (self.smtp_from or self.smtp_user) and self.smtp_to)
 
     def mail_ready(self) -> bool:
         return bool(self.mail_address and self.mail_password)
@@ -143,4 +154,10 @@ def load_settings(db_path: str | Path | None = None) -> Settings:
         assistant_enabled=(_env("CAMPUS_RADAR_ASSISTANT", "off") or "off").lower()
         in ("on", "true", "1", "yes"),
         dispatch_seconds=max(0, _env_int("CAMPUS_RADAR_DISPATCH_SECONDS", 0) or 0),
+        smtp_host=_env("SMTP_HOST"),
+        smtp_port=_env_int("SMTP_PORT", 465) or 465,
+        smtp_user=_env("SMTP_USER"),
+        smtp_password=_env("SMTP_PASSWORD"),
+        smtp_from=_env("SMTP_FROM"),
+        smtp_to=_env("SMTP_TO"),
     )

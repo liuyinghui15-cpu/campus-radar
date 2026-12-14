@@ -58,7 +58,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.dispatch_seconds > 0:
             import threading
 
-            from .reminders import dispatch_due
+            from .reminders import deliver_in_app, dispatch_due, make_email_handler
+
+            handlers = {"in_app": deliver_in_app}
+            if settings.email_ready():
+                from .mail.sender import make_transport
+
+                handlers["email"] = make_email_handler(make_transport(settings))
 
             stop_dispatch = threading.Event()
 
@@ -67,7 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     worker = connect(settings.db_path)
                     try:
                         init_db(worker)
-                        dispatch_due(worker)
+                        dispatch_due(worker, handlers=handlers)
                     except Exception:
                         pass  # a failed tick must not kill the loop
                     finally:
@@ -75,7 +81,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             dispatch_thread = threading.Thread(target=loop, name="reminder-dispatch", daemon=True)
             dispatch_thread.start()
-            print(f"[campus-radar] reminder dispatch every {settings.dispatch_seconds}s")
+            print(
+                f"[campus-radar] reminder dispatch every {settings.dispatch_seconds}s "
+                f"channels={','.join(sorted(handlers))}"
+            )
 
         yield
 
