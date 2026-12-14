@@ -112,3 +112,61 @@ def test_restart_then_dispatch_still_delivers_exactly_once(tmp_path):
     assert dispatch_due(conn)["delivered"] == 1
     assert len(list_notifications(conn)) == 1
     conn.close()
+
+
+def test_reminder_is_not_claimed_before_it_is_due(tmp_path):
+    from app.reminders import claim_due
+
+    conn, item_id = _fixture(tmp_path)
+    create_reminder(conn, _payload(item_id, due_at="2099-01-02T09:00:00+08:00"))
+
+    assert claim_due(conn, now="2099-01-01T09:00:00+08:00") == []
+    assert list_reminders(conn)[0]["status"] == "pending"
+
+    claimed = claim_due(conn, now="2099-01-02T09:00:00+08:00")
+    assert [row["id"] for row in claimed] == [list_reminders(conn)[0]["id"]]
+    conn.close()
+
+
+def test_failed_reminder_is_not_retried_again(tmp_path):
+    conn, item_id = _fixture(tmp_path)
+    create_reminder(conn, _payload(item_id))
+
+    def boom(_conn, _reminder):
+        raise RuntimeError("still broken")
+
+    for _ in range(5):
+        dispatch_due(conn, now="2099-01-01T00:00:00+08:00", deliver=boom)
+    assert list_reminders(conn)[0]["status"] == "failed"
+
+    # A failed row must stay terminal even when the clock moves far forward.
+    assert dispatch_due(conn, now="2099-06-01T00:00:00+08:00", deliver=boom) == {
+        "claimed": 0, "delivered": 0, "failed": 0,
+    }
+    assert list_reminders(conn)[0]["attempts"] == 5
+    conn.close()
+
+
+def test_handler_that_writes_then_raises_still_enters_backoff(tmp_path):
+    conn, item_id = _fixture(tmp_path)
+    create_reminder(conn, _payload(item_id))
+
+    def half_done(inner_conn, reminder):
+        # Simulates a delivery path that persisted something before failing.
+        inner_conn.execute(
+            "INSERT INTO notifications (id, kind, item_id, title, body, created_at) "
+            "VALUES ('ntf_partial', 'reminder', ?, 't', 'b', 'now')",
+            (reminder["item_id"],),
+        )
+        raise RuntimeError("transport died")
+
+    result = dispatch_due(conn, deliver=half_done)
+    assert result == {"claimed": 1, "delivered": 0, "failed": 1}
+    reminder = list_reminders(conn)[0]
+    assert reminder["status"] == "pending"
+    assert reminder["attempts"] == 1
+    assert reminder["next_attempt_at"] is not None
+    assert "RuntimeError" in reminder["last_error"]
+    # The half-written row was rolled back with the failed attempt.
+    assert list_notifications(conn) == []
+    conn.close()

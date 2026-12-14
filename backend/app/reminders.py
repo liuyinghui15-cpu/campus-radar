@@ -237,6 +237,9 @@ def claim_due(
     stay pending until a real sender exists, instead of failing repeatedly.
     """
     stamp = now or utc_now_iso()
+    due_limit = to_timestamp(stamp)
+    if due_limit is None:
+        raise ReminderError("now must be an ISO 8601 date-time with timezone")
     marks = ""
     params: list[Any] = []
     if channels:
@@ -245,10 +248,11 @@ def claim_due(
     conn.execute("BEGIN IMMEDIATE")
     try:
         rows = conn.execute(
-            "SELECT * FROM reminders WHERE status IN ('pending', 'failed') "
+            "SELECT * FROM reminders WHERE status = 'pending' "
+            "AND due_ts <= ? "
             "AND (next_attempt_at IS NULL OR next_attempt_at <= ?)" + marks +
             " ORDER BY due_ts, id LIMIT ?",
-            (stamp, *params, limit),
+            (due_limit, stamp, *params, limit),
         ).fetchall()
         for row in rows:
             conn.execute(
@@ -360,6 +364,10 @@ def dispatch_due(
             conn.commit()
             delivered += 1
         except Exception as exc:  # message text is shown to the user, never credentials
+            # A handler may have written rows before failing; roll them back so
+            # fail_reminder can open its own transaction and the attempt is clean.
+            if conn.in_transaction:
+                conn.rollback()
             fail_reminder(conn, reminder["id"], type(exc).__name__ + ": " + str(exc))
             failed += 1
     return {"claimed": len(claimed), "delivered": delivered, "failed": failed}

@@ -1,5 +1,17 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-14｜提醒领取与重试缺陷修复（独立分支）
+
+- 分支 `codex/backend-reminder-claim-fixes`，基于 `main` `f7b3dd7`。
+- **未到期不派发**：`claim_due` 增加 `due_ts <= now` 条件；创建 2099 年的提醒在 2099-01-01 不会被领取，到 2099-01-02 才会。
+- **失败终止**：`claim_due` 只领取 `pending`；达到 5 次置 `failed` 后不再领取，重试真正停止。
+- **失败事务**：投递 handler 写入后抛异常时先回滚该次写入，再调用 `fail_reminder`，不再触发 `cannot start a transaction within a transaction`。
+- 回归：未到期不领取、failed 终止、半写回滚后仍进入退避且通知未残留。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **174 passed, 5 subtests passed**。
+- **未验证**：真实 SMTP 实发；本轮为离线状态机检查。
+
+---
+
 ## 2026-12-14｜本阶段收口（主干 `ce07933`）
 
 **已合入 main 的 B 侧能力**
