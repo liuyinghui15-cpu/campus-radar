@@ -6,6 +6,7 @@ Run from backend/:
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -24,6 +25,14 @@ class UTF8JSONResponse(JSONResponse):
     """Always advertise UTF-8 so non-browser clients decode Chinese correctly."""
 
     media_type = "application/json; charset=utf-8"
+
+
+_LOGGER = logging.getLogger("campus_radar")
+
+
+def log_tick_failure(loop: str, exc: BaseException) -> None:
+    """Record a failed background tick without leaking message contents."""
+    _LOGGER.warning("%s tick failed: %s", loop, type(exc).__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -74,8 +83,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     try:
                         init_db(worker)
                         dispatch_due(worker, handlers=handlers)
-                    except Exception:
-                        pass  # a failed tick must not kill the loop
+                    except Exception as exc:
+                        log_tick_failure("reminder dispatch", exc)
                     finally:
                         worker.close()
 
@@ -99,8 +108,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 while not stop_sync.wait(settings.sync_seconds):
                     try:
                         sync_tick(settings)
-                    except Exception:
-                        pass  # one bad tick must not stop the schedule
+                    except Exception as exc:
+                        log_tick_failure("periodic sync", exc)
 
             sync_thread = threading.Thread(target=loop, name="periodic-sync", daemon=True)
             sync_thread.start()
