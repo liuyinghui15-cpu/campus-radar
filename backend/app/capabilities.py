@@ -19,9 +19,12 @@ def capabilities(settings: Settings) -> dict:
     # revisions, source links and an activity projection into legacy events.
     # ``schedule`` is ready from the personal-time increment. The assistant
     # flags follow the explicit switch, not the mere presence of the module.
+    # ``notifications`` is ready: the in-app centre can list and mark read.
+    # Delivery channels stay unimplemented until a real sender is verified.
     features = {feature: "not_implemented" for feature in B2_FEATURES}
     features["items"] = "ready"
     features["schedule"] = "ready"
+    features["notifications"] = "ready"
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
     if settings.assistant_enabled:

@@ -1,5 +1,21 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-13｜B3 第一批：持久提醒与消息中心（独立分支）
+
+- 分支 `codex/backend-b3-reminders`，基于 `main` `17af0ee`，已 rebase 到 `ca950ec`。
+- 新增 `reminders`、`notifications` 表；首次加表前生成 `.pre-reminders-v03.bak`，不覆盖已有备份。
+- `POST /api/reminders` 幂等：键为 `item/schedule/item_revision/channel/due_at`，重复提交返回已有记录（200），首次 201；item revision 过期或日程已取消返回 409；不存在返回 422。
+- 并发：校验、查重与插入在 `BEGIN IMMEDIATE` 内完成；仍捕获 UNIQUE 冲突并按幂等键回查，返回同一行。32 线程真并发回归验证只落一行且全部返回同一 ID。
+- 生命周期：`pending → processing → submitted|failed`，`cancelled` 由 DELETE 设置；`delivery_status` 始终 `unknown`，**没有发送器，不声称已送达**。
+- 投递控制：`claim_due` 在 `BEGIN IMMEDIATE` 内领取；失败按 1/5/15/60/180 分钟退避，5 次后 `failed`；重启时 `processing` 回到 `pending` 并记录「结果未知」。
+- **迟到回调防护**：`fail_reminder` 只接受 `processing`/`pending`；`cancelled` 原样保留（不撤销用户操作），`submitted` 不改写状态与 `attempts`。状态矩阵有回归。
+- 消息中心：`GET /api/notifications`（含 `unread_only`）与 `PATCH /api/notifications/{id}/read`；已读仅由显式操作设置。
+- 能力：`notifications` 标 `ready`；`email_push`/`web_push` 仍 `not_implemented`（无发送器）。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **134 passed, 5 subtests passed**。
+- **未验证**：邮件/SMTP、Web Push、真实到期投递与送达回执；本轮只验证持久化与状态机。
+
+---
+
 ## 2026-12-11｜B2 第五批：assistant 接口骨架与契约测试（独立分支）
 
 - 分支 `codex/backend-assistant-orchestration`，基于 `origin/main` `4526cf6`；只新增 B 侧编排，不修改 C 的 `assistant/**`。

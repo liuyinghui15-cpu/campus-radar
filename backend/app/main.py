@@ -38,6 +38,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 from .store import recover_interrupted_runs
 
                 recover_interrupted_runs(conn)
+            # An interrupted send cannot be proven delivered; retry it instead.
+            from .reminders import recover_interrupted
+
+            recover_interrupted(conn)
         finally:
             conn.close()
         print(
