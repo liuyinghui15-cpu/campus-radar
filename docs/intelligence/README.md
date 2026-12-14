@@ -52,6 +52,13 @@ answer = answer_question({"message": "讲座什么时候举办？"}, candidate_i
 
 这些函数不取代 B 的 capability/API 编排：由 B 负责限制传入候选数和来源范围，并在对外 API 返回中附加 `data_mode`。
 
+## 固定时钟人工预期集（第二批：补充/取消/歧义/注入/伪造证据）
+
+- `backend/tests/intelligence/supplement_cancellation_ambiguity.json`：同名候选下的补充与取消。唯一同名候选时，补充（supplement）与取消（cancellation）草稿可提出单一候选关联提案，仍是 `needs_review`；两个同名候选的取消必须返回空 `related_item_ids` 并保持 `needs_review`，不得猜测目标；显式提供非候选 ID 会被丢弃；无候选时不猜测系统 ID。补充草稿的模型输出不得自行猜 `related_item_ids`（提取层强制为空），关联由 matching 阶段补充。C 不修改任何候选；持久化与用户确认后的应用由 B 负责。与 `multisource_same_title_reschedule.json` 的同名更正场景互为补充。
+- `backend/tests/intelligence/injection_fabricated_evidence.json`：提示注入与伪造证据。来源正文中的指令性文字只是待分析数据：问答把含指令措辞的消息当普通问题做词项匹配，因两个候选平局而拒答，不产生任何动作承诺，answer 不含"已完成/已报名/已取消"等执行性表述。虚构引文（quote 不在正文）、不可追溯 URL、跨来源引用在提取层抛 `ExtractionValidationError`；问答层只接受逐字存在于所提供来源正文、且 `source_id` 属于该事项 `source_ids` 的引文，伪造引文被丢弃后按信息不足作答，不落到错误候选；传入 items/sources 不被修改。
+- 已知边界（固化在 fixture note 中）：`action_url` 的 URL 追溯只验证出处（在正文或 `links` 中），不验证安全性；正文中的恶意 URL 若被模型选为 `action_url` 会通过追溯校验，安全过滤属于调用方与展示层。另外 URL 与后续文本无空格分隔时追溯 token 不匹配，`extract_items` 会保守拒绝（fail-closed，不误放行）。
+- 运行 `python -m unittest backend.tests.intelligence.test_golden_expectations -v`，或把该模块加入上方的全套命令。全部输入为合成数据，`clock` 与 `sent_at` 固定；注入模型输出只验证流程与校验路径，不代表真实模型准确率。
+
 ## API
 
 ```python
@@ -82,13 +89,13 @@ finally:
 从仓库根目录运行全套 C1/C2/C3 智能离线用例：
 
 ```powershell
-python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant backend.tests.intelligence.test_golden_multisource -v
+python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant backend.tests.intelligence.test_golden_multisource backend.tests.intelligence.test_golden_expectations -v
 ```
 
 也可进入 `backend/` 目录运行：
 
 ```powershell
-python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant tests.intelligence.test_golden_multisource -v
+python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant tests.intelligence.test_golden_multisource tests.intelligence.test_golden_expectations -v
 ```
 
 再按 B 的开发依赖运行 `python -m pytest -q`。
