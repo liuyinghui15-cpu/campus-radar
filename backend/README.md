@@ -85,7 +85,7 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET/PATCH /api/preferences` | 读取/部分更新单用户偏好；校验时区、可用日期区间、安静时段和通勤缓冲 |
 | `GET /api/schedule` | 按 `from`/`to`（含区间重叠）查询手动课程、个人时间和已确认事项 |
 | `POST /api/schedule` | 创建带明确起止时间的 `course`/`personal`/`accepted_item`；accepted_item 校验当前 item revision；B2 不接收 reminders |
-| `PATCH /api/schedule/{id}` | 部分更新 `title`/`start_at`/`end_at`/`status`，可带 `item_revision`；版本过期或引用事项已不存在 409；改期或取消会撤销该日程未发送的提醒 |
+| `PATCH /api/schedule/{id}` | 部分更新 `title`/`start_at`/`end_at`/`status`，可带 `item_revision`；校验当前事项版本并在成功后**写回该版本**，过期或事项不存在 409；改期或取消会撤销该日程未发送的提醒 |
 | `DELETE /api/schedule/{id}` | 取消日程并撤销未发送提醒，204；重复删除仍 204；不存在 404；不删除来源与事项 |
 | `POST /api/reminders` | `{item_id,schedule_id?,item_revision,channel,due_at}`；同键重复提交返回已有记录（200），首次 201；revision 过期或日程已取消 409 |
 | `GET /api/reminders` | 支持 `item_id`、`schedule_id`、`status`；返回 `{items}` |

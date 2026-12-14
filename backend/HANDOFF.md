@@ -1,5 +1,16 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-14｜日程确认版本写回（独立分支）
+
+- 分支 `codex/backend-schedule-revision`，基于 `main` `f7b3dd7`，已 rebase 到含 #31/#33 的 `main`。
+- `PATCH /api/schedule/{id}` 带 `item_revision` 时，校验通过后**把该版本写入 `schedule_entries.item_revision`**；此前只校验不保存，导致确认后仍显示旧版本、下一次确认被误判过期。
+- 未带版本时保持原值，不覆盖。
+- 回归：创建 revision=1 → 事项升到 2 → 确认 2 → 接口与列表均返回 2。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q backend\tests` → **176 passed, 5 subtests passed**。
+- **未验证**：真实提醒发送；本轮仅状态与版本一致性。
+
+---
+
 ## 2026-12-14｜提醒领取与重试缺陷修复（独立分支）
 
 - 分支 `codex/backend-reminder-claim-fixes`，基于 `main` `f7b3dd7`。

@@ -263,10 +263,14 @@ def update_schedule(conn: sqlite3.Connection, entry_id: str, payload: dict) -> d
         # "11:00Z" are the same moment and must not count as a reschedule.
         moved = (first, last) != (row["start_ts"], row["end_ts"])
         next_status = status if status is not None else row["status"]
+        # A confirmed revision must be persisted, otherwise the entry keeps
+        # claiming the old version and the next confirmation looks stale.
+        confirmed_revision = expected if expected is not None else row["item_revision"]
         conn.execute(
             "UPDATE schedule_entries SET title = ?, start_at = ?, start_ts = ?, end_at = ?, "
-            "end_ts = ?, status = ?, updated_at = ? WHERE id = ?",
-            (title.strip(), start_at, first, end_at, last, next_status, utc_now_iso(), entry_id),
+            "end_ts = ?, status = ?, item_revision = ?, updated_at = ? WHERE id = ?",
+            (title.strip(), start_at, first, end_at, last, next_status,
+             confirmed_revision, utc_now_iso(), entry_id),
         )
         if moved or next_status == "cancelled":
             _cancel_entry_reminders(conn, entry_id)
