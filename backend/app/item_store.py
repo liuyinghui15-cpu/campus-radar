@@ -19,6 +19,7 @@ import json
 import sqlite3
 from typing import Any, Iterable
 
+from .changes import record_change
 from .db import to_timestamp, utc_now_iso
 
 KINDS = {"activity", "learning_task", "teaching_change", "campus_affair", "general_notice"}
@@ -351,7 +352,15 @@ def save_items_for_source(
     try:
         written = 0
         for item_id, item in assignments:
+            before = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
             _upsert_item(conn, item_id, source_id, item)
+            if before is not None:
+                revision = conn.execute(
+                    "SELECT revision FROM items WHERE id = ?", (item_id,)
+                ).fetchone()["revision"]
+                if revision != before["revision"]:
+                    # Same transaction: a rolled back write leaves no orphan notice.
+                    record_change(conn, item_id, before, item, revision)
             if item["kind"] == "activity":
                 _upsert_legacy_event(conn, item_id, source_id, item)
             else:
