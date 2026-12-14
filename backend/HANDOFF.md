@@ -1,5 +1,17 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-14｜同步状态读取竞态修复（独立分支）
+
+- 分支 `fix/sync-status-snapshot`，基于 `main` `727910b`。
+- **现象**：main `727910b` 的后端 CI 偶发 `tests/test_sync.py::test_missing_mail_config_is_reported` 失败——运行确实结束为 `failed`，但 `error.code` 是 `SYNC_FAILED` 而非 `MAIL_CONFIG_MISSING`；同代码的 PR 构建与本地重复运行均通过，属概率性时序问题。
+- **根因**：`_sync_status_payload` 用两次独立查询拼状态——先 `latest_run` 得到「running」快照，再 `active_run` 判断是否仍在跑。若 worker 的 `finish_run` 恰在这两次读之间提交，第二次查询已无 running 行，于是把刚结束的运行判为 `failed`，而第一次快照里 `error_code` 仍为空，被兜底合成为 `SYNC_FAILED`。写入侧一直是单条 `UPDATE` + 提交，没有问题。
+- **修复**：只读一次最新 run，`running` 由该行 `status` 推导，不再用两次查询拼状态。**错误码写入路径未改动**：`MAIL_CONFIG_MISSING`、`IMAP_ERROR`、`PARTIAL_EXTRACTION_FAILED`、`SYNC_INTERRUPTED` 语义保留；`failed` 且无记录原因时仍合成 `SYNC_FAILED`（用于测试里人工制造的无原因失败）。
+- 回归：新增 1 项模拟「最新 run 快照为 running、active 查询为空」的提交夹缝；旧代码得到 `failed` + `SYNC_FAILED`，新代码得到 `running`。
+- 验证：`backend\.venv\Scripts\python.exe -m pytest -q`（CI 同款调用，`CAMPUS_RADAR_MODE=fixture`）→ **192 passed, 1 warning, 5 subtests passed**；CI 见 PR。
+- **未验证**：真实邮箱同步（本机无凭据）；多进程部署下的并发启动仍不支持，本修复不改变该前提。
+
+---
+
 ## 2026-12-14｜日程确认版本写回（独立分支）
 
 - 分支 `codex/backend-schedule-revision`，基于 `main` `f7b3dd7`，已 rebase 到含 #31/#33 的 `main`。

@@ -286,6 +286,33 @@ def test_failed_run_without_recorded_reason_still_reports_an_error(real_client):
     }
 
 
+def test_status_reads_are_consistent_when_the_worker_commits_between_queries(real_client, monkeypatch):
+    """A finish commit must not be read as "failed without a recorded reason".
+
+    The status payload used to read the latest run and "is anything running" in
+    two separate queries. If the worker committed in between, the snapshot still
+    said running while no active row existed, so a just-finished run (here one
+    that would fail with MAIL_CONFIG_MISSING) was reported as failed +
+    SYNC_FAILED. One row decides both now.
+    """
+    import app.api as api_module
+
+    stale_running = {
+        "id": "job_committing",
+        "status": "running",
+        "error_code": None,
+        "error_message": None,
+    }
+    monkeypatch.setattr(api_module, "latest_run", lambda conn: stale_running)
+    # The old payload also asked this separately; keep the patch working there.
+    monkeypatch.setattr(api_module, "active_run", lambda conn: None, raising=False)
+
+    payload = real_client.get("/api/sync/status").json()
+    assert payload["status"] == "running"
+    assert payload["job_id"] == "job_committing"
+    assert payload["error"] is None
+
+
 def test_missing_mail_config_is_reported(tmp_path, monkeypatch):
     from app.config import load_settings
     from app.main import create_app

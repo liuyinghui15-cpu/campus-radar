@@ -29,7 +29,6 @@ from .reminders import (
     mark_read,
 )
 from .store import (
-    active_run,
     event_as_dict,
     get_event,
     get_source,
@@ -59,8 +58,13 @@ def api_error(status: int, code: str, message: str) -> HTTPException:
 
 def _sync_status_payload(conn: sqlite3.Connection, request: Request) -> dict:
     settings = request.app.state.settings
+    # Derive both values from the same row. Reading the latest run and asking
+    # separately whether anything is running lets the worker's final commit land
+    # in between: the snapshot still says "running" while no active row exists,
+    # which used to be reported as failed with no recorded error code
+    # (synthesised as SYNC_FAILED).
     run = latest_run(conn)
-    running = active_run(conn)
+    running = run if run is not None and run["status"] == "running" else None
     if running is not None:
         status = "running"
     elif run is None:
