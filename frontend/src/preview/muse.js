@@ -24,6 +24,7 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
   return caps?.features[kind]==='unavailable'?'这项助理服务暂不可用，请稍后重试。':'这项助理功能尚未开放。';
  }
  async function verifyCitations(message,signal){
+  if(message.kind==='chat'&&!message.reply.citations?.length)throw new Error('回复没有提供可核实引文，暂不显示答案。请打开相关原文或重新提问。');
   const sources=new Map();
   for(const citation of message.reply.citations||[]){
    let value=sources.get(citation.source_id);

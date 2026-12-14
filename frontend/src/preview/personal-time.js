@@ -2,7 +2,7 @@ import { canAccept, existingAcceptance, confirmedOverlaps, localWithOffset, vali
 import { settingsMenu } from './connection-settings.js';
 
 /** API-only personal time controller; the approved fixture renderer remains intact. */
-export function createPersonalTime({api,main,dialog,getCapabilities,getReference,getPage,heading,notify,navigate,e,icon,isFixture,isChecking=()=>false,getApiError=()=>''}){
+export function createPersonalTime({api,main,dialog,getCapabilities,getReference,getPage,heading,notify,navigate,e,icon,isFixture,isChecking=()=>false,getApiError=()=>'',inspectSaved}){
  const lifetime=new AbortController();
  let disposed=false,loading=false,loaded=false,error='',generation=0,weekOffset=0;
  let entries=[],calendarItems=[],preferences=null,draft=null,prefSaving=false,prefMessage='';
@@ -151,6 +151,7 @@ export function createPersonalTime({api,main,dialog,getCapabilities,getReference
  }
  function inspectEntry(id){
   const entry=entries.find(value=>value.id===id);if(!entry||plan?.saving)return;
+  if(inspectSaved){void inspectSaved(id);return;}
   plan={token:++planGeneration,saving:false};openDialog(label(entry.entry_type));
   dialog.querySelector('#plan-content').innerHTML=`<div class="plan-item-title">${e(entry.title)}</div><div class="plan-facts">${e(clock(entry.start_at))} — ${e(clock(entry.end_at))}<br>${e(timezone())}<br>${entry.status==='confirmed'?'已确认':'暂定'}</div><p class="quiet-note">编辑、取消与提醒将在后续接入。</p>`;
  }

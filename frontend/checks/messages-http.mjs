@@ -1,0 +1,45 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdir,writeFile } from 'node:fs/promises';
+const base=process.env.BAYMUSE_MESSAGES_APP_URL||'http://127.0.0.1:5184/';
+await mkdir('checks/artifacts',{recursive:true});
+const get=async path=>{const response=await fetch(new URL('api'+path,base));assert.equal(response.status,200);return response.json();};
+const caps=await get('/capabilities');assert.equal(caps.data_mode,'fixture');assert.equal(caps.features.notifications,'ready');
+const notes=await get('/notifications');assert.equal(notes.items.length,2);assert.ok(notes.items.every(n=>n.title.startsWith('[合成联调]')),'Only run against checks/seed-messages.py dedicated database');
+const original=notes.items.find(n=>n.item_id!==null);assert.ok(original);assert.equal(original.read_at,null,'Use a new dedicated synthetic DB for each write check');
+const beforeSchedule=await get('/schedule'),beforeReminders=await get('/reminders');
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const page=await browser.newPage({viewport:{width:1440,height:1000}}),requests=[],errors=[],checks=[];
+page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))requests.push(r.method()+' '+new URL(r.url()).pathname);});
+page.on('pageerror',error=>errors.push(error.message));
+try{
+ await page.goto(base+'#settings/notifications',{waitUntil:'networkidle'});
+ await page.waitForFunction(()=>document.querySelector('[data-messages-refresh]')?.disabled===false);
+ assert.equal(await page.locator('.notification-row').count(),notes.items.length);
+ assert.equal(await page.locator('.reminder-row').count(),beforeReminders.items.length);
+ assert.match(await page.locator('.message-center').innerText(),/合成演示数据/);
+ assert.match(await page.locator('.reminder-list').innerText(),/送达情况未知/);
+ checks.push('Actual fixture HTTP lists saved notifications/reminders with explicit data mode and unknown delivery');
+ await page.locator(`[data-message-read="${original.id}"]`).click();await page.waitForFunction(id=>!document.querySelector(`[data-message-read="${id}"]`),original.id);
+ assert.ok((await get('/notifications')).items.find(n=>n.id===original.id).read_at);
+ await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>document.querySelector('[data-messages-refresh]')?.disabled===false);
+ assert.match(await page.locator(`[data-notification-id="${original.id}"]`).innerText(),/已读/);
+ checks.push('Explicit read PATCH persists in the database and survives full page reload');
+ await page.locator(`[data-notification-id="${original.id}"] [data-message-open]`).click();await page.waitForSelector('.detail h2');
+ assert.match(await page.locator('.detail h2').innerText(),/校园创意讲座/);
+ await page.locator('[data-page=calendar]').click();await page.waitForSelector('[data-pt-action=entry]');
+ await page.locator('[data-pt-action=entry]').first().click();await page.waitForSelector('[data-schedule-review=edit]');
+ await page.locator('[data-schedule-review=edit]').click();await page.locator('#schedule-review-form [name=start]').fill('2026-12-03T19:00');await page.locator('#schedule-review-form [name=end]').fill('2026-12-03T20:30');
+ await page.locator('#schedule-review-form button[type=submit]').click();await page.waitForSelector('.schedule-change-preview');
+ assert.equal(await page.locator('.schedule-change-preview .primary').isDisabled(),true);
+ assert.deepEqual(await get('/schedule'),beforeSchedule);assert.deepEqual(await get('/reminders'),beforeReminders);
+ checks.push('Notification links reach actual item; schedule edit preview leaves stored schedules and reminders unchanged');
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:'checks/artifacts/messages-http-schedule-mobile.png',fullPage:true});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.keyboard.press('Escape');
+ await page.goto(base+'#settings/notifications',{waitUntil:'networkidle'});await page.waitForFunction(()=>document.querySelector('[data-messages-refresh]')?.disabled===false);
+ for(const theme of ['dark','light']){await page.locator(`[data-theme-choice=${theme}]`).click();await page.waitForTimeout(300);await page.screenshot({path:`checks/artifacts/messages-http-${theme}-mobile.png`,fullPage:true});}
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
+ assert.ok(requests.every(v=>v.startsWith('GET ')||v===`PATCH /api/notifications/${original.id}/read`));
+ checks.push('Desktop/mobile and existing themes work; only the one explicit read operation writes');
+ await writeFile('checks/artifacts/messages-http-results.json',JSON.stringify({passed:true,checks,requests,scope:'Dedicated synthetic database; no dispatch, SMTP, model or mailbox calls'},null,2));console.log(JSON.stringify({passed:true,checks},null,2));
+}finally{await browser.close();}

@@ -27,7 +27,7 @@ pnpm dev
 
 也可复制 `.env.example` 为本机 `.env.local` 后修改。模式变更需要重启 Vite。
 
-API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` 和 `/sync/status`、`POST /sync` 接入事项读取。仅 capabilities 返回 404 时才使用旧 `/events` 兼容链路；items 读取失败和其他非404错误直接显示，不回退旧活动或合成样例。主干目前仅把旧活动投影为 items，多类型入库未完成，页面据此说明覆盖范围，不宣称 items 完整能力已就绪。
+API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` 和 `/sync/status`、`POST /sync` 接入事项读取。仅 capabilities 返回 404 时才使用旧 `/events` 兼容链路；items 读取失败和其他非404错误直接显示，不回退旧活动或合成样例。当前主干已包含 v0.2 多类型提取入库和活动兼容投影；实际可用范围仍以当前服务 capabilities 与来源状态为准，不把合成入库通过当作真实邮箱/模型验收。
 
 支持活动、学习任务、教学变更、校园事务、一般通知的读取与分类。保持服务器排序；任务截止与活动开始分别显示；待核对、生命周期、个人状态分别处理。引文按自己的 `source_id` 打开原文，多条来源可分别查看。原文失败有独立重试，不清空有效事项；缺失引文明确提示。
 
@@ -37,7 +37,7 @@ API 模式通过 `/capabilities`、`/items`、`/items/{id}`、`/sources/{id}` �
 
 API 模式不展示固定课表、规则助理或本地演示确认。现代 items 视图可以保存关注、忽略、完成和待处理状态，成功后才更新显示；旧 events 兼容视图仍只读。当后端 `features.schedule=ready` 时，开放实际周历、手动课程/个人安排、有效活动的确认保存和个人偏好；未就绪或能力检查失败时明确禁用/报错。后端返回 fixture 时明确显示“API · 合成演示数据”，保持后端给定日期，不改为真实今天。
 
-日程保存需要明确确认，使用当前事项 revision。409 后重新读取且再次确认；已有安排不重复创建，也不直接覆盖旧版本。响应丢失时先查询日程，结果仍不明时不自动重复 POST。偏好保存失败保留编辑内容。提醒、报名、课程导入、日程编辑/取消和实际助理仍未接入。
+日程保存需要明确确认，使用当前事项 revision。409 后重新读取且再次确认；已有安排不重复创建，也不直接覆盖旧版本。响应丢失时先查询日程，结果仍不明时不自动重复 POST。偏好保存失败保留编辑内容。消息中心已接入通知/已读与提醒读取；日程编辑/取消仅提供核查与预览，保存仍关闭。提醒创建、报名和课程导入尚未接入。
 
 ## 检查
 
@@ -52,7 +52,7 @@ pnpm test:preview
 
 `check` 真正检查应用与 Vite 配置两个 TypeScript 项目。React/TypeScript 负责入口和 API 传输；`src/preview/` 的现有 JavaScript 渲染器由 React 生命周期挂载，保留原 DOM 与交互，没有 iframe。后续组件化应在视觉对照通过后逐步进行。
 
-统一入口自动启动随机本机端口的专用前端，按顺序检查后停止该进程，不占用或关闭用户的5173/5175服务。`test:controlled` 运行8组脚本、126组受控API场景；`test:preview` 运行原14组fixture预览。两者都不需要后端、真实账号或模型。浏览器优先采用 `CHROME_PATH`，其次本机标准位置Chrome，其他环境使用已安装的Playwright Chromium。Linux CI安装浏览器时另需 `pnpm exec playwright install --with-deps chromium`。
+统一入口自动启动随机本机端口的专用前端，按顺序检查后停止该进程，不占用或关闭用户的5173/5175服务。`test:controlled` 运行9组脚本、143组受控API场景；`test:preview` 运行原14组fixture预览。两者都不需要后端、真实账号或模型。浏览器优先采用 `CHROME_PATH`，其次本机标准位置Chrome，其他环境使用已安装的Playwright Chromium。Linux CI安装浏览器时另需 `pnpm exec playwright install --with-deps chromium`。
 
 检查产物在已忽略的 `checks/artifacts/`。`.github/workflows/frontend.yml` 执行锁文件安装、类型/合约/构建和上述浏览器检查；这只覆盖前端合成场景，不替代下文的实际后端HTTP联调或真实来源验收。原版视觉对照依赖另行提供的确认原型，仍为本机专项检查，不在该CI中冒称已执行。
 
@@ -73,7 +73,7 @@ API 设置页的“来源与隐私”（`#settings/sources`）现可独立读取
 - `node checks/connections.mjs`：17组受控来源状态/异常/导航/窄屏检查，包含缺失数据模式和旧快照失效，默认API前端5175。
 - `node checks/connections-http.mjs`：4组实际HTTP只读检查，需要隔离fixture后端；不会写库或触发同步。两个脚本均可用 `BAYMUSE_CONNECTION_APP_URL` 指定前端地址。
 
-Muse 的 API 前端对接代码现已加入：只在 `features.chat/recommend=ready` 时启用；来源 ID 和引文核查通过后再展示有引文的答案，建议须读取实际事项，安排沿用明确确认流程。main尚无assistant接口；B已新开默认关闭的编排PR #16，仍待审查和组合联调，因此这不代表真实问答/推荐已接通。
+Muse 的 API 前端对接代码现已加入：只在 `features.chat/recommend=ready` 时启用；来源 ID 和引文核查通过后再展示有引文的答案，建议须读取实际事项，安排沿用明确确认流程。当前主干已包含默认关闭的 assistant 编排接口，实际启用仍以服务能力为准；规则基线联调不代表真实模型已接通。
 
 `node checks/muse.mjs` 是20组受控合成检查；`node checks/muse-http.mjs` 是3组对隔离B后端的实际HTTP能力门控检查，确认助理尚未开放时正确禁用、不发POST。两个脚本可用 `BAYMUSE_MUSE_APP_URL` 指定API前端地址，默认5175。本轮通过源码一致的隔离安装完成类型检查、构建、功能与既有页面回归；结果、依赖与启动见 [MUSE_HANDOFF.md](MUSE_HANDOFF.md)。
 
@@ -86,3 +86,5 @@ API“今日”现可概览已读取事项的开始/截止、已保存安排和�
 
 - `node checks/today.mjs`：20组受控读取、日期、局部失败、跨页、个人状态联动与窄屏检查。
 - `node checks/today-http.mjs`：3组对隔离fixture后端的实际HTTP只读检查。两个脚本支持 `BAYMUSE_TODAY_APP_URL`，默认5175。
+
+消息中心、已读保存、日程核查/改期/取消预览与更正候选展示见 [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md)。新增 `checks/messages-schedule.mjs`（17组受控浏览器检查），`checks/messages-http.mjs`（4组隔离 fixture 实际 HTTP 检查，使用 `BAYMUSE_MESSAGES_APP_URL` 指定前端）。`checks/seed-messages.py` 仅创建全新专用合成库，不复用现有库；服务端派发和周期同步开关均须为0。日程写入及变更接受/拒绝仍未开放。
