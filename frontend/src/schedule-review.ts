@@ -2,9 +2,17 @@ import type { PreviewItem } from './api'
 import type { ScheduleEntry } from './personal-time'
 import { localWithOffset, validInterval } from './personal-time'
 
-// Release gate: current backend audit found revision-writeback and reminder
-// retirement defects. This batch deliberately has no PATCH/DELETE transport.
+// Backend repairs #31/#32 are merged; writes remain closed until A verifies
+// the edit/cancel flow over HTTP. This batch has no PATCH/DELETE transport.
 export const scheduleMutationsEnabled=false
+export function scheduleUpdateState(entry: ScheduleEntry,item?: PreviewItem|null) {
+  if(entry.entry_type!=='accepted_item')return 'not_applicable'
+  if(!item||item.id!==entry.item_id||!Number.isSafeInteger(entry.item_revision)||
+    (entry.item_revision??0)<1||!Number.isSafeInteger(item.revision)||(item.revision??0)<1)return 'unknown'
+  const latest=item.revision!,saved=entry.item_revision!
+  if(latest>saved)return 'pending'
+  return latest===saved?'current':'inconsistent'
+}
 export interface ScheduleDraft { title: string; start: string; end: string; offset: string; endOffset: string }
 export function prepareScheduleChange(entry: ScheduleEntry,draft: ScheduleDraft,item?: PreviewItem) {
   if(entry.status==='cancelled')throw new Error('该安排已取消，请重新读取日程')

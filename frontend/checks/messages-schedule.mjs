@@ -21,7 +21,7 @@ async function scenario(options,run,route='#settings/notifications'){
   if(path==='/api/capabilities')json={data_mode:state.mode,features:{items:'ready',schedule:'ready',notifications:state.notifications}};
   else if(path==='/api/sync/status')json={status:'idle',mode:state.syncMode,last_success_at:null,demo_reference_at:'2026-12-01T00:00:00+08:00',error:null};
   else if(path==='/api/items')json={items:[state.item||item],data_mode:state.mode};
-  else if(path==='/api/items/a1')json=state.item||item;
+  else if(path==='/api/items/a1'){status=state.itemFailure||200;json=status===200?(state.item||item):{error:{message:'ITEM_FAILURE'}};}
   else if(path==='/api/sources/s1')json={source_id:'s1',subject:'[合成] 原文',body_text:'完整合成通知。',sent_at:at};
   else if(path==='/api/preferences')json=prefs;
   else if(path==='/api/schedule')json={items:state.entries};
@@ -63,6 +63,13 @@ try{
   assert.equal(state.requests.some(value=>value.startsWith('PATCH')),false);
   await page.locator('[data-messages-unread]').check();assert.equal(await page.locator('.notification-row').count(),1);
  });results.push('Fixture identity, unread filter and channel-specific delivery semantics stay explicit; opening never marks read');
+ await scenario({notes:[note(),note('n2',{kind:'change'}),note('n3',{kind:'system'}),note('n4',{kind:'constructor'}),note('n5',{kind:'__proto__'})],reminders:[reminder('r1',{channel:'constructor',status:'__proto__'})]},async(page,state)=>{
+  assert.deepEqual(await page.locator('.notification-kind').allTextContents(),['到点提醒','事项变更','系统消息','其他消息','其他消息']);
+  assert.match(await page.locator('[data-reminder-id=r1]').innerText(),/未知渠道.*状态未知/s);
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(state.requests.some(value=>!value.startsWith('GET ')),false);
+ });results.push('Notification kinds stay distinct; unknown and prototype-like strings never impersonate supported types, channels or statuses');
  await scenario({},async(page,state)=>{
   await row(page).locator('[data-message-open]').click();await page.waitForSelector('.detail h2');
   assert.equal(await page.locator('.detail h2').innerText(),item.title);
@@ -141,6 +148,7 @@ try{
  await scenario({reminders:[reminder('r1',{schedule_id:'sch1'})]},async(page,state)=>{
   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
   assert.match(await page.locator('#plan-content').innerText(),/原确认版本 1；当前事项版本 2/);
+  assert.match(await page.locator('.schedule-update-notice').innerText(),/事项有待确认更新.*个人安排及提醒尚未更新/s);
   assert.match(await page.locator('#plan-content').innerText(),/站内消息/);
   await page.locator('[data-schedule-review=edit]').click();await page.locator('#schedule-review-form [name=start]').fill('2026-12-03T19:00');await page.locator('#schedule-review-form [name=end]').fill('2026-12-03T20:00');
   await page.locator('#schedule-review-form button[type=submit]').click();
@@ -149,6 +157,20 @@ try{
   await page.locator('[data-schedule-review=cancel]').click();assert.match(await page.locator('.schedule-change-preview').innerText(),/没有取消安排或提醒/);
   assert.equal(state.requests.some(value=>value.startsWith('PATCH')||value.startsWith('DELETE')),false);
  },'#calendar');results.push('Current schedule, item revision and reminders can be reviewed; edit/cancel previews never write');
+ for(const [revision,expected] of [[2,null],[3,/版本顺序异常/]]){
+  await scenario({entries:[{...entry,item_revision:revision}]},async(page,state)=>{
+   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
+   if(expected)assert.match(await page.locator('.schedule-update-notice').innerText(),expected);
+   else assert.equal(await page.locator('.schedule-update-notice').count(),0);
+   assert.equal(state.requests.some(value=>!value.startsWith('GET ')),false);
+  },'#calendar');
+ }
+ await scenario({itemFailure:503},async(page,state)=>{
+  await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
+  assert.match(await page.locator('.schedule-update-notice').innerText(),/暂无法核实/);
+  assert.match(await page.locator('#plan-content').innerText(),/ITEM_FAILURE/);
+  assert.equal(state.requests.some(value=>!value.startsWith('GET ')),false);
+ },'#calendar');results.push('Equal revisions avoid false update claims; reversed or unreadable current versions stay explicitly unverified without writes');
  await scenario({},async page=>{
   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');await page.locator('[data-schedule-review=edit]').click();
   await page.locator('#schedule-review-form [name=end]').fill('2026-12-02T18:00');await page.locator('#schedule-review-form button[type=submit]').click();

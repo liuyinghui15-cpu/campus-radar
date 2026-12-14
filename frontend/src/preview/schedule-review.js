@@ -1,5 +1,5 @@
 import { intervalForm, confirmedOverlaps } from '../personal-time';
-import { prepareScheduleChange } from '../schedule-review';
+import { prepareScheduleChange, scheduleUpdateState } from '../schedule-review';
 import { reminderStatus, reminderChannel, deliveryLabel } from '../notifications';
 
 /** Review-only dialog: no mutation transport until B's audited fixes land. */
@@ -18,6 +18,8 @@ export function createScheduleReview({api,dialog,e,navigate}){
   if(s.loading){content().innerHTML='<p class="quiet-note" role="status">正在读取最新日程、关联事项与提醒…</p>';return;}
   if(s.error){content().innerHTML=`<p class="pt-error" role="alert">${e(s.error)}</p>${button('refresh','重新读取')}`;return;}
   const entry=s.entry;
+  const updateState=scheduleUpdateState(entry,s.item);
+  const updateNotice=({pending:'事项有待确认更新：当前版本高于原确认版本，请核对来源和变化。个人安排及提醒尚未更新。',unknown:'暂无法核实已确认日程对应的事项版本，请重新读取或查看来源。',inconsistent:'读取到的事项版本低于原确认版本，版本顺序异常，请重新核查。'})[updateState];
   const reminders=s.reminders?`<ul class="schedule-review-reminders">${s.reminders.map(r=>`<li>${e(reminderChannel(r.channel))} · ${e(reminderStatus(r.status))} · ${e(deliveryLabel(r))}</li>`).join('')||'<li>本次没有读取到关联提醒。</li>'}</ul>`:'';
   const header=`<h3 class="plan-item-title">${e(entry.title)}</h3><p class="plan-facts">${e(time(entry.start_at))} — ${e(time(entry.end_at))}<br>${e(s.timezone)} · ${entry.status==='confirmed'?'已确认':'暂定'}</p>${entry.item_id?`<p class="quiet-note">原确认版本 ${entry.item_revision??'未知'}；${s.item?'当前事项版本 '+s.item.revision:'关联事项待核查'}。</p>${button('item','查看关联事项与来源 ↗')}`:''}${s.itemError?`<p class="pt-error" role="alert">${e(s.itemError)}</p>`:''}${s.reminderError?`<p class="pt-error" role="alert">提醒暂无法核查：${e(s.reminderError)}</p>`:''}${reminders}`;
   let panel='';
@@ -30,7 +32,7 @@ export function createScheduleReview({api,dialog,e,navigate}){
    panel+=`<section class="schedule-change-preview" aria-label="修改前后对比"><h3>修改预览</h3><dl><dt>名称</dt><dd>${e(p.title)}</dd><dt>原时间</dt><dd>${e(time(entry.start_at))} — ${e(time(entry.end_at))}</dd><dt>预览时间</dt><dd>${e(time(p.start_at))} — ${e(time(p.end_at))}</dd></dl><p class="quiet-note">${p.timeChanged?'时间发生变化。':'起止时刻相同，仅名称或时间写法可能改变。'}${overlaps.length?' 与已确认安排重叠：'+e(overlaps.map(value=>value.title).join('、')):' 个人时间覆盖未必完整，不能保证无冲突。'}</p>${p.timeChanged?'<p class="quiet-note">未来确认改期时需核查旧提醒，并重新选择提醒时间。本次只预览，不会撤销或新建提醒。</p>':''}<button class="primary" disabled>保存修改暂未开放</button></section>`;
   }
   if(s.mode==='cancel')panel=`<section class="schedule-change-preview" aria-label="取消安排预览"><h3>取消预览</h3><p>如果后续确认取消，这项个人安排将从日历移除；原事项、来源和个人完成状态仍会保留。</p><p class="quiet-note">关联提醒需要同步核查。本次没有取消安排或提醒。</p><button class="primary" disabled>确认取消暂未开放</button></section>`;
-  content().innerHTML=header+`<div class="message-actions">${button('edit','预览改期')}${button('cancel','预览取消')}${button('refresh','重新读取')}</div>`+panel+`${s.formError?`<p class="pt-error" role="alert">${e(s.formError)}</p>`:''}<p class="quiet-note">日程修改暂未开放，可以先核对和预览；这里不会保存修改、取消安排或发送提醒。</p>`;
+  content().innerHTML=header+(updateNotice?`<p class="pt-error schedule-update-notice" role="status">${e(updateNotice)}</p>`:'')+`<div class="message-actions">${button('edit','预览改期')}${button('cancel','预览取消')}${button('refresh','重新读取')}</div>`+panel+`${s.formError?`<p class="pt-error" role="alert">${e(s.formError)}</p>`:''}<p class="quiet-note">日程修改暂未开放，可以先核对和预览；这里不会保存修改、取消安排或发送提醒。</p>`;
  }
  async function open(id){
   if(disposed)return;opener=dialog.open?opener:document.activeElement;controller?.abort();controller=new AbortController();const signal=controller.signal,token=++generation;

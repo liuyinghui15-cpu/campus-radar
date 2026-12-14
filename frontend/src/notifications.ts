@@ -39,8 +39,10 @@ export function validateReminders(value: unknown): Reminder[] {
   if(new Set(items.map(item=>item.id)).size!==items.length)throw new Error('提醒列表含重复标识')
   return items
 }
-export const reminderStatus=(status: string)=>({pending:'等待处理',processing:'处理中',submitted:'已提交',failed:'处理失败',cancelled:'已取消'} as Record<string,string>)[status]||'状态未知'
-export const reminderChannel=(channel: string)=>({in_app:'站内消息',email:'邮件',web_push:'浏览器推送'} as Record<string,string>)[channel]||'未知渠道'
+const label=(values: Record<string,string>,key: string,fallback: string)=>Object.hasOwn(values,key)?values[key]:fallback
+export const notificationKind=(kind: string)=>label({reminder:'到点提醒',change:'事项变更',system:'系统消息'},kind,'其他消息')
+export const reminderStatus=(status: string)=>label({pending:'等待处理',processing:'处理中',submitted:'已提交',failed:'处理失败',cancelled:'已取消'},status,'状态未知')
+export const reminderChannel=(channel: string)=>label({in_app:'站内消息',email:'邮件',web_push:'浏览器推送'},channel,'未知渠道')
 export function deliveryLabel(reminder: Pick<Reminder,'channel'|'delivery_status'>): string {
   // Only the local notification write has a reliable receipt in the current backend.
   return reminder.channel==='in_app'&&reminder.delivery_status==='delivered'?'已写入消息中心':'送达情况未知'
