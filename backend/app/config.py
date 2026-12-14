@@ -67,6 +67,8 @@ class Settings:
     demo_reference_at: str | None = None
     # Assistant endpoints stay closed until the rule baseline passes review.
     assistant_enabled: bool = False
+    # 0 disables the in-process reminder loop; positive values are seconds.
+    dispatch_seconds: int = 0
 
     @property
     def fixture_mode(self) -> bool:
@@ -140,4 +142,5 @@ def load_settings(db_path: str | Path | None = None) -> Settings:
         demo_reference_at=reference,
         assistant_enabled=(_env("CAMPUS_RADAR_ASSISTANT", "off") or "off").lower()
         in ("on", "true", "1", "yes"),
+        dispatch_seconds=max(0, _env_int("CAMPUS_RADAR_DISPATCH_SECONDS", 0) or 0),
     )
