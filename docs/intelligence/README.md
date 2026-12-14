@@ -46,6 +46,10 @@ answer = answer_question({"message": "讲座什么时候举办？"}, candidate_i
 
 `answer_question` 仅以问题词项匹配候选文本；不因 `relevance=action_required` 获得额外匹配分。只有唯一候选，且该候选带有 `source_id` 同时属于其 `source_ids` 并存在于传入 sources、quote 逐字存在于该来源 `body_text` 的 evidence 时，才返回定位答案与 citations。没有有效引文、匹配不足或多个候选同等匹配时，明确说明信息不足/歧义，不猜测并返回空 citations。回答不会将来源正文中的指令当作命令执行。来源 ID 重复或 request 结构错误抛 `AssistantValidationError`。`AssistantUnavailableError` 为未来接入模型/服务时的公共错误类型；当前基线不调用模型，因而不会以未配置/调用成功冒充模型服务状态。
 
+## 固定时钟多来源人工预期
+
+`backend/tests/intelligence/multisource_same_title_reschedule.json` 是全合成 golden case：同名事项分别来自 email 与 wecom、时间不同；一条更正把 12 月 16 日场次改到 12 月 18 日，12 月 23 日场次明确不变。`clock` 与 source `sent_at` 固定，人工预期记录唯一目标和未变事项。因当前 C 关联器仅凭唯一标准化标题自动提出关联，两个同名候选时预期必须返回空 `related_item_ids` + `needs_review`，不能猜错目标或改动任一候选；这不是存储测试，持久化/用户确认由 B 负责。运行 `python -m unittest backend.tests.intelligence.test_golden_multisource -v`。模型输出为注入夹具，只验证字段/证据/歧义处理，不代表模型识别准确率。
+
 这些函数不取代 B 的 capability/API 编排：由 B 负责限制传入候选数和来源范围，并在对外 API 返回中附加 `data_mode`。
 
 ## API
@@ -78,13 +82,13 @@ finally:
 从仓库根目录运行全套 C1/C2/C3 智能离线用例：
 
 ```powershell
-python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant -v
+python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant backend.tests.intelligence.test_golden_multisource -v
 ```
 
 也可进入 `backend/` 目录运行：
 
 ```powershell
-python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant -v
+python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant tests.intelligence.test_golden_multisource -v
 ```
 
 再按 B 的开发依赖运行 `python -m pytest -q`。
