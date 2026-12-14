@@ -208,6 +208,23 @@ def cancel_reminder(conn: sqlite3.Connection, reminder_id: str) -> bool:
     raise ReminderConflict("only a pending or failed reminder can be cancelled")
 
 
+def cancel_for_schedule(conn: sqlite3.Connection, schedule_id: str) -> int:
+    """Cancel every unsent reminder of one schedule entry.
+
+    Single entry point for reschedules and cancellations. It does not commit so
+    the caller's surrounding transaction stays atomic.
+    """
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reminders'"
+    ).fetchone() is None:
+        return 0
+    return conn.execute(
+        "UPDATE reminders SET status = 'cancelled', updated_at = ? "
+        "WHERE schedule_id = ? AND status IN ('pending', 'failed')",
+        (utc_now_iso(), schedule_id),
+    ).rowcount
+
+
 def claim_due(
     conn: sqlite3.Connection,
     now: str | None = None,
