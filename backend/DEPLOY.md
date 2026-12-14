@@ -98,3 +98,71 @@ cd backend
 5. 长时间运行：派发循环、进程重启后的恢复
 
 未完成的项在交接与 PR 中保持“未验证”，不要写成已通过。
+
+## 8. SMTP 实发验证（授权测试收件人）
+
+**前提**：校园邮箱已开启 SMTP，使用**客户端专用密码**；`SMTP_TO` 必须是自己的测试邮箱，**不要填真实学生地址**。
+凭据只写在 `backend/.env`（已被忽略），不要提交，也不要贴到聊天/PR 里。
+
+```ini
+SMTP_HOST=smtp.exmail.qq.com
+SMTP_PORT=465
+SMTP_USER=your-account@example.edu.cn
+SMTP_PASSWORD=客户端专用密码
+SMTP_FROM=your-account@example.edu.cn
+SMTP_TO=your-test-inbox@example.com
+```
+
+### 8.1 启动隔离实例
+
+```powershell
+cd backend
+$env:CAMPUS_RADAR_MODE='fixture'
+Remove-Item Env:CAMPUS_RADAR_DB -ErrorAction SilentlyContinue
+python -m app.fixtures --db data/smtp-verify.db
+$env:CAMPUS_RADAR_DB='data/smtp-verify.db'
+$env:CAMPUS_RADAR_DISPATCH_SECONDS='15'
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8790
+```
+
+启动日志应包含：
+
+```text
+[campus-radar] reminder dispatch every 15s channels=email,in_app
+```
+
+若 `channels` 里没有 `email`，说明 `SMTP_*` 没配全，邮件提醒会一直保持 `pending`。
+
+### 8.2 触发一封提醒邮件
+
+另开窗口：
+
+```powershell
+$body = '{"item_id":"item_legacy_fixture-event-001","item_revision":1,"channel":"email","due_at":"2026-12-01T00:00:00+08:00"}'
+Invoke-RestMethod 'http://127.0.0.1:8790/api/reminders' -Method Post `
+  -ContentType 'application/json; charset=utf-8' `
+  -Body ([Text.Encoding]::UTF8.GetBytes($body))
+Start-Sleep -Seconds 20
+Invoke-RestMethod 'http://127.0.0.1:8790/api/reminders'
+```
+
+`due_at` 必须早于当前时间；未来时间的提醒不会被派发（这是 `claim_due` 的 `due_ts <= now` 约束）。
+
+### 8.3 判定标准
+
+成功：
+
+- 收件箱收到主题为 **「事项提醒」** 的邮件
+- 记录为 `status=submitted`、`delivery_status=unknown`、`attempts=1`
+- `unknown` 是**正确**结果：SMTP 接受投递不等于收件人已读
+
+失败（例如密码错误）：
+
+- `status=pending`、`attempts=1`、`next_attempt_at` 非空
+- `last_error` 形如 `MailSendError: SMTP delivery failed (SMTPAuthenticationError)`
+- 不应出现密码或服务器原文
+
+### 8.4 记录方式
+
+在交接记录中写明：是否收到、`status`、`delivery_status`、`last_error` 的异常类型，以及是否重复发送。
+**未实际执行时保持“未验证”**，不要用 fixture 或模拟 SMTP 的结果替代。
