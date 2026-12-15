@@ -19,18 +19,24 @@ CREATE TABLE IF NOT EXISTS sources (
     source_id TEXT NOT NULL UNIQUE,
     account TEXT NOT NULL,
     folder TEXT NOT NULL,
-    uidvalidity INTEGER NOT NULL,
-    uid INTEGER NOT NULL,
-    subject TEXT NOT NULL,
+    uidvalidity INTEGER NOT NULL DEFAULT 0,
+    uid INTEGER NOT NULL DEFAULT 0,
+    source_type TEXT NOT NULL DEFAULT 'email',
+    external_id TEXT NOT NULL DEFAULT '',
+    channel_label TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
     sent_at TEXT,
     received_at TEXT,
+    synced_at TEXT,
     body_text TEXT NOT NULL,
     links_json TEXT NOT NULL DEFAULT '[]',
+    coverage_note TEXT NOT NULL DEFAULT '',
+    content_hash TEXT,
     imported_at TEXT NOT NULL,
     extract_status TEXT NOT NULL DEFAULT 'pending',
     extract_error TEXT,
     extracted_at TEXT,
-    UNIQUE (account, folder, uidvalidity, uid)
+    UNIQUE (source_type, account, folder, external_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_sources_status ON sources (extract_status);
@@ -267,12 +273,14 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
     from .reminders import backup_before_reminders_upgrade
     from .change_candidates import backup_before_change_candidates_upgrade
     from .web_push import backup_before_web_push_upgrade
+    from .source_migration import backup_before_multisource_upgrade
 
     backup_before_items_upgrade(conn)
     backup_before_personal_time_upgrade(conn)
     backup_before_reminders_upgrade(conn)
     backup_before_change_candidates_upgrade(conn)
     backup_before_web_push_upgrade(conn)
+    backup_before_multisource_upgrade(conn)
     conn.executescript(SCHEMA)
     if mode is not None:
         row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()

@@ -10,7 +10,7 @@ from .store import active_run, last_success_at, latest_run
 
 B2_FEATURES = (
     "items", "schedule", "recommend", "chat", "notifications",
-    "email_push", "web_push", "wechat",
+    "email_push", "web_push", "wechat", "wecom", "website",
 )
 
 
@@ -31,6 +31,10 @@ def capabilities(settings: Settings) -> dict:
     from .web_push import push_ready
 
     features["web_push"] = "ready" if push_ready(settings) else "unavailable"
+    # The website adapter exists, but no website connection is configured in
+    # this increment; wecom/wechat still have no adapter. Never claim ready.
+    features["website"] = "unavailable"
+    features["wecom"] = "not_implemented"
     if settings.assistant_enabled:
         from .assistant_adapter import available as assistant_available
 

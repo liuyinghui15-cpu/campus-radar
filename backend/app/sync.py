@@ -21,6 +21,7 @@ from .mail.reader import ImapReader, MailReadError
 from .store import (
     active_run,
     create_run,
+    database_mode,
     finish_run,
     mark_source_failed,
     mark_source_success,
@@ -143,8 +144,9 @@ def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, in
     """Extract every pending source. Returns (items_written, failed_sources)."""
     written = 0
     failed = 0
+    data_mode = database_mode(conn)
     for row in pending_sources(conn, limit=limit):
-        mail = source_as_mail(row)
+        mail = source_as_mail(row, data_mode=data_mode)
         try:
             extractor = get_extractor()
             kind, result = classify_result(extractor(mail))

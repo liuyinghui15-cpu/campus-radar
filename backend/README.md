@@ -56,6 +56,24 @@ fixture 行标记 `account='fixture'`，`/api/events` 会返回 `mode: "fixture"
 fixture/real 默认使用不同数据库；数据库内也有模式标记，误把同一个文件指定给另一模式会拒绝启动。
 既有 `data/campus_radar.db` 可能含混合数据，先备份人工核对；本轮不自动迁移或删除旧库。
 
+## 多源接入（website / manual，CLI）
+
+冻结协议见 `docs/tasks/B_多源接入协议草案_2026-12-15.md`；本批先落统一来源存储 + website / manual 适配器：
+
+```sh
+# 真实模式：只读公开页面，稳定 URL 作为 external_id，重复抓取更新同一来源
+CAMPUS_RADAR_MODE=real CAMPUS_RADAR_DB=data/real.db python -m app.sources website https://example.edu/notice
+
+# fixture/real：本地手动导入 JSON（用于合成/联调，不称自动来源）
+CAMPUS_RADAR_MODE=fixture CAMPUS_RADAR_DB=data/manual.db python -m app.sources manual manual.json
+```
+
+- `website` 只读公开 http(s) 页面，不登录、不绕过验证；只提取可见文本与链接，脚本/样式/图片/附件不识别并写入 `coverage_note`；单页读取上限 5 MB，超出直接失败不截断。fixture 模式拒绝 website 抓取（避免真实内容冒充 fixture）。
+- `manual` 输入为消息数组或 `{messages:[...]}`，字段 `subject/body_text/links/sent_at/received_at/external_id/channel_label/coverage_note`；未给 `external_id` 时按内容哈希生成稳定 ID；只写本地 DB。
+- 旧 `sources` 表首次升级自动重建（新列 `source_type/external_id/channel_label/synced_at/coverage_note/content_hash`，通用唯一键），迁移前备份 `.pre-multisource-v03.bak`；旧邮箱 `source_id` 公式不变，迁移后 `external_id="<uidvalidity>:<uid>"`。`upsert_source(...)` 继续作为邮箱封装；`upsert_source_message(...)` 写任意来源，内容哈希变化才把 `extract_status` 重置为 pending。
+- 传给 C 的 source 现在带 `source_type/data_mode/channel_label/external_id/synced_at/coverage_note`；`process_pending` 从数据库模式补 `data_mode`。
+- `capabilities` 新增 `website`（当前 `unavailable`，尚无已配置连接）与 `wecom`（`not_implemented`）；`wechat` 仍为 `not_implemented`。`/api/sources/{id}` 追加新字段并保留旧字段；`GET /api/connections` 本批仍只报告邮箱，website/manual 的同步选择/连接状态下一批接。
+
 ## 真实只读读一封邮件（CLI）
 
 ```sh
@@ -99,10 +117,10 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `DELETE /api/web-push/subscriptions/{id}` | 204 幂等（不存在也 204）；删除后同 endpoint 再提交会新建记录 |
 | `GET /api/events` | `q`（名称/地点不区分大小写子串）、`category`（精确）、`from`（含）、`to`（不含），返回 `{items,total,last_sync_at,mode,demo_reference_at}` |
 | `GET /api/events/{id}` | 单个活动，未找到 404 |
-| `GET /api/sources/{source_id}` | 来源邮件：主题、`sent_at`、`received_at`、**完整** `body_text`、`links` |
-| `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动 |
+| `GET /api/sources/{source_id}` | 来源：旧字段（主题、`sent_at`、`received_at`、**完整** `body_text`、`links`）保留，追加 `source_type/external_id/channel_label/synced_at/coverage_note/data_mode` |
+| `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动（本批仍仅邮箱） |
 | `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id}` |
-| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；`web_push` 在 VAPID 配置完整且 `pywebpush` 可用时为 `ready`，否则 `unavailable`；recommend、chat、email_push、wechat 为 `not_implemented` |
+| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；`web_push` 在 VAPID 配置完整且 `pywebpush` 可用时为 `ready`，否则 `unavailable`；`website` 为 `unavailable`、`wecom` 为 `not_implemented`；recommend、chat、email_push、wechat 为 `not_implemented` |
 | `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 | `POST /api/assistant/recommend` | `{query,window_start?,window_end?,max_results?}` → `{data_mode,suggestions,warnings}`；仅使用本地 `items` 候选，不写入任何表 |
 | `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文**或主题** |
