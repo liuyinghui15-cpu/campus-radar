@@ -14,7 +14,7 @@ _SCHEMA = {
         "due_at": "ISO8601 Asia/Shanghai or null", "venue": "string or null",
         "eligibility_text": "string or null", "action_url": "original URL or null",
         "review_status": "ready|needs_review", "review_reasons": ["string"],
-        "evidence": [{"source_id": "input source_id", "field": "field name", "quote": "verbatim body excerpt"}],
+        "evidence": [{"source_id": "input source_id", "field": "supported item field name (for example title, summary, start_at, venue)", "quote": "verbatim excerpt copied from body_text or subject"}],
         "change_info": "null or {change_type:update|cancellation, related_item_ids:[], reasons:[string]} (unlinked candidate only)",
     }],
     "warnings": [],
@@ -37,7 +37,9 @@ def build_prompt(source: dict[str, Any]) -> str:
         "or URL. Keep unknown values null. Parse relative dates only against sent_at; "
         "if absent or ambiguous, keep the date null and explain in review_reasons. "
         "Keep start_at, end_at, and due_at independent; do not invent a duration. "
-        "Use Asia/Shanghai ISO8601 offsets. Include exact evidence quotes copied from body_text. "
+        "Use Asia/Shanghai ISO8601 offsets. Include exact evidence quotes copied from body_text or subject. "
+        "For evidence.field use supported item field names such as title, summary, start_at, venue; "
+        "never use body_text or subject as the field value. "
         "For changes/cancellations set change_info only as an unlinked candidate with "
         "related_item_ids empty. Return JSON only matching this shape:\n"
         + json.dumps(_SCHEMA, ensure_ascii=False)

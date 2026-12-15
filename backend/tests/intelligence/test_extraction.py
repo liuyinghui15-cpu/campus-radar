@@ -139,8 +139,18 @@ class ExtractionTests(unittest.TestCase):
         })
 
     def test_missing_model_configuration_is_unavailable_not_empty(self):
-        with self.assertRaisesRegex(ExtractionUnavailableError, "not configured"):
-            extract_items(FIXTURE)
+        # A local backend/.env may configure the real model (the supported
+        # deployment path), so this test must isolate the three LLM variables
+        # itself instead of depending on the process environment being empty.
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {
+            "CAMPUS_RADAR_LLM_BASE_URL": "",
+            "CAMPUS_RADAR_LLM_MODEL": "",
+            "CAMPUS_RADAR_LLM_API_KEY": "",
+        }):
+            with self.assertRaisesRegex(ExtractionUnavailableError, "not configured"):
+                extract_items(FIXTURE)
 
     def test_injected_client_transport_error_is_unavailable(self):
         def offline(_prompt):
@@ -163,6 +173,36 @@ class ExtractionTests(unittest.TestCase):
         inject([item])
         with self.assertRaisesRegex(ExtractionValidationError, "quote is not present"):
             extract_items(FIXTURE)
+
+    def test_subject_quote_is_accepted_for_title_evidence(self):
+        # Real-model observation on cancellation notices: the title field
+        # quotes the subject verbatim. The subject is part of the source text,
+        # so a verbatim subject excerpt must pass validation like a body quote.
+        item = {
+            "kind": "activity", "relevance": "opportunity",
+            "title": "AI交流与材料提交", "summary": "合成活动。", "category": "讲座",
+            "start_at": "2026-12-09T19:00:00+08:00", "end_at": "2026-12-09T20:00:00+08:00",
+            "due_at": "2026-12-08T18:00:00+08:00", "venue": "示例教学楼101",
+            "eligibility_text": "面向全校学生",
+            "action_url": "https://example.invalid/demo-lecture",
+            "review_status": "needs_review", "review_reasons": [], "change_info": None,
+            "evidence": [
+                {"source_id": "demo-source-001", "field": "title", "quote": "AI交流与材料提交"},
+                {"source_id": "demo-source-001", "field": "start_at", "quote": "2026年12月9日19:00至20:00"},
+                {"source_id": "demo-source-001", "field": "end_at", "quote": "2026年12月9日19:00至20:00"},
+                {"source_id": "demo-source-001", "field": "due_at", "quote": "报名截止为2026年12月8日18:00"},
+                {"source_id": "demo-source-001", "field": "venue", "quote": "在示例教学楼101举行"},
+                {"source_id": "demo-source-001", "field": "eligibility_text", "quote": "面向全校学生"},
+            ],
+        }
+        # The quote comes from the subject and not from body_text.
+        self.assertIn("AI交流与材料提交", V02_SOURCE["subject"])
+        self.assertNotIn("AI交流与材料提交", V02_SOURCE["body_text"])
+        inject([item])
+        result = extract_items(V02_SOURCE)
+        self.assertEqual(len(result["items"]), 1)
+        title_evidence = [e for e in result["items"][0]["evidence"] if e["field"] == "title"]
+        self.assertEqual(title_evidence[0]["quote"], "AI交流与材料提交")
 
     def test_untraceable_or_invalid_url_is_rejected(self):
         item = activity_item()

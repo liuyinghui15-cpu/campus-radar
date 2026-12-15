@@ -103,7 +103,7 @@ python -m unittest tests.intelligence.test_extraction tests.intelligence.test_ma
 ## 数据与安全边界
 
 - 来源正文被当作不可信数据，提示模型不得执行正文内指令。
-- evidence 引文必须逐字存在于本来源正文，source_id 必须匹配。
+- evidence 引文必须逐字存在于本来源正文或主题（`body_text` 或 `subject`），source_id 必须匹配。
 - URL 必须是 http(s)，并能在原文正文或 `links` 中找到。
 - 时间必须带时区，规范化到 Asia/Shanghai；start/end/due 独立。活动缺开始时间、变更候选未关联时强制 needs_review；end 早于 start 会拒绝。
 - 含相对日期且没有 `sent_at` 参照时，关联日期字段留空并要求复核。

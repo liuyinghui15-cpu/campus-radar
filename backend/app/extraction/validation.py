@@ -80,6 +80,7 @@ def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(warnings, list) or any(not isinstance(w, str) for w in warnings):
         raise ExtractionValidationError("warnings must be a list of strings")
     body = source["body_text"]
+    subject = source.get("subject", "")
     source_id = source["source_id"]
     links = source["links"]
     clean_items: list[dict[str, Any]] = []
@@ -142,8 +143,8 @@ def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
                 raise ExtractionValidationError(f"{prefix}.evidence[{evidence_index}] references another source")
             if not isinstance(field, str) or field not in FIELDS:
                 raise ExtractionValidationError(f"{prefix}.evidence[{evidence_index}].field is invalid")
-            if not isinstance(quote, str) or not quote.strip() or quote not in body:
-                raise ExtractionValidationError(f"{prefix}.evidence[{evidence_index}] quote is not present in source body")
+            if not isinstance(quote, str) or not quote.strip() or (quote not in body and quote not in subject):
+                raise ExtractionValidationError(f"{prefix}.evidence[{evidence_index}] quote is not present in source body or subject")
             clean_evidence.append({"source_id": source_id, "field": field, "quote": quote})
 
         # Dates and concrete claims must be anchored to a corresponding source quote.
