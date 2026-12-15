@@ -52,7 +52,7 @@ pnpm test:preview
 
 `check` 真正检查应用与 Vite 配置两个 TypeScript 项目。React/TypeScript 负责入口和 API 传输；`src/preview/` 的现有 JavaScript 渲染器由 React 生命周期挂载，保留原 DOM 与交互，没有 iframe。后续组件化应在视觉对照通过后逐步进行。
 
-统一入口自动启动随机本机端口的专用前端，按顺序检查后停止该进程，不占用或关闭用户的5173/5175服务。`test:controlled` 运行9组脚本、145组受控API场景；`test:preview` 运行原14组fixture预览。两者都不需要后端、真实账号或模型。浏览器优先采用 `CHROME_PATH`，其次本机标准位置Chrome，其他环境使用已安装的Playwright Chromium。Linux CI安装浏览器时另需 `pnpm exec playwright install --with-deps chromium`。
+统一入口自动启动随机本机端口的专用前端，按顺序检查后停止该进程，不占用或关闭用户的5173/5175服务。`test:controlled` 运行9组脚本、143组受控API场景；`test:preview` 运行原14组fixture预览。两者都不需要后端、真实账号或模型。浏览器优先采用 `CHROME_PATH`，其次本机标准位置Chrome，其他环境使用已安装的Playwright Chromium。Linux CI安装浏览器时另需 `pnpm exec playwright install --with-deps chromium`。
 
 检查产物在已忽略的 `checks/artifacts/`。`.github/workflows/frontend.yml` 执行锁文件安装、类型/合约/构建和上述浏览器检查；这只覆盖前端合成场景，不替代下文的实际后端HTTP联调或真实来源验收。原版视觉对照依赖另行提供的确认原型，仍为本机专项检查，不在该CI中冒称已执行。
 
@@ -87,4 +87,6 @@ API“今日”现可概览已读取事项的开始/截止、已保存安排和�
 - `node checks/today.mjs`：20组受控读取、日期、局部失败、跨页、个人状态联动与窄屏检查。
 - `node checks/today-http.mjs`：3组对隔离fixture后端的实际HTTP只读检查。两个脚本支持 `BAYMUSE_TODAY_APP_URL`，默认5175。
 
-消息中心、已读保存、日程核查/改期/取消预览与更正候选展示见 [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md)。新增 `checks/messages-schedule.mjs`（19组受控浏览器检查），`checks/messages-http.mjs`（4组隔离 fixture 实际 HTTP 检查，使用 `BAYMUSE_MESSAGES_APP_URL` 指定前端）。`checks/seed-messages.py` 仅创建全新专用合成库，不复用现有库；服务端派发和周期同步开关均须为0。日程写入及变更接受/拒绝仍未开放。
+消息中心、已读保存、日程核查与更正候选展示见 [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md)。`checks/messages-schedule.mjs` 为19组受控浏览器检查；`checks/messages-http.mjs` 为4组隔离 fixture 实际 HTTP 检查，使用 `BAYMUSE_MESSAGES_APP_URL` 指定前端。`checks/seed-messages.py` 仅创建全新专用合成库，不复用现有库；服务端派发和周期同步开关均须为0。
+
+2026-12-15 增加显式确认的日程编辑/取消：提交前重读，响应后核查，不确定结果只查询。事项版本不一致的修改仍只预览，接受/拒绝来源变更及新提醒设置仍未开放。`checks/schedule-mutations.mjs` 为新增17组受控浏览器检查，已加入统一入口；`checks/schedule-http.mjs` 为6组专用合成库实际 HTTP 检查（`BAYMUSE_SCHEDULE_APP_URL`），每次用 `checks/seed-schedule.py` 新建数据库。详情与后端剩余边界见 [SCHEDULE_HANDOFF.md](SCHEDULE_HANDOFF.md)。
