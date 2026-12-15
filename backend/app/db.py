@@ -176,6 +176,22 @@ CREATE TABLE IF NOT EXISTS notifications (
     read_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications (created_at);
+
+CREATE TABLE IF NOT EXISTS change_candidates (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL,
+    notice_item_revision INTEGER NOT NULL,
+    change_type TEXT NOT NULL,
+    related_item_ids_json TEXT NOT NULL DEFAULT '[]',
+    reasons_json TEXT NOT NULL DEFAULT '[]',
+    review_status TEXT NOT NULL DEFAULT 'needs_review',
+    status TEXT NOT NULL DEFAULT 'pending',
+    result_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_change_candidates_item ON change_candidates (item_id);
 """
 
 
@@ -234,10 +250,12 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
     from .item_migration import backup_before_items_upgrade, migrate_legacy_events
     from .personal_time import backup_before_personal_time_upgrade
     from .reminders import backup_before_reminders_upgrade
+    from .change_candidates import backup_before_change_candidates_upgrade
 
     backup_before_items_upgrade(conn)
     backup_before_personal_time_upgrade(conn)
     backup_before_reminders_upgrade(conn)
+    backup_before_change_candidates_upgrade(conn)
     conn.executescript(SCHEMA)
     if mode is not None:
         row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()

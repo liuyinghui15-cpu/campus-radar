@@ -80,8 +80,9 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 
 | 接口 | 说明 |
 |---|---|
-| `GET /api/items` / `GET /api/items/{id}` | v0.2 事项查询：活动、学习任务等已可由 `extract_items` 入库；列表支持 `kind`、`relevance`、`user_status`、`q`、`from`、`to`、`include_inactive` |
+| `GET /api/items` / `GET /api/items/{id}` | v0.2 事项查询：活动、学习任务等已可由 `extract_items` 入库；列表支持 `kind`、`relevance`、`user_status`、`q`、`from`、`to`、`include_inactive`；每条追加 `change_candidate`（候选类型/目标/状态、`acceptable`、取消的只读 `impact_preview` 与 `impact_token`），`change_info` 保持兼容 |
 | `PATCH /api/items/{id}/user-status` | `{user_status}`，允许 undecided/interested/ignored/completed；旧活动同步更新旧状态，来源 revision 不因用户操作变化 |
+| `POST /api/items/{id}/change-decision` | `{candidate_id,decision,item_revision,impact_token?}` → `{candidate,results}`；accept update 合并进唯一同 kind 目标并删除通知项（返回 `merged_into`），不复制 evidence、不自动确认日程；accept cancellation 原子取消目标/关联日程/pending-failed 提醒（保留 submitted/processing、原通知与个人状态）；同决策重放返回首次响应，过期 revision/反向决策 409，取消的影响快照变化 409 `IMPACT_CHANGED` 并返回新预览 |
 | `GET/PATCH /api/preferences` | 读取/部分更新单用户偏好；校验时区、可用日期区间、安静时段和通勤缓冲 |
 | `GET /api/schedule` | 按 `from`/`to`（含区间重叠）查询手动课程、个人时间和已确认事项 |
 | `POST /api/schedule` | 创建带明确起止时间的 `course`/`personal`/`accepted_item`；accepted_item 校验当前 item revision；B2 不接收 reminders |
@@ -106,7 +107,9 @@ assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回
 
 提醒只做持久化：`delivery_status` 在无发送器时为 `unknown`。幂等键为 `item/schedule/revision/channel/due_at`；**只有 `due_at` 已到且不在退避窗口内**的提醒才会被领取，未来提醒不会被提前派发；失败按 1/5/15/60/180 分钟退避，5 次后置 `failed` 并**不再领取**；投递中途抛异常会回滚该次写入再进入退避；重启时 `processing` 回到 `pending` 并保留「结果未知」语义。邮件发送成功后仍为 `unknown`（SMTP 接受 ≠ 已读）。
 
-变更通知：来源内容变化使 `items.revision` 递增时，在同一事务里写一条 `kind=change` 消息中心记录（ID 为 `ntf_change_<item_id>_r<revision>`，重复读取或重试不会生成第二条）。正文只列用户可见字段（标题、类型、时间、地点、参与条件、链接、摘要、审核状态）的「旧值 → 新值」，最多 4 项，摘要按 60 字截断；仅内部字段（证据引文、复核理由、变更候选）变化时仍升版本但**不**通知，避免同一事实的重复提取刷屏。已确认日程不会被静默改写：`schedule_entries` 保留自己的标题与时间，A 可用 `schedule.item_revision < items.revision` 判断存在待确认的更新；确认新版本时作废旧版本未发送提醒已实现，自动改写行程标题/时间与「待确认更新」闭环仍属下一批。
+变更通知：来源内容变化使 `items.revision` 递增时，在同一事务里写一条 `kind=change` 消息中心记录（ID 为 `ntf_change_<item_id>_r<revision>`，重复读取或重试不会生成第二条）。正文只列用户可见字段（标题、类型、时间、地点、参与条件、链接、摘要、审核状态、生命周期状态）的「旧值 → 新值」，最多 4 项，摘要按 60 字截断；仅内部字段（证据引文、复核理由、变更候选）变化时仍升版本但**不**通知，避免同一事实的重复提取刷屏。已确认日程不会被静默改写：`schedule_entries` 保留自己的标题与时间，A 可用 `schedule.item_revision < items.revision` 判断存在待确认的更新；确认新版本时作废旧版本未发送提醒已实现，自动改写行程标题/时间与「待确认更新」闭环仍属下一批。
+
+变更候选：同步在 `save_items_for_source` 后为来源内事项调用 C 的 `suggest_item_links(draft, candidates)`（候选集：显式 ID 优先 + 同 kind active，按标题精确匹配/时间接近/最近更新排序，上限 20，传 8 个字段；输出 ID 必须 ⊆ 候选集，只收 update/cancellation；C 不可用/失败不改已有候选、不把来源标 failed，只写服务端日志）。候选存 `change_candidates`（确定性 ID 含通知项 revision；pending→accepted/rejected/superseded；已决策不被重同步覆盖），首次加表前备份 `.pre-change-candidates-v03.bak`。`GET` 的 `change_candidate.acceptable` 要求单一、同 kind、active 目标（update 还要求通知项未被日程引用）；取消的 `impact_preview` 列出将取消的日程与 pending/failed 提醒（日程关联 + 事项级，提醒按 id 去重），`impact_token` 绑定完整对象集合（非仅数量）。决策接口在单个 `BEGIN IMMEDIATE` 事务内按固定顺序检查、先处理重放；取消接受时重算影响，不一致返回 409 `IMPACT_CHANGED` 与新预览且无副作用；update 接受不复制 evidence（目标 evidence 清空、来源保留）、合并来源与通知指向目标并删除通知项；cancellation 接受只作废 pending/failed 提醒、保留 submitted/processing，事项级提醒仅在 cancellation 作废；reject 只改候选状态。详见 `docs/tasks/B_变更候选接受拒绝_协议草案_2026-12-15.md`。
 
 B2 第四批把 C 的 `extract_items` 接入同步：活动、学习任务等统一进入 `items`，活动同时以**相同 ID** 投影到旧 `events`，因此 `/api/events` 继续可用且不会产生重复的 `item_legacy_*`。事项 ID 由来源与候选序号稳定生成，重复同步更新同一行；`revision` 只在来源内容变化时递增，用户状态变化不会改版本。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 属另一分支，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
 在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；

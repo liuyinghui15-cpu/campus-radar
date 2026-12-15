@@ -39,6 +39,12 @@ REVIEW_LABELS = {
     "ready": "已整理",
     "needs_review": "待核对",
 }
+LIFECYCLE_LABELS = {
+    "active": "进行中",
+    "cancelled": "已取消",
+    "ended": "已结束",
+    "unknown": "未知",
+}
 
 # Fields worth telling the user about, in reading order. Internal columns
 # (evidence/review reasons/change info) are intentionally absent.
@@ -55,6 +61,7 @@ _VISIBLE_FIELDS = (
     ("action_url", "链接"),
     ("summary", "摘要"),
     ("review_status", "审核状态"),
+    ("lifecycle_status", "状态"),
 )
 
 _MAX_VALUE = 60
@@ -70,6 +77,8 @@ def _shown(field: str, value: Any) -> str:
         return RELEVANCE_LABELS.get(str(value), str(value))
     if field == "review_status":
         return REVIEW_LABELS.get(str(value), str(value))
+    if field == "lifecycle_status":
+        return LIFECYCLE_LABELS.get(str(value), str(value))
     text = " ".join(str(value).split())
     if len(text) > _MAX_VALUE:
         text = text[:_MAX_VALUE] + "…"
