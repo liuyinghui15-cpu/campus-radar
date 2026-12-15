@@ -172,5 +172,5 @@ export function createPersonalTime({api,main,dialog,getCapabilities,getReference
  dialog.addEventListener('submit',event=>{if(event.target.id==='pt-manual'){event.preventDefault();if(event.target.reportValidity())void save(event.target);}},{signal:lifetime.signal});
  dialog.addEventListener('cancel',event=>{if(plan?.saving)event.preventDefault();},{signal:lifetime.signal});
  dialog.addEventListener('close',()=>{planGeneration++;plan=null;dialog.querySelector('[data-close=plan]').disabled=false;if(opener?.isConnected)opener.focus({preventScroll:true});else main.focus({preventScroll:true});},{signal:lifetime.signal});
- return {renderPage,preview,canPreview:item=>ready()&&canAccept(item),isSaving:()=>Boolean(plan?.saving),dispose:()=>{disposed=true;generation++;planGeneration++;lifetime.abort();}};
+ return {renderPage,preview,refresh(){generation++;loading=false;loaded=false;void load();},canPreview:item=>ready()&&canAccept(item),isSaving:()=>Boolean(plan?.saving),dispose:()=>{disposed=true;generation++;planGeneration++;lifetime.abort();}};
 }

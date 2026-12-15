@@ -238,7 +238,7 @@ function openLetter(button,index,face){
  later(()=>{flight.classList.add('opened');document.querySelector('.letter-detail').focus({preventScroll:true});},face==='back'?1040:900);
 }
 const letterDialog=document.querySelector('#letter-dialog'),planDialog=document.querySelector('#plan-dialog');
-const scheduleReview=createScheduleReview({api,dialog:planDialog,e,navigate});
+const scheduleReview=createScheduleReview({api,dialog:planDialog,e,navigate,onChanged:()=>personalTime.refresh()});
 const personalTime=createPersonalTime({api,main,dialog:planDialog,inspectSaved:id=>scheduleReview.open(id),getCapabilities:()=>capabilities,getReference:()=>snapshot?.demo_reference_at||new Date().toISOString(),getPage:()=>state.page==='settings'&&state.settingsSection!=='preferences'?state.settingsSection:state.page,heading:title=>pageHeading('',title,''),notify:toast,navigate,e,icon,isFixture:()=>snapshot?.mode==='fixture',isChecking:()=>apiLoading,getApiError:()=>apiError});
 const reminderControls=apiMode?createReminderControls({api,e,onChanged:()=>messageCenter.refresh(),openItem:id=>openTodayInbox(id)}):null;
 const messageCenter=createMessageCenter({api,main,e,heading:title=>pageHeading('',title,''),openItem:id=>openTodayInbox(id),openReminders:id=>reminderControls?.open(id)});
@@ -249,12 +249,12 @@ function openTodayInbox(id){state.query='';state.filter='全部';state.statusFil
 const today=createToday({api,main,e,icon,openItem:id=>openTodayInbox(id),openInbox:()=>openTodayInbox(),statusEpoch:()=>userStatuses.epoch(),reconcileItems:(items,epoch)=>items.map(item=>userStatuses.ingest(item,epoch)),applyCurrentStatus:items=>items.map(item=>({...item,userStatus:userStatuses.view(item.id).status??undefined}))});
 document.querySelector('.skip')?.addEventListener('click',event=>{event.preventDefault();main.focus();},{signal:lifecycle.signal});
 
-document.querySelector('[data-close=letter]').onclick=()=>letterDialog.close();document.querySelector('[data-close=plan]').onclick=()=>{if(!apiMode||!personalTime.isSaving())planDialog.close();};
+document.querySelector('[data-close=letter]').onclick=()=>letterDialog.close();document.querySelector('[data-close=plan]').onclick=()=>{if(!apiMode||(!personalTime.isSaving()&&!scheduleReview.isSaving()))planDialog.close();};
 document.querySelector('.letter-detail').onclick=()=>{letterDialog.close();state.query='';state.filter='全部';state.statusFilter='全部状态';navigate(`#inbox/${letterId}`);};
 letterDialog.addEventListener('click',event=>{if(event.target===letterDialog)letterDialog.close();});
 letterDialog.addEventListener('close',()=>{letterTimers.forEach(clearTimeout);letterTimers=[];lastLetter?.focus({preventScroll:true});});
 planDialog.addEventListener('close',()=>planOpener?.isConnected&&planOpener.focus({preventScroll:true}));
-planDialog.addEventListener('click',event=>{if(event.target!==planDialog)return;if(apiMode&&personalTime.isSaving())return;const r=planDialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)planDialog.close();});
+planDialog.addEventListener('click',event=>{if(event.target!==planDialog)return;if(apiMode&&(personalTime.isSaving()||scheduleReview.isSaving()))return;const r=planDialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)planDialog.close();});
 main.addEventListener('click',async event=>{
  const target=event.target.closest('button');if(!target)return;
  if(target.hasAttribute('data-status-action')){const id=target.dataset.statusId;if(detailItem?.id===id){if(target.dataset.statusAction==='retry')void userStatuses.retry(id);else if(target.dataset.statusAction==='verify')void userStatuses.verify(id);}}

@@ -1,6 +1,12 @@
 # 消息中心与日程核查交接
 
-2026-12-15 后续提醒设置：#39/#41 已合并（main c2f75ce）；A 在独立 `codex/ui-reminder-controls-v04` 增加事项详情/消息中心的提醒设置与单条取消入口。26组受控和6组实际合成 HTTP 通过，详见 [REMINDER_SETTINGS_HANDOFF.md](REMINDER_SETTINGS_HANDOFF.md)。#40 的日程编辑另在 d938a46 等待新 head 复审；本分支不覆盖它。以下“不会创建/撤销提醒”等描述是原批次范围。
+2026-12-15 当前：#39/#41/#40 已按对应 head 的队友批准合并（main 90b1183）。本分支保留日程编辑/取消并新增事项详情与消息中心提醒设置/单条取消，详见 [REMINDER_SETTINGS_HANDOFF.md](REMINDER_SETTINGS_HANDOFF.md)。以下待审/只读状态是早前批次。
+
+
+2026-12-15 整合更新：#39 已获 B 当前 head 批准并合并；#41 已由 A 独立核查、正式批准并合并（main c2f75ce）。#40 合入这份主干后保留消息类型与更新提示；19组消息、17组日程和6组实际合成 HTTP 复测通过，等待整合后新 head 复审。以下较早状态为历史快照。
+
+
+2026-12-15 后续：A 在独立 `codex/ui-schedule-mutations-v04` 接通明确确认的日程编辑/取消，详见 [SCHEDULE_HANDOFF.md](SCHEDULE_HANDOFF.md)。下面“日程修改/取消仅预览”描述的是 #34 原交付；新批次仍保留事项版本不一致时修改只预览的门控，并保留消息中心原有行为。#39 `d7e09cd` 的标签/更新提示仍待 B/C 复审，原分支未修改。
 
 更新：2026-12-14。A：刘颖辉。基于 main `f7b3dd7`，分支 `codex/ui-notifications-schedule-v03`。只修改 frontend，不改变共享契约、后端或 C 模块。原首页、导航层级、字体、摄影信封及深浅主题沿用已确认视觉基线。
 
