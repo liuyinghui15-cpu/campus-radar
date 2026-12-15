@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from email.message import EmailMessage
+from pathlib import Path
 
 from app.mail.reader import html_to_text, parse_message
 
@@ -60,3 +64,29 @@ def test_html_to_text_keeps_urls_and_drops_markup():
     assert "你好" in text and "世界" in text
     assert "<div>" not in text
     assert links == ["https://a.example/1"]
+
+
+def test_parse_message_imports_its_own_policy_in_a_fresh_interpreter():
+    """Regression: parse_message used email.policy without importing it.
+
+    In the test session another library had already imported email.policy, so
+    the AttributeError only appeared on a real sync whose worker thread was the
+    first code to parse a message. A fresh interpreter must import it itself.
+    """
+    backend = Path(__file__).resolve().parents[1]
+    code = (
+        "from app.mail.reader import parse_message\n"
+        "raw = b'Subject: hello\\r\\n\\r\\nbody text'\n"
+        "parsed = parse_message(raw, uid=1, uidvalidity=1, internaldate=None)\n"
+        "print(parsed.subject, parsed.body_text)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=backend,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "CAMPUS_RADAR_MODE": "fixture"},
+    )
+    assert result.returncode == 0, result.stderr[-800:]
+    assert "hello" in result.stdout and "body text" in result.stdout
