@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-15｜SMTP 实发验收（校园企业微信邮箱通道）
+
+- 按 `DEPLOY.md` 第 8 节在隔离 fixture 实例上完成**真实发信**。`backend/.env`（不入库）配置校园企业微信邮箱 SMTP：`smtp.exmail.qq.com:465` + 客户端专用密码（学校域名 MX 为 `mxbiz*.qq.com`，确认为腾讯企业邮），`SMTP_TO` 用同一个测试邮箱。
+- 隔离实例：专用临时库（验证后已删除）、`CAMPUS_RADAR_MODE=fixture`、`CAMPUS_RADAR_DISPATCH_SECONDS=15`、`CAMPUS_RADAR_SYNC_SECONDS=0`；启动日志为 `reminder dispatch every 15s channels=email,in_app`。
+- `POST /api/reminders`（`item_legacy_fixture-event-001`、`item_revision=1`、`channel=email`、过期 `due_at`）→ 一轮派发后 `status=submitted`、`delivery_status=unknown`、`attempts=1`、`last_error` 为空；收件箱实际收到主题「事项提醒」的邮件，仅 1 封、无重复。
+- 结论：**真实 SMTP 实发（认证 + 投递 + 状态记录）通过**。`delivery_status=unknown` 仍正确（SMTP 接受投递 ≠ 收件人已读）；本次只验证了成功路径与单次派发。
+- **仍未验证**：真实失败路径（错误凭据/限流重试）、长时间运行与限流、真实邮箱读取（IMAP/TLS）、真实模型、Web Push、多源接入。发送用的是校园企业微信邮箱通道（非个人 QQ 邮箱）；凭据只在 `backend/.env`，未进入仓库或日志。
+
+---
+
 ## 2026-12-15｜确认新版本时作废旧版本提醒（独立分支）
 
 - 分支 `fix/stale-reminders-on-revision`，基于 `main` `c32d31f`（含 #36 变更通知）。
