@@ -1,0 +1,370 @@
+{
+  "case_id": "cross-source-extract-and-match",
+  "clock": "2026-12-15T12:00:00+08:00",
+  "description": "Frozen #53 protocol: sources from multiple source_types (wechat/wecom/website/email) flow through normalize_source -> extract_items -> suggest_item_links. Verifies normalize compatibility (source_type/data_mode preserved, empty subject allowed), extraction invariants per source type (verbatim quotes from body_text, URL traced to links), and cross-source candidate linking with ambiguity safety. All inputs synthetic; model outputs are injected fixtures.",
+  "sources": [
+    {
+      "source_id": "wechat-task-short",
+      "source_type": "wechat",
+      "subject": "",
+      "sent_at": "2026-12-15T10:00:00+08:00",
+      "received_at": "2026-12-15T10:01:00+08:00",
+      "body_text": "同学你好，数据结构作业的提交截止时间改为12月20日23:59，请在课程平台按时提交。",
+      "links": [],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "website-open-day",
+      "source_type": "website",
+      "subject": "[官网] 计算中心开放日报名",
+      "sent_at": "2026-12-15T08:00:00+08:00",
+      "received_at": "2026-12-15T08:05:00+08:00",
+      "body_text": "计算中心开放日将于2026年12月24日09:30开始，地点为计算中心大楼一层展厅。报名请通过 https://cc.example.edu/open-day 页面提交，名额有限。",
+      "links": [
+        "https://cc.example.edu/open-day"
+      ],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "email-lecture-original",
+      "source_type": "email",
+      "subject": "[合成] 数据科学前沿讲座安排",
+      "sent_at": "2026-12-14T09:00:00+08:00",
+      "received_at": "2026-12-14T09:01:00+08:00",
+      "body_text": "[合成] 数据科学前沿讲座将于2026年12月18日14:00至16:00在理学院报告厅举行。",
+      "links": [],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "wecom-lecture-cancel",
+      "source_type": "wecom",
+      "subject": "[企业微信] 数据科学前沿讲座取消通知",
+      "sent_at": "2026-12-16T08:00:00+08:00",
+      "received_at": "2026-12-16T08:01:00+08:00",
+      "body_text": "原定2026年12月18日14:00至16:00的数据科学前沿讲座因讲师行程调整取消举办，后续安排另行通知。",
+      "links": [],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "email-forum-original",
+      "source_type": "email",
+      "subject": "[合成] 湾区创新论坛安排",
+      "sent_at": "2026-12-14T10:00:00+08:00",
+      "received_at": "2026-12-14T10:01:00+08:00",
+      "body_text": "[合成] 湾区创新论坛将于2026年12月19日13:30至15:30在创新中心举行。",
+      "links": [],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "wecom-forum-copy",
+      "source_type": "wecom",
+      "subject": "[企业微信] 湾区创新论坛安排",
+      "sent_at": "2026-12-14T11:00:00+08:00",
+      "received_at": "2026-12-14T11:01:00+08:00",
+      "body_text": "湾区创新论坛将于2026年12月19日13:30至15:30在创新中心举行，欢迎报名参加。",
+      "links": [],
+      "data_mode": "fixture"
+    },
+    {
+      "source_id": "wecom-forum-cancel",
+      "source_type": "wecom",
+      "subject": "[企业微信] 湾区创新论坛取消通知",
+      "sent_at": "2026-12-16T09:00:00+08:00",
+      "received_at": "2026-12-16T09:01:00+08:00",
+      "body_text": "原定2026年12月19日13:30至15:30的湾区创新论坛因场地调整取消举办，已报名人员将收到另行通知。",
+      "links": [],
+      "data_mode": "fixture"
+    }
+  ],
+  "model_outputs": {
+    "wechat-task-short": {
+      "items": [
+        {
+          "kind": "learning_task",
+          "relevance": "action_required",
+          "title": "数据结构作业提交",
+          "summary": "提交截止时间改为12月20日23:59。",
+          "category": "课程任务",
+          "start_at": null,
+          "end_at": null,
+          "due_at": "2026-12-20T23:59:59+08:00",
+          "venue": null,
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "ready",
+          "review_reasons": [],
+          "evidence": [
+            {
+              "source_id": "wechat-task-short",
+              "field": "due_at",
+              "quote": "提交截止时间改为12月20日23:59"
+            }
+          ],
+          "change_info": null
+        }
+      ],
+      "warnings": []
+    },
+    "website-open-day": {
+      "items": [
+        {
+          "kind": "activity",
+          "relevance": "opportunity",
+          "title": "计算中心开放日",
+          "summary": "开放日参观与报名。",
+          "category": "活动",
+          "start_at": "2026-12-24T09:30:00+08:00",
+          "end_at": null,
+          "due_at": null,
+          "venue": "计算中心大楼一层展厅",
+          "eligibility_text": "名额有限",
+          "action_url": "https://cc.example.edu/open-day",
+          "review_status": "needs_review",
+          "review_reasons": [
+            "结束时间未提供"
+          ],
+          "evidence": [
+            {
+              "source_id": "website-open-day",
+              "field": "start_at",
+              "quote": "2026年12月24日09:30"
+            },
+            {
+              "source_id": "website-open-day",
+              "field": "venue",
+              "quote": "地点为计算中心大楼一层展厅"
+            },
+            {
+              "source_id": "website-open-day",
+              "field": "action_url",
+              "quote": "https://cc.example.edu/open-day"
+            },
+            {
+              "source_id": "website-open-day",
+              "field": "eligibility_text",
+              "quote": "名额有限"
+            }
+          ],
+          "change_info": null
+        }
+      ],
+      "warnings": []
+    },
+    "email-lecture-original": {
+      "items": [
+        {
+          "kind": "activity",
+          "relevance": "informational",
+          "title": "数据科学前沿讲座",
+          "summary": "前沿讲座安排。",
+          "category": "讲座",
+          "start_at": "2026-12-18T14:00:00+08:00",
+          "end_at": "2026-12-18T16:00:00+08:00",
+          "due_at": null,
+          "venue": "理学院报告厅",
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "ready",
+          "review_reasons": [],
+          "evidence": [
+            {
+              "source_id": "email-lecture-original",
+              "field": "start_at",
+              "quote": "2026年12月18日14:00至16:00"
+            },
+            {
+              "source_id": "email-lecture-original",
+              "field": "end_at",
+              "quote": "2026年12月18日14:00至16:00"
+            },
+            {
+              "source_id": "email-lecture-original",
+              "field": "venue",
+              "quote": "在理学院报告厅举行"
+            }
+          ],
+          "change_info": null
+        }
+      ],
+      "warnings": []
+    },
+    "wecom-lecture-cancel": {
+      "items": [
+        {
+          "kind": "general_notice",
+          "relevance": "informational",
+          "title": "数据科学前沿讲座取消通知",
+          "summary": "讲座因讲师行程调整取消举办。",
+          "category": "通知",
+          "start_at": null,
+          "end_at": null,
+          "due_at": null,
+          "venue": null,
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "needs_review",
+          "review_reasons": [
+            "取消通知需与现有安排核对"
+          ],
+          "evidence": [
+            {
+              "source_id": "wecom-lecture-cancel",
+              "field": "summary",
+              "quote": "原定2026年12月18日14:00至16:00的数据科学前沿讲座因讲师行程调整取消举办"
+            }
+          ],
+          "change_info": {
+            "change_type": "cancellation",
+            "related_item_ids": [],
+            "reasons": [
+              "原定场次取消举办"
+            ]
+          }
+        }
+      ],
+      "warnings": []
+    },
+    "email-forum-original": {
+      "items": [
+        {
+          "kind": "activity",
+          "relevance": "opportunity",
+          "title": "湾区创新论坛",
+          "summary": "论坛安排。",
+          "category": "论坛",
+          "start_at": "2026-12-19T13:30:00+08:00",
+          "end_at": "2026-12-19T15:30:00+08:00",
+          "due_at": null,
+          "venue": "创新中心",
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "ready",
+          "review_reasons": [],
+          "evidence": [
+            {
+              "source_id": "email-forum-original",
+              "field": "start_at",
+              "quote": "2026年12月19日13:30至15:30"
+            },
+            {
+              "source_id": "email-forum-original",
+              "field": "end_at",
+              "quote": "2026年12月19日13:30至15:30"
+            },
+            {
+              "source_id": "email-forum-original",
+              "field": "venue",
+              "quote": "在创新中心举行"
+            }
+          ],
+          "change_info": null
+        }
+      ],
+      "warnings": []
+    },
+    "wecom-forum-copy": {
+      "items": [
+        {
+          "kind": "activity",
+          "relevance": "opportunity",
+          "title": "湾区创新论坛",
+          "summary": "论坛安排，欢迎报名。",
+          "category": "论坛",
+          "start_at": "2026-12-19T13:30:00+08:00",
+          "end_at": "2026-12-19T15:30:00+08:00",
+          "due_at": null,
+          "venue": "创新中心",
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "ready",
+          "review_reasons": [],
+          "evidence": [
+            {
+              "source_id": "wecom-forum-copy",
+              "field": "start_at",
+              "quote": "2026年12月19日13:30至15:30"
+            },
+            {
+              "source_id": "wecom-forum-copy",
+              "field": "end_at",
+              "quote": "2026年12月19日13:30至15:30"
+            },
+            {
+              "source_id": "wecom-forum-copy",
+              "field": "venue",
+              "quote": "在创新中心举行"
+            }
+          ],
+          "change_info": null
+        }
+      ],
+      "warnings": []
+    },
+    "wecom-forum-cancel": {
+      "items": [
+        {
+          "kind": "general_notice",
+          "relevance": "informational",
+          "title": "湾区创新论坛取消通知",
+          "summary": "论坛因场地调整取消举办。",
+          "category": "通知",
+          "start_at": null,
+          "end_at": null,
+          "due_at": null,
+          "venue": null,
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "needs_review",
+          "review_reasons": [
+            "取消通知需与现有安排核对"
+          ],
+          "evidence": [
+            {
+              "source_id": "wecom-forum-cancel",
+              "field": "summary",
+              "quote": "原定2026年12月19日13:30至15:30的湾区创新论坛因场地调整取消举办"
+            }
+          ],
+          "change_info": {
+            "change_type": "cancellation",
+            "related_item_ids": [],
+            "reasons": [
+              "原定场次取消举办"
+            ]
+          }
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "candidate_ids": {
+    "email_lecture": "item-lecture-email",
+    "forum_email": "item-forum-email",
+    "forum_wecom": "item-forum-wecom"
+  },
+  "human_expected": {
+    "wechat_short_message": {
+      "items": 1,
+      "kind": "learning_task",
+      "evidence_all_in_body": true,
+      "source_type_preserved": "wechat",
+      "data_mode_preserved": "fixture"
+    },
+    "website_url_traceability": {
+      "action_url": "https://cc.example.edu/open-day",
+      "url_in_links": true
+    },
+    "cross_source_cancellation_unique": {
+      "change_type": "cancellation",
+      "related_item_ids": [
+        "item-lecture-email"
+      ],
+      "review_status": "needs_review"
+    },
+    "cross_source_ambiguous_same_title": {
+      "change_type": "cancellation",
+      "related_item_ids": [],
+      "review_status": "needs_review"
+    }
+  }
+}
