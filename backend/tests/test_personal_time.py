@@ -203,3 +203,56 @@ def test_equivalent_instants_in_another_offset_are_not_a_reschedule(client):
     assert response.status_code == 200
     assert conn.execute("SELECT status FROM reminders WHERE id = 'rem_eq'").fetchone()[0] == "pending"
     conn.close()
+
+
+def test_confirming_new_revision_cancels_only_stale_pending_reminders(client):
+    from app.db import connect
+    from app.fixtures import seed
+
+    path = client.app.state.settings.db_path
+    bootstrap = connect(path)
+    seed(bootstrap)
+    bootstrap.close()
+    entry = client.post("/api/schedule", json={
+        "entry_type": "accepted_item", "title": "参加讲座",
+        "item_id": "item_legacy_fixture-event-001", "item_revision": 1,
+        "start_at": "2026-12-02T19:00:00+08:00", "end_at": "2026-12-02T20:30:00+08:00",
+    }).json()["entry"]
+
+    conn = connect(path)
+    # A re-extraction bumps the item; the old entry still says revision 1.
+    conn.execute("UPDATE items SET revision = 2 WHERE id = 'item_legacy_fixture-event-001'")
+    conn.executemany(
+        """INSERT INTO reminders (id, item_id, schedule_id, item_revision, channel, due_at,
+                                  due_ts, status, delivery_status, attempts, idempotency_key,
+                                  created_at, updated_at)
+           VALUES (?, 'item_legacy_fixture-event-001', ?, ?, 'in_app',
+                   '2026-12-10T18:00:00+08:00', 0, ?, 'unknown', 0, ?, 'now', 'now')""",
+        [
+            ("rem_old", entry["id"], 1, "pending", "key_old"),
+            ("rem_new", entry["id"], 2, "pending", "key_new"),
+            ("rem_done", entry["id"], 1, "submitted", "key_done"),
+        ],
+    )
+    conn.commit()
+
+    # Renaming alone keeps every reminder, including the old revision's.
+    renamed = client.patch(f"/api/schedule/{entry['id']}", json={"title": "参加讲座（已改名）"})
+    assert renamed.status_code == 200
+    assert renamed.json()["item_revision"] == 1
+    statuses = dict(conn.execute("SELECT id, status FROM reminders").fetchall())
+    assert statuses == {"rem_old": "pending", "rem_new": "pending", "rem_done": "submitted"}
+
+    # Confirming only the new revision (same time) must retire the old revision's
+    # unsent reminder; the submitted one and the new revision's reminder stay.
+    confirmed = client.patch(f"/api/schedule/{entry['id']}", json={"item_revision": 2})
+    assert confirmed.status_code == 200
+    assert confirmed.json()["item_revision"] == 2
+    statuses = dict(conn.execute("SELECT id, status FROM reminders").fetchall())
+    assert statuses == {"rem_old": "cancelled", "rem_new": "pending", "rem_done": "submitted"}
+
+    # Re-confirming the revision already on the entry changes nothing.
+    again = client.patch(f"/api/schedule/{entry['id']}", json={"item_revision": 2})
+    assert again.status_code == 200
+    assert conn.execute("SELECT status FROM reminders WHERE id = 'rem_new'").fetchone()[0] == "pending"
+    conn.close()
