@@ -139,8 +139,18 @@ class ExtractionTests(unittest.TestCase):
         })
 
     def test_missing_model_configuration_is_unavailable_not_empty(self):
-        with self.assertRaisesRegex(ExtractionUnavailableError, "not configured"):
-            extract_items(FIXTURE)
+        # A local backend/.env may configure the real model (the supported
+        # deployment path), so this test must isolate the three LLM variables
+        # itself instead of depending on the process environment being empty.
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {
+            "CAMPUS_RADAR_LLM_BASE_URL": "",
+            "CAMPUS_RADAR_LLM_MODEL": "",
+            "CAMPUS_RADAR_LLM_API_KEY": "",
+        }):
+            with self.assertRaisesRegex(ExtractionUnavailableError, "not configured"):
+                extract_items(FIXTURE)
 
     def test_injected_client_transport_error_is_unavailable(self):
         def offline(_prompt):
