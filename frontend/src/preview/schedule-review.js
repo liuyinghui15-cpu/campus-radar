@@ -23,7 +23,8 @@ export function createScheduleReview({api,dialog,e,navigate,onChanged=()=>{}}){
   if(s.success){content().innerHTML=`<p class="schedule-write-success" role="status" tabindex="-1">${e(s.success)}</p><p class="quiet-note">${e(s.afterNote||'')}没有创建新提醒。已提交的通知和邮件无法撤回，送达或已读情况须另行核查。</p>${button('done','返回日程')}`;return;}
   const editBlock=scheduleEditBlock(entry,s.item),commonBlock=block(s),locked=Boolean(s.busy||s.uncertain||s.refreshRequired);
   const updateState=scheduleUpdateState(entry,s.item);
-  const updateNotice=({pending:'事项有待确认更新：当前版本高于原确认版本，请核对来源和变化。个人安排及提醒尚未更新。',unknown:'暂无法核实已确认日程对应的事项版本，请重新读取或查看来源。',inconsistent:'读取到的事项版本低于原确认版本，版本顺序异常，请重新核查。'})[updateState];
+  const pendingNotice=s.mode==='edit'?'本次保存将接受最新事项版本，并作废该日程旧版本待处理或失败的提醒；请核对来源和安排。':'发现待确认的事项更新；当前日程仍绑定原确认版本。若要接受新版本，请核对来源和安排后进入编辑并确认。';
+  const updateNotice=updateState==='pending'?pendingNotice:({unknown:'暂无法核实日程对应的事项版本，请重新读取并查看来源。',inconsistent:'读取到的事项版本早于原确认版本，版本顺序异常；请重新核查。'})[updateState];
   const reminders=s.reminders?`<ul class="schedule-review-reminders">${s.reminders.map(r=>`<li>${e(reminderChannel(r.channel))} · ${e(reminderStatus(r.status))} · ${e(deliveryLabel(r))}</li>`).join('')||'<li>本次没有读取到关联提醒。</li>'}</ul>`:'';
   const header=`<h3 class="plan-item-title">${e(entry.title)}</h3><p class="plan-facts">${e(time(entry.start_at))} — ${e(time(entry.end_at))}<br>${e(s.timezone)} · ${entry.status==='confirmed'?'已确认':'暂定'}</p>${entry.item_id?`<p class="quiet-note">原确认版本 ${entry.item_revision??'未知'}；${s.item?'当前事项版本 '+s.item.revision:'关联事项待核查'}。</p>${button('item','查看关联事项与来源 ↗',s.busy)}`:''}${s.itemError?`<p class="pt-error" role="alert">${e(s.itemError)}</p>`:''}${s.reminderError?`<p class="pt-error" role="alert">提醒暂无法核查：${e(s.reminderError)}</p>`:''}${reminders}`;
   let panel='';
@@ -36,7 +37,11 @@ export function createScheduleReview({api,dialog,e,navigate,onChanged=()=>{}}){
    panel+=`<section class="schedule-change-preview" aria-label="修改前后对比"><h3>修改预览</h3><dl><dt>原名称</dt><dd>${e(entry.title)}</dd><dt>新名称</dt><dd>${e(p.title)}</dd><dt>原时间</dt><dd>${e(time(entry.start_at))} — ${e(time(entry.end_at))}</dd><dt>预览时间</dt><dd>${e(time(p.start_at))} — ${e(time(p.end_at))}</dd></dl><p class="quiet-note">${p.timeChanged?'时间发生变化。':'起止时刻相同，仅名称或时间写法可能改变。'}${overlaps.length?' 与已确认安排重叠：'+e(overlaps.map(value=>value.title).join('、')):' 个人时间覆盖未必完整，不能保证无冲突。'}</p><p class="quiet-note">${p.timeChanged?'确认改期将撤销这项安排下等待处理或处理失败的旧提醒；本批不会创建新提醒。':'仅改名称不会撤销旧提醒。'}已提交或处理中消息无法撤回。</p>${confirmation('save','保存修改',Boolean(editBlock||commonBlock))}</section>`;
   }
   if(s.mode==='cancel')panel=`<section class="schedule-change-preview" aria-label="取消安排预览"><h3>取消预览</h3><p>确认后这项个人安排将从日历移除；原事项、来源和个人完成状态仍会保留。</p><p class="quiet-note">当前没有取消安排或提醒。确认取消将撤销关联的等待处理或处理失败提醒；已提交或处理中消息无法撤回，不会新建提醒。</p>${confirmation('remove','确认取消',Boolean(commonBlock))}</section>`;
-  function confirmation(action,label,blocked){return `<label class="pt-ack"><input type="checkbox" data-schedule-ack ${s.ack?'checked':''} ${locked||blocked?'disabled':''}>我已核对这次${action==='remove'?'取消':'修改'}及提醒后果</label>${button(action,s.busy?'正在核查和提交…':label,locked||blocked||!s.ack,'primary')}`;}
+  function confirmation(action,label,blocked){
+   const acceptUpdate=action==='save'&&updateState==='pending';
+   const ackText=acceptUpdate?'已核对来源和安排；本次保存将接受最新事项版本，旧版本待处理或失败的提醒将被作废。':`已核对并确认${action==='remove'?'取消':'修改'}安排及其后果。`;
+   return `<label class="pt-ack"><input type="checkbox" data-schedule-ack ${s.ack?'checked':''} ${locked||blocked?'disabled':''}>${ackText}</label>${button(action,s.busy?'正在核查并提交…':label,locked||blocked||!s.ack,'primary')}`;
+  }
   content().innerHTML=header+(updateNotice?`<p class="pt-error schedule-update-notice" role="status">${e(updateNotice)}</p>`:'')+`<div class="message-actions">${button('edit','预览改期',locked)}${button('cancel','预览取消',locked)}${button('refresh',s.uncertain?'核查保存结果':'重新读取',s.busy)}</div>`+panel+`${editBlock&&s.mode==='edit'?`<p class="pt-error" role="status">${e(editBlock)}</p>`:''}${commonBlock?`<p class="pt-error" role="status">${e(commonBlock)}</p>`:''}${s.formError?`<p class="pt-error" role="alert" tabindex="-1">${e(s.formError)}</p>`:''}<p class="quiet-note">预览不会写入；核对并明确确认后才会保存。接受事项新版本、来源取消候选与新提醒设置仍待后续接通。</p>`;
  }
  async function snapshot(id,signal){
@@ -71,7 +76,9 @@ export function createScheduleReview({api,dialog,e,navigate,onChanged=()=>{}}){
  }
  async function reconcile(intent,result){
   const s=state;if(!s)return;
-  const targetReached=intent.action==='remove'?(!result.entry||result.entry.status==='cancelled'):result.entry&&matchesScheduleChange(result.entry,intent.entry,intent.payload);
+  const expectedRevision=intent.action==='save'?intent.payload?.item_revision:undefined;
+  const revisionReached=expectedRevision===undefined||result.entry?.item_revision===expectedRevision;
+  const targetReached=intent.action==='remove'?(!result.entry||result.entry.status==='cancelled'):result.entry&&matchesScheduleChange(result.entry,intent.entry,intent.payload)&&revisionReached;
   const retiring=intent.action==='remove'||intent.timeChanged;
   const unresolved=result.reminders?.some(r=>!['cancelled','submitted'].includes(r.status));
   if(result.dataMode!==intent.dataMode||!targetReached||result.reminderError||(retiring&&unresolved)){
