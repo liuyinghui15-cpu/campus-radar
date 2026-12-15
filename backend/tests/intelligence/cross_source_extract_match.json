@@ -64,6 +64,16 @@
       "body_text": "湾区创新论坛将于2026年12月19日13:30至15:30在创新中心举行，欢迎报名参加。",
       "links": [],
       "data_mode": "fixture"
+    },
+    {
+      "source_id": "wecom-forum-cancel",
+      "source_type": "wecom",
+      "subject": "[企业微信] 湾区创新论坛取消通知",
+      "sent_at": "2026-12-16T09:00:00+08:00",
+      "received_at": "2026-12-16T09:01:00+08:00",
+      "body_text": "原定2026年12月19日13:30至15:30的湾区创新论坛因场地调整取消举办，已报名人员将收到另行通知。",
+      "links": [],
+      "data_mode": "fixture"
     }
   ],
   "model_outputs": {
@@ -286,6 +296,42 @@
             }
           ],
           "change_info": null
+        }
+      ],
+      "warnings": []
+    },
+    "wecom-forum-cancel": {
+      "items": [
+        {
+          "kind": "general_notice",
+          "relevance": "informational",
+          "title": "湾区创新论坛取消通知",
+          "summary": "论坛因场地调整取消举办。",
+          "category": "通知",
+          "start_at": null,
+          "end_at": null,
+          "due_at": null,
+          "venue": null,
+          "eligibility_text": null,
+          "action_url": null,
+          "review_status": "needs_review",
+          "review_reasons": [
+            "取消通知需与现有安排核对"
+          ],
+          "evidence": [
+            {
+              "source_id": "wecom-forum-cancel",
+              "field": "summary",
+              "quote": "原定2026年12月19日13:30至15:30的湾区创新论坛因场地调整取消举办"
+            }
+          ],
+          "change_info": {
+            "change_type": "cancellation",
+            "related_item_ids": [],
+            "reasons": [
+              "原定场次取消举办"
+            ]
+          }
         }
       ],
       "warnings": []

@@ -112,16 +112,24 @@ class CrossSourceExtractMatchTests(unittest.TestCase):
 
     def test_cross_source_ambiguous_same_title_stays_empty(self):
         # Two same-title activities from different sources (email + wecom):
-        # the cancellation must stay ambiguous and propose nothing.
-        cancel = self._extract("wecom-lecture-cancel")
+        # the wecom forum cancellation normalizes to the SAME title as both
+        # candidates, so the matcher faces genuine ambiguity and must keep
+        # related_item_ids empty instead of guessing a target.
+        cancel = self._extract("wecom-forum-cancel")
         forum_email = self._extract("email-forum-original")
         forum_wecom = self._extract("wecom-forum-copy")
         candidates = [
             {**forum_email, "id": self.case["candidate_ids"]["forum_email"], "revision": 1},
             {**forum_wecom, "id": self.case["candidate_ids"]["forum_wecom"], "revision": 1},
         ]
-        # Sanity: the two candidates really do share a normalized title.
-        draft_title = cancel["title"]
+        # Falsifiability guard: the cancellation title and BOTH candidate
+        # titles must normalize to the same key, or this case would pass for
+        # the wrong reason (no match at all) instead of preserved ambiguity.
+        from app.matching import _normalized_title
+        cancel_key = _normalized_title(cancel["title"])
+        self.assertEqual(cancel_key, _normalized_title("湾区创新论坛取消通知"))
+        for candidate in candidates:
+            self.assertEqual(cancel_key, _normalized_title(candidate["title"]))
         proposal = self._proposal_for(cancel, candidates)
         expected = self.case["human_expected"]["cross_source_ambiguous_same_title"]
         self.assertEqual(proposal["change_type"], expected["change_type"])
