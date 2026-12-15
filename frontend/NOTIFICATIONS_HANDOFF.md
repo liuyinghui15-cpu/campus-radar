@@ -1,5 +1,7 @@
 # 消息中心与日程核查交接
 
+2026-12-15 后续：A 在独立 `codex/ui-schedule-mutations-v04` 接通明确确认的日程编辑/取消，详见 [SCHEDULE_HANDOFF.md](SCHEDULE_HANDOFF.md)。下面“日程修改/取消仅预览”描述的是 #34 原交付；新批次仍保留事项版本不一致时修改只预览的门控，并保留消息中心原有行为。#39 `d7e09cd` 的标签/更新提示仍待 B/C 复审，原分支未修改。
+
 更新：2026-12-14。A：刘颖辉。基于 main `f7b3dd7`，分支 `codex/ui-notifications-schedule-v03`。只修改 frontend，不改变共享契约、后端或 C 模块。原首页、导航层级、字体、摄影信封及深浅主题沿用已确认视觉基线。
 
 ## 本批范围

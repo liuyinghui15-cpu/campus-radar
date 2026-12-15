@@ -6,6 +6,8 @@ import { validateAssistantReply } from './assistant'
 import { isUserStatus } from './user-status'
 import type { UserStatus } from './user-status'
 import { validateNotification, validateNotifications, validateReminders } from './notifications'
+import { matchesScheduleChange } from './schedule-review'
+import type { ScheduleChange } from './schedule-review'
 export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
 export interface PreviewItem {
@@ -212,7 +214,23 @@ export const api = {
   async schedule(signal?: AbortSignal) {
     const response = await request<{ items: ScheduleEntry[] }>('/schedule', { signal })
     if (!Array.isArray(response.items)) throw new ApiError('日程列表响应格式无效', 502)
-    return response.items.map(validateEntry)
+    const entries=response.items.map(validateEntry)
+    if(new Set(entries.map(entry=>entry.id)).size!==entries.length)throw new ApiError('日程列表包含重复 ID，无法核查',502)
+    return entries
+  },
+  async updateSchedule(entry: ScheduleEntry, value: ScheduleChange) {
+    const updated=validateEntry(await request<ScheduleEntry>(`/schedule/${encodeURIComponent(entry.id)}`, {
+      method:'PATCH',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify(value),
+    }))
+    if(!matchesScheduleChange(updated,entry,value))throw new ApiError('日程响应与提交内容不一致，需要重新核查',502)
+    return updated
+  },
+  async cancelSchedule(id: string) {
+    const response=await fetch(`/api/schedule/${encodeURIComponent(id)}`,{method:'DELETE',signal:AbortSignal.timeout(30000),headers:{Accept:'application/json'}})
+    if(response.status===204)return
+    const payload=await response.json().catch(()=>null)
+    if(!response.ok)throw new ApiError(payload?.error?.message||payload?.detail?.error?.message||`请求失败（${response.status}）`,response.status)
+    throw new ApiError('取消接口未返回预期的 204，需要核查结果',502)
   },
   async createSchedule(value: ScheduleRequest) {
     const response = await request<{ entry: ScheduleEntry; reminders: unknown[] }>('/schedule', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) })
