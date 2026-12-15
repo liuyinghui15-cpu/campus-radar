@@ -6,27 +6,87 @@
     "update_with_explicit_in_bounds_id": {
       "draft": {
         "title": "[合成] 学术报告厅维护安排更新",
-        "change_info": {"change_type": "update", "related_item_ids": ["item-hall-maintenance", "item-outside-999"]}
+        "change_info": {
+          "change_type": "update",
+          "related_item_ids": [
+            "item-hall-maintenance",
+            "item-outside-999"
+          ]
+        }
       },
       "candidates": [
-        {"id": "item-hall-maintenance", "title": "学术报告厅维护安排", "kind": "general_notice", "start_at": null, "end_at": null, "due_at": null, "venue": "", "category": "后勤"},
-        {"id": "item-other-event", "title": "秋季运动会", "kind": "activity", "start_at": "2026-12-20T09:00:00+08:00", "end_at": "2026-12-20T11:00:00+08:00", "due_at": null, "venue": "田径场", "category": "体育"}
+        {
+          "id": "item-hall-maintenance",
+          "title": "学术报告厅维护安排",
+          "kind": "general_notice",
+          "start_at": null,
+          "end_at": null,
+          "due_at": null,
+          "venue": "",
+          "category": "后勤"
+        },
+        {
+          "id": "item-other-event",
+          "title": "秋季运动会",
+          "kind": "activity",
+          "start_at": "2026-12-20T09:00:00+08:00",
+          "end_at": "2026-12-20T11:00:00+08:00",
+          "due_at": null,
+          "venue": "田径场",
+          "category": "体育"
+        }
       ],
       "expected": {
         "change_type": "update",
-        "related_item_ids": ["item-hall-maintenance"],
+        "related_item_ids": [
+          "item-hall-maintenance"
+        ],
         "review_status": "needs_review",
         "reason_contains": "仅提出一个已有候选关联"
       }
     },
     "explicit_ids_all_out_of_bounds_propose_nothing": {
       "draft": {
-        "title": "[合成] 校园创意讲座取消通知",
-        "change_info": {"change_type": "cancellation", "related_item_ids": ["item-not-provided-1", "item-not-provided-2"]}
+        "title": "[合成] 湾区人工智能论坛取消通知",
+        "change_info": {
+          "change_type": "cancellation",
+          "related_item_ids": [
+            "item-not-provided-1",
+            "item-not-provided-2"
+          ]
+        }
       },
       "candidates": [
-        {"id": "item-lecture-a", "title": "校园创意讲座", "kind": "activity", "start_at": "2026-12-16T10:00:00+08:00", "end_at": "2026-12-16T11:00:00+08:00", "due_at": null, "venue": "报告厅", "category": "讲座"},
-        {"id": "item-lecture-b", "title": "校园创意讲座", "kind": "activity", "start_at": "2026-12-23T10:00:00+08:00", "end_at": "2026-12-23T11:00:00+08:00", "due_at": null, "venue": "报告厅", "category": "讲座"}
+        {
+          "id": "item-forum",
+          "title": "湾区人工智能论坛",
+          "kind": "activity",
+          "start_at": "2026-12-20T14:00:00+08:00",
+          "end_at": "2026-12-20T16:00:00+08:00",
+          "due_at": null,
+          "venue": "学术报告厅",
+          "category": "论坛"
+        },
+        {
+          "id": "item-lecture-a",
+          "title": "校园创意讲座",
+          "kind": "activity",
+          "start_at": "2026-12-16T10:00:00+08:00",
+          "end_at": "2026-12-16T11:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        },
+        {
+          "id": "item-lecture-b",
+          "title": "校园创意讲座",
+          "kind": "activity",
+          "start_at": "2026-12-23T10:00:00+08:00",
+          "end_at": "2026-12-23T11:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        }
       ],
       "expected": {
         "change_type": "cancellation",
@@ -38,66 +98,204 @@
     "explicit_multiple_ids_stay_visible": {
       "draft": {
         "title": "[合成] 校园创意讲座改期公告",
-        "change_info": {"change_type": "update", "related_item_ids": ["item-lecture-a", "item-lecture-b"]}
+        "change_info": {
+          "change_type": "update",
+          "related_item_ids": [
+            "item-lecture-a",
+            "item-lecture-b"
+          ]
+        }
       },
       "candidates": [
-        {"id": "item-lecture-a", "title": "校园创意讲座", "kind": "activity", "start_at": "2026-12-16T10:00:00+08:00", "end_at": "2026-12-16T11:00:00+08:00", "due_at": null, "venue": "报告厅", "category": "讲座"},
-        {"id": "item-lecture-b", "title": "校园创意讲座", "kind": "activity", "start_at": "2026-12-23T10:00:00+08:00", "end_at": "2026-12-23T11:00:00+08:00", "due_at": null, "venue": "报告厅", "category": "讲座"}
+        {
+          "id": "item-lecture-a",
+          "title": "校园创意讲座",
+          "kind": "activity",
+          "start_at": "2026-12-16T10:00:00+08:00",
+          "end_at": "2026-12-16T11:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        },
+        {
+          "id": "item-lecture-b",
+          "title": "校园创意讲座",
+          "kind": "activity",
+          "start_at": "2026-12-23T10:00:00+08:00",
+          "end_at": "2026-12-23T11:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        }
       ],
       "expected": {
         "change_type": "update",
-        "related_item_ids": ["item-lecture-a", "item-lecture-b"],
+        "related_item_ids": [
+          "item-lecture-a",
+          "item-lecture-b"
+        ],
         "review_status": "needs_review",
         "reason_contains": "存在多个候选关联，需人工选择"
       }
     },
     "update_keyword_without_change_info_matches_unique_title": {
-      "draft": {"title": "[合成] 校园创意讲座更新通知", "change_info": null},
+      "draft": {
+        "title": "[合成] 校园创意讲座更新通知",
+        "change_info": null
+      },
       "candidates": [
-        {"id": "item-lecture-a", "title": "校园创意讲座", "kind": "activity", "start_at": "2026-12-16T10:00:00+08:00", "end_at": "2026-12-16T11:00:00+08:00", "due_at": null, "venue": "报告厅", "category": "讲座"},
-        {"id": "item-forum", "title": "湾区人工智能论坛", "kind": "activity", "start_at": "2026-12-20T14:00:00+08:00", "end_at": "2026-12-20T16:00:00+08:00", "due_at": null, "venue": "学术报告厅", "category": "论坛"}
+        {
+          "id": "item-lecture-a",
+          "title": "校园创意讲座",
+          "kind": "activity",
+          "start_at": "2026-12-16T10:00:00+08:00",
+          "end_at": "2026-12-16T11:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        },
+        {
+          "id": "item-forum",
+          "title": "湾区人工智能论坛",
+          "kind": "activity",
+          "start_at": "2026-12-20T14:00:00+08:00",
+          "end_at": "2026-12-20T16:00:00+08:00",
+          "due_at": null,
+          "venue": "学术报告厅",
+          "category": "论坛"
+        }
       ],
       "expected": {
         "change_type": "update",
-        "related_item_ids": ["item-lecture-a"],
+        "related_item_ids": [
+          "item-lecture-a"
+        ],
         "review_status": "needs_review",
         "reason_contains": "仅提出一个已有候选关联"
       }
     },
     "cancellation_keyword_without_change_info_matches_unique_title": {
-      "draft": {"title": "[合成] 校园创意讲座取消通知", "change_info": null},
+      "draft": {
+        "title": "[合成] 校园创意讲座取消通知",
+        "change_info": null
+      },
       "candidates": [
-        {"id": "item-lecture-a", "title": "校园创意讲座", "kind": "activity", "start_at": "2026-12-16T10:00:00+08:00", "end_at": "2026-12-16T11:00:00+08:00", "due_at": null, "venue": "报告厅", "category": "讲座"},
-        {"id": "item-forum", "title": "湾区人工智能论坛", "kind": "activity", "start_at": "2026-12-20T14:00:00+08:00", "end_at": "2026-12-20T16:00:00+08:00", "due_at": null, "venue": "学术报告厅", "category": "论坛"}
+        {
+          "id": "item-lecture-a",
+          "title": "校园创意讲座",
+          "kind": "activity",
+          "start_at": "2026-12-16T10:00:00+08:00",
+          "end_at": "2026-12-16T11:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        },
+        {
+          "id": "item-forum",
+          "title": "湾区人工智能论坛",
+          "kind": "activity",
+          "start_at": "2026-12-20T14:00:00+08:00",
+          "end_at": "2026-12-20T16:00:00+08:00",
+          "due_at": null,
+          "venue": "学术报告厅",
+          "category": "论坛"
+        }
       ],
       "expected": {
         "change_type": "cancellation",
-        "related_item_ids": ["item-lecture-a"],
+        "related_item_ids": [
+          "item-lecture-a"
+        ],
         "review_status": "needs_review",
         "reason_contains": "仅提出一个已有候选关联"
       }
     },
     "normalized_title_ignores_case_whitespace_and_marks": {
-      "draft": {"title": "[场次] ai lecture  2026", "change_info": null},
+      "draft": {
+        "title": "[场次] ai lecture  2026",
+        "change_info": null
+      },
       "candidates": [
-        {"id": "item-ai-lecture", "title": "[通知] AI Lecture 2026", "kind": "activity", "start_at": "2026-12-20T14:00:00+08:00", "end_at": "2026-12-20T16:00:00+08:00", "due_at": null, "venue": "报告厅", "category": "讲座"},
-        {"id": "item-other", "title": "秋季运动会", "kind": "activity", "start_at": "2026-12-21T09:00:00+08:00", "end_at": "2026-12-21T11:00:00+08:00", "due_at": null, "venue": "田径场", "category": "体育"}
+        {
+          "id": "item-ai-lecture",
+          "title": "[通知] AI Lecture 2026",
+          "kind": "activity",
+          "start_at": "2026-12-20T14:00:00+08:00",
+          "end_at": "2026-12-20T16:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        },
+        {
+          "id": "item-other",
+          "title": "秋季运动会",
+          "kind": "activity",
+          "start_at": "2026-12-21T09:00:00+08:00",
+          "end_at": "2026-12-21T11:00:00+08:00",
+          "due_at": null,
+          "venue": "田径场",
+          "category": "体育"
+        }
       ],
       "expected": {
         "change_type": "duplicate",
-        "related_item_ids": ["item-ai-lecture"],
+        "related_item_ids": [
+          "item-ai-lecture"
+        ],
         "review_status": "needs_review",
         "reason_contains": "仅提出一个已有候选关联"
       }
     },
     "empty_candidates_guess_nothing_for_update": {
-      "draft": {"title": "[合成] 校园创意讲座改期公告", "change_info": {"change_type": "update", "related_item_ids": []}},
+      "draft": {
+        "title": "[合成] 校园创意讲座改期公告",
+        "change_info": {
+          "change_type": "update",
+          "related_item_ids": []
+        }
+      },
       "candidates": [],
       "expected": {
         "change_type": "update",
         "related_item_ids": [],
         "review_status": "needs_review",
         "reason_contains": "没有提供可引用的候选事项"
+      }
+    },
+    "update_prefix_marker_triggers_keyword": {
+      "draft": {
+        "title": "[更新] 校园创意讲座",
+        "change_info": null
+      },
+      "candidates": [
+        {
+          "id": "item-lecture-a",
+          "title": "校园创意讲座",
+          "kind": "activity",
+          "start_at": "2026-12-16T10:00:00+08:00",
+          "end_at": "2026-12-16T11:00:00+08:00",
+          "due_at": null,
+          "venue": "报告厅",
+          "category": "讲座"
+        },
+        {
+          "id": "item-forum",
+          "title": "湾区人工智能论坛",
+          "kind": "activity",
+          "start_at": "2026-12-20T14:00:00+08:00",
+          "end_at": "2026-12-20T16:00:00+08:00",
+          "due_at": null,
+          "venue": "学术报告厅",
+          "category": "论坛"
+        }
+      ],
+      "expected": {
+        "change_type": "update",
+        "related_item_ids": [
+          "item-lecture-a"
+        ],
+        "review_status": "needs_review",
+        "reason_contains": "仅提出一个已有候选关联"
       }
     }
   }

@@ -51,6 +51,9 @@ class CandidateMatchingEdgeTests(unittest.TestCase):
     def test_explicit_ids_all_out_of_bounds_propose_nothing(self):
         # Every supplied ID is unknown: nothing is proposed and title matching
         # is skipped entirely (the supplied relation is stale, not a hint).
+        # The draft title normalizes to a unique candidate title on purpose:
+        # if the implementation fell back to title matching here, this test
+        # would fail with a proposed relation instead of passing silently.
         self._run("explicit_ids_all_out_of_bounds_propose_nothing")
 
     def test_explicit_multiple_ids_stay_visible(self):
@@ -69,11 +72,15 @@ class CandidateMatchingEdgeTests(unittest.TestCase):
         # the same key (prefix marker stripped, casefolded, whitespace removed);
         # neither title carries a change keyword after prefix stripping, so the
         # unique exact match is promoted to "duplicate" for human review.
-        # Note: keyword detection scans the raw title including its prefix
-        # marker — "[更新] …" would classify as update despite the strip in
-        # _normalized_title. That behavior is covered by the update-keyword
-        # case above, not this one.
         self._run("normalized_title_ignores_case_whitespace_and_marks")
+
+    def test_update_prefix_marker_triggers_keyword(self):
+        # Anchors that keyword classification scans the raw title including a
+        # prefix marker: "[更新] 校园创意讲座" carries no change word outside
+        # the stripped prefix, yet classifies as update (and proposes the one
+        # uniquely matched candidate). _normalized_title strips the prefix for
+        # matching, but that strip does not apply to keyword detection.
+        self._run("update_prefix_marker_triggers_keyword")
 
     def test_empty_candidates_guess_nothing_for_update(self):
         self._run("empty_candidates_guess_nothing_for_update")
