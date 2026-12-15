@@ -1,5 +1,18 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-15｜确认新版本时作废旧版本提醒（独立分支）
+
+- 分支 `fix/stale-reminders-on-revision`，基于 `main` `c32d31f`（含 #36 变更通知）。
+- **边界**（A 用临时合成库复现，B 修复）：日程与关联提醒都是 `item_revision=1`，事项升到 2 后，用户 `PATCH /api/schedule/{id}` **只确认 `item_revision=2`、时间不变**。修复前日程写回为 2，但旧提醒仍是 1/`pending`；因为它们未到期、时间也没变，`moved or cancelled` 不触发，旧内容对应的提醒之后仍会被派发。
+- **修复**：`update_schedule` 在「仅版本前进」时调用新的 `reminders.cancel_stale_for_schedule(conn, schedule_id, revision)`，把该日程下 `item_revision != 新版本` 且 `pending`/`failed` 的提醒置 `cancelled`；已 `submitted`/`processing` 的不动（无法撤回），刚为**新版本**创建的提醒保留。与日程写入同一 `BEGIN IMMEDIATE` 事务。
+- **不变**：只改名称 / 等价时区写法仍保留旧提醒；改期或取消仍撤销该日程所有未发送提醒；重复确认已在日程上的同一版本不改任何提醒；手动 `course`/`personal` 不涉及版本。
+- 范围说明：仅处理绑定到该日程（`schedule_id`）的提醒；`schedule_id IS NULL` 的事项级提醒不在本次「确认日程新版本」动作内。
+- 回归：新增 `test_confirming_new_revision_cancels_only_stale_pending_reminders`（改名保留全部提醒 → 仅确认新版本：旧版本 pending 取消、新版本 pending 保留、已 submitted 不变 → 再确认同版本不变）；把 `app/personal_time.py` 与 `app/reminders.py` 的修复 stash 掉，该测试必失败。
+- 验证：`cd backend; $env:CAMPUS_RADAR_MODE='fixture'; python -m pytest -q` → **203 passed, 1 warning, 5 subtests passed**；CI 见 PR。
+- **未验证**：真实邮箱/真实 SMTP 发送；多进程并发写入（当前仍为单进程单锁）。
+
+---
+
 ## 2026-12-14｜B4 第一批：事项变更通知（独立分支）
 
 - 分支 `codex/backend-change-notifications`，基于 `origin/main`，已 rebase 到含 #34/#38 的 `main`；只改 `backend/**`，不动 C 的提取模块。

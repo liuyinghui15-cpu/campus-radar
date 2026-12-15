@@ -1,5 +1,5 @@
 import { intervalForm, confirmedOverlaps } from '../personal-time';
-import { prepareScheduleChange, scheduleEditBlock, sameScheduleSnapshot, matchesScheduleChange } from '../schedule-review';
+import { prepareScheduleChange, scheduleUpdateState, scheduleEditBlock, sameScheduleSnapshot, matchesScheduleChange } from '../schedule-review';
 import { reminderStatus, reminderChannel, deliveryLabel } from '../notifications';
 
 /** Explicit confirmation; ambiguous writes are reconciled only by GET. */
@@ -22,6 +22,8 @@ export function createScheduleReview({api,dialog,e,navigate,onChanged=()=>{}}){
   if(s.error){content().innerHTML=`<p class="pt-error" role="alert">${e(s.error)}</p>${button('refresh','重新读取')}`;return;}
   if(s.success){content().innerHTML=`<p class="schedule-write-success" role="status" tabindex="-1">${e(s.success)}</p><p class="quiet-note">${e(s.afterNote||'')}没有创建新提醒。已提交的通知和邮件无法撤回，送达或已读情况须另行核查。</p>${button('done','返回日程')}`;return;}
   const editBlock=scheduleEditBlock(entry,s.item),commonBlock=block(s),locked=Boolean(s.busy||s.uncertain||s.refreshRequired);
+  const updateState=scheduleUpdateState(entry,s.item);
+  const updateNotice=({pending:'事项有待确认更新：当前版本高于原确认版本，请核对来源和变化。个人安排及提醒尚未更新。',unknown:'暂无法核实已确认日程对应的事项版本，请重新读取或查看来源。',inconsistent:'读取到的事项版本低于原确认版本，版本顺序异常，请重新核查。'})[updateState];
   const reminders=s.reminders?`<ul class="schedule-review-reminders">${s.reminders.map(r=>`<li>${e(reminderChannel(r.channel))} · ${e(reminderStatus(r.status))} · ${e(deliveryLabel(r))}</li>`).join('')||'<li>本次没有读取到关联提醒。</li>'}</ul>`:'';
   const header=`<h3 class="plan-item-title">${e(entry.title)}</h3><p class="plan-facts">${e(time(entry.start_at))} — ${e(time(entry.end_at))}<br>${e(s.timezone)} · ${entry.status==='confirmed'?'已确认':'暂定'}</p>${entry.item_id?`<p class="quiet-note">原确认版本 ${entry.item_revision??'未知'}；${s.item?'当前事项版本 '+s.item.revision:'关联事项待核查'}。</p>${button('item','查看关联事项与来源 ↗',s.busy)}`:''}${s.itemError?`<p class="pt-error" role="alert">${e(s.itemError)}</p>`:''}${s.reminderError?`<p class="pt-error" role="alert">提醒暂无法核查：${e(s.reminderError)}</p>`:''}${reminders}`;
   let panel='';
@@ -35,7 +37,7 @@ export function createScheduleReview({api,dialog,e,navigate,onChanged=()=>{}}){
   }
   if(s.mode==='cancel')panel=`<section class="schedule-change-preview" aria-label="取消安排预览"><h3>取消预览</h3><p>确认后这项个人安排将从日历移除；原事项、来源和个人完成状态仍会保留。</p><p class="quiet-note">当前没有取消安排或提醒。确认取消将撤销关联的等待处理或处理失败提醒；已提交或处理中消息无法撤回，不会新建提醒。</p>${confirmation('remove','确认取消',Boolean(commonBlock))}</section>`;
   function confirmation(action,label,blocked){return `<label class="pt-ack"><input type="checkbox" data-schedule-ack ${s.ack?'checked':''} ${locked||blocked?'disabled':''}>我已核对这次${action==='remove'?'取消':'修改'}及提醒后果</label>${button(action,s.busy?'正在核查和提交…':label,locked||blocked||!s.ack,'primary')}`;}
-  content().innerHTML=header+`<div class="message-actions">${button('edit','预览改期',locked)}${button('cancel','预览取消',locked)}${button('refresh',s.uncertain?'核查保存结果':'重新读取',s.busy)}</div>`+panel+`${editBlock&&s.mode==='edit'?`<p class="pt-error" role="status">${e(editBlock)}</p>`:''}${commonBlock?`<p class="pt-error" role="status">${e(commonBlock)}</p>`:''}${s.formError?`<p class="pt-error" role="alert" tabindex="-1">${e(s.formError)}</p>`:''}<p class="quiet-note">预览不会写入；核对并明确确认后才会保存。接受事项新版本、来源取消候选与新提醒设置仍待后续接通。</p>`;
+  content().innerHTML=header+(updateNotice?`<p class="pt-error schedule-update-notice" role="status">${e(updateNotice)}</p>`:'')+`<div class="message-actions">${button('edit','预览改期',locked)}${button('cancel','预览取消',locked)}${button('refresh',s.uncertain?'核查保存结果':'重新读取',s.busy)}</div>`+panel+`${editBlock&&s.mode==='edit'?`<p class="pt-error" role="status">${e(editBlock)}</p>`:''}${commonBlock?`<p class="pt-error" role="status">${e(commonBlock)}</p>`:''}${s.formError?`<p class="pt-error" role="alert" tabindex="-1">${e(s.formError)}</p>`:''}<p class="quiet-note">预览不会写入；核对并明确确认后才会保存。接受事项新版本、来源取消候选与新提醒设置仍待后续接通。</p>`;
  }
  async function snapshot(id,signal){
   const deadline=AbortSignal.timeout(30000);signal=signal?AbortSignal.any([signal,deadline]):deadline;

@@ -87,6 +87,6 @@ API“今日”现可概览已读取事项的开始/截止、已保存安排和�
 - `node checks/today.mjs`：20组受控读取、日期、局部失败、跨页、个人状态联动与窄屏检查。
 - `node checks/today-http.mjs`：3组对隔离fixture后端的实际HTTP只读检查。两个脚本支持 `BAYMUSE_TODAY_APP_URL`，默认5175。
 
-消息中心、已读保存、日程核查与更正候选展示见 [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md)。`checks/messages-schedule.mjs` 为17组受控浏览器检查；`checks/messages-http.mjs` 为4组隔离 fixture 实际 HTTP 检查，使用 `BAYMUSE_MESSAGES_APP_URL` 指定前端。`checks/seed-messages.py` 仅创建全新专用合成库，不复用现有库；服务端派发和周期同步开关均须为0。
+消息中心、已读保存、日程核查与更正候选展示见 [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md)。`checks/messages-schedule.mjs` 为19组受控浏览器检查；`checks/messages-http.mjs` 为4组隔离 fixture 实际 HTTP 检查，使用 `BAYMUSE_MESSAGES_APP_URL` 指定前端。`checks/seed-messages.py` 仅创建全新专用合成库，不复用现有库；服务端派发和周期同步开关均须为0。
 
 2026-12-15 增加显式确认的日程编辑/取消：提交前重读，响应后核查，不确定结果只查询。事项版本不一致的修改仍只预览，接受/拒绝来源变更及新提醒设置仍未开放。`checks/schedule-mutations.mjs` 为新增17组受控浏览器检查，已加入统一入口；`checks/schedule-http.mjs` 为6组专用合成库实际 HTTP 检查（`BAYMUSE_SCHEDULE_APP_URL`），每次用 `checks/seed-schedule.py` 新建数据库。详情与后端剩余边界见 [SCHEDULE_HANDOFF.md](SCHEDULE_HANDOFF.md)。

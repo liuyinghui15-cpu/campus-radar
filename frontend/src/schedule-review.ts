@@ -20,6 +20,14 @@ export function scheduleEditBlock(entry: ScheduleEntry,item?: PreviewItem|null) 
   if(item.revision!==entry.item_revision)return '事项版本与原确认版本不同，修改仍只预览；接受事项更新尚未开放，个人安排与提醒尚未更新。'
   return ''
 }
+export function scheduleUpdateState(entry: ScheduleEntry,item?: PreviewItem|null) {
+  if(entry.entry_type!=='accepted_item')return 'not_applicable'
+  if(!item||item.id!==entry.item_id||!Number.isSafeInteger(entry.item_revision)||
+    (entry.item_revision??0)<1||!Number.isSafeInteger(item.revision)||(item.revision??0)<1)return 'unknown'
+  const latest=item.revision!,saved=entry.item_revision!
+  if(latest>saved)return 'pending'
+  return latest===saved?'current':'inconsistent'
+}
 export interface ScheduleDraft { title: string; start: string; end: string; offset: string; endOffset: string }
 export function prepareScheduleChange(entry: ScheduleEntry,draft: ScheduleDraft,item?: PreviewItem) {
   if(entry.status==='cancelled')throw new Error('该安排已取消，请重新读取日程')
