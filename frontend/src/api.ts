@@ -22,7 +22,25 @@ export interface PreviewItem {
   sourceIds?: string[]; rawKind?: string; reviewStatus?: string; relevance?: string
   timeConflict?: string; eligibilityStatus?: string; dueAt?: string | null; matchReasons?: string[]
   changeCandidate?: { change_type: 'update' | 'cancellation'; related_item_ids: string[]; reasons: string[] } | null
+  changeDecisionCandidate?: ChangeDecisionCandidate | null
   changeWarning?: boolean
+}
+export type ChangeDecision = 'accept' | 'reject'
+export type ChangeCandidateStatus = 'pending' | 'accepted' | 'rejected' | 'superseded'
+export interface ChangeImpactPreview {
+  schedule_ids: string[]; schedule_count: number; reminder_ids: string[]; reminder_count: number
+}
+export interface ChangeDecisionCandidate {
+  id: string; change_type: 'update' | 'cancellation'; related_item_ids: string[]; reasons: string[]
+  review_status: string; status: ChangeCandidateStatus; created_at: string; decided_at: string | null
+  acceptable: boolean; impact_preview: ChangeImpactPreview | null; impact_token: string | null
+}
+export interface ChangeDecisionResult {
+  candidate: ChangeDecisionCandidate
+  results: {
+    merged_into: string | null; target_item_ids: string[]; schedule_ids_cancelled: string[]
+    reminder_ids_cancelled: string[]; notification_id: string | null
+  }
 }
 export interface PreviewSource {
   label: string; type: string; subject: string; sent: string; body: string
@@ -54,17 +72,18 @@ export interface ItemPayload {
   source_ids: string[]; evidence: { source_id: string; field: string; quote: string }[]
   match_info: { time_conflict?: string; eligibility_status?: string; reasons?: string[] }
   change_info?: unknown
+  change_candidate?: unknown
 }
 let readEndpoint: 'items' | 'events' = 'items'
 export function currentReadEndpoint() { return readEndpoint }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message) }
+  constructor(message: string, readonly status: number, readonly payload?: unknown) { super(message) }
 }
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, { ...init, headers: { Accept: 'application/json', ...init?.headers } })
   const payload = await response.json().catch(() => null)
-  if (!response.ok) throw new ApiError(payload?.error?.message || payload?.detail?.error?.message || `请求失败（${response.status}）`, response.status)
+  if (!response.ok) throw new ApiError(payload?.error?.message || payload?.detail?.error?.message || `请求失败（${response.status}）`, response.status, payload)
   if (payload === null) throw new ApiError('后端未返回有效 JSON', response.status)
   return payload as T
 }
@@ -118,6 +137,8 @@ function itemV02(item: ItemPayload): PreviewItem {
     ((change as Record<string,unknown>).related_item_ids as unknown[]).every(id=>typeof id==='string'&&Boolean(id.trim())&&id===id.trim())&&
     Array.isArray((change as Record<string,unknown>).reasons)&&
     ((change as Record<string,unknown>).reasons as unknown[]).every(reason=>typeof reason==='string')
+  const decision=item.change_candidate
+  const decisionCandidate=validateChangeDecisionCandidate(decision)
   return {
     id: item.id, revision: item.revision, updatedAt: item.updated_at, rawKind: item.kind,
     kind: kinds[item.kind], category: item.category || '未分类', title: item.title, subtitle: '', summary: item.summary,
@@ -133,8 +154,52 @@ function itemV02(item: ItemPayload): PreviewItem {
     matchReasons: Array.isArray(item.match_info?.reasons) ? item.match_info.reasons.filter(reason => typeof reason === 'string') : [],
     conflict: item.match_info?.time_conflict === 'conflict', stamp: '',
     changeCandidate:changeValid?change as NonNullable<PreviewItem['changeCandidate']>:null,
-    changeWarning:change!==undefined&&change!==null&&!changeValid,
+    changeDecisionCandidate:decisionCandidate,
+    changeWarning:(change!==undefined&&change!==null&&!changeValid)||(decision!==undefined&&decision!==null&&!decisionCandidate),
   }
+}
+
+function stringIds(value: unknown): value is string[] {
+  return Array.isArray(value)&&value.every(id=>typeof id==='string'&&Boolean(id.trim())&&id===id.trim())
+}
+function validateChangeDecisionCandidate(value: unknown): ChangeDecisionCandidate | null {
+  if(value===null||value===undefined)return null
+  if(typeof value!=='object'||Array.isArray(value))return null
+  const c=value as Record<string,unknown>,impact=c.impact_preview
+  if(typeof c.id!=='string'||!c.id.trim()||!['update','cancellation'].includes(String(c.change_type))||
+    !stringIds(c.related_item_ids)||!Array.isArray(c.reasons)||!c.reasons.every(reason=>typeof reason==='string')||
+    typeof c.review_status!=='string'||!['pending','accepted','rejected','superseded'].includes(String(c.status))||
+    typeof c.created_at!=='string'||!(typeof c.decided_at==='string'||c.decided_at===null)||typeof c.acceptable!=='boolean'||
+    !(typeof c.impact_token==='string'||c.impact_token===null))return null
+  let impactPreview:ChangeImpactPreview|null=null
+  if(impact!==null){
+    if(typeof impact!=='object'||Array.isArray(impact))return null
+    const p=impact as Record<string,unknown>
+    if(!stringIds(p.schedule_ids)||!stringIds(p.reminder_ids)||!Number.isSafeInteger(p.schedule_count)||
+      !Number.isSafeInteger(p.reminder_count)||p.schedule_count!==p.schedule_ids.length||p.reminder_count!==p.reminder_ids.length)return null
+    impactPreview={schedule_ids:p.schedule_ids,schedule_count:p.schedule_count as number,reminder_ids:p.reminder_ids,
+      reminder_count:p.reminder_count as number}
+  }
+  if(c.acceptable&&c.change_type==='cancellation'&&(!impactPreview||typeof c.impact_token!=='string'))return null
+  if(c.change_type==='update'&&(impactPreview||c.impact_token!==null))return null
+  return {id:c.id,change_type:c.change_type as ChangeDecisionCandidate['change_type'],related_item_ids:c.related_item_ids,
+    reasons:c.reasons as string[],review_status:c.review_status,status:c.status as ChangeCandidateStatus,
+    created_at:c.created_at,decided_at:c.decided_at as string|null,acceptable:c.acceptable,
+    impact_preview:impactPreview,impact_token:c.impact_token as string|null}
+}
+function validateChangeDecisionResult(value: unknown, candidateId: string, decision: ChangeDecision): ChangeDecisionResult {
+  if(typeof value!=='object'||value===null||Array.isArray(value))throw new ApiError('变更决策响应格式无效，需要核查结果',502)
+  const payload=value as Record<string,unknown>,candidate=validateChangeDecisionCandidate(payload.candidate),results=payload.results
+  if(!candidate||candidate.id!==candidateId||candidate.status!==(decision==='accept'?'accepted':'rejected')||
+    typeof results!=='object'||results===null||Array.isArray(results))throw new ApiError('变更决策响应与请求不一致，需要核查结果',502)
+  const r=results as Record<string,unknown>
+  if(!(typeof r.merged_into==='string'||r.merged_into===null)||!stringIds(r.target_item_ids)||
+    !stringIds(r.schedule_ids_cancelled)||!stringIds(r.reminder_ids_cancelled)||
+    !(typeof r.notification_id==='string'||r.notification_id===null)||
+    (r.merged_into!==null&&!r.target_item_ids.includes(r.merged_into)))throw new ApiError('变更决策结果字段无效，需要核查结果',502)
+  return {candidate,results:{merged_into:r.merged_into,target_item_ids:r.target_item_ids,
+    schedule_ids_cancelled:r.schedule_ids_cancelled,reminder_ids_cancelled:r.reminder_ids_cancelled,
+    notification_id:r.notification_id}}
 }
 
 export const api = {
@@ -218,6 +283,15 @@ export const api = {
     const event = await request<LegacyEvent>(`/events/${encodeURIComponent(id)}`, { signal })
     if (event.id !== id) throw new ApiError('事项响应与请求 ID 不一致', 502)
     return itemView(event)
+  },
+  async decideChange(itemId: string, itemRevision: number, candidate: ChangeDecisionCandidate, decision: ChangeDecision) {
+    if(readEndpoint!=='items')throw new ApiError('当前事项接口不支持变更决策',501)
+    if(!Number.isInteger(itemRevision)||itemRevision<1)throw new ApiError('事项版本未知，无法提交变更决策',409)
+    const body={candidate_id:candidate.id,decision,item_revision:itemRevision,
+      ...(decision==='accept'&&candidate.change_type==='cancellation'?{impact_token:candidate.impact_token}: {})}
+    return validateChangeDecisionResult(await request<unknown>(`/items/${encodeURIComponent(itemId)}/change-decision`,{
+      method:'POST',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    }),candidate.id,decision)
   },
   async source(id: string, signal?: AbortSignal) {
     const source = await request<SourcePayload>(`/sources/${encodeURIComponent(id)}`, { signal })
