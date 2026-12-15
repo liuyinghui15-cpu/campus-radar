@@ -1,5 +1,18 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-15｜SMTP 失败重试与短时不间断派发观测（隔离环境）
+
+- 分支 `docs/multisource-webpush-protocols`（纯文档本 PR：本节 + 两份协议草案），基于 `main` `90f8163`（含 #50）。
+- **SMTP 失败重试（隔离 fixture 库，真实 `SMTP_SSL` 发送路径；目标为 `127.0.0.1:2525` 关闭端口）**：创建过期 `email` 提醒后连续走 `dispatch_due`——attempts 1..4 保持 `pending` 并写入 `next_attempt_at`，第 5 次后 `status=failed`、`attempts=5`、`next_attempt_at=null`；每轮 `delivery_status=unknown`、`last_error="MailSendError: SMTP delivery failed (ConnectionRefusedError)"`；无通知记录残留（email 渠道不写消息中心）；终态后再派发 `claimed=0`；`last_error` 不含密码/账号标记；凭据未改、未打印，临时库已删。为验证 5 次终止，隔离库内把 `next_attempt_at` 提前（真实退避间隔由现有单元测试验证，未实际等待 1/5/15/60 分钟）。
+- **未验证的真实失败类型**：真实 SMTP 认证失败/限流（需要对校园邮箱用错误凭据多次登录，避免触发风控，本轮未做）；成功实发此前已单独验收一次（#44）。
+- **短时不间断派发观测（不是小时级长跑）**：隔离 fixture 库 + 真实 uvicorn，`CAMPUS_RADAR_DISPATCH_SECONDS=2`；创建 12 条 `in_app` 提醒（到期时间分布在 20..240 秒）。约 319.5 秒后全部 `submitted`、`delivery_status=delivered`、`attempts=1`、`last_error` 空；消息中心 12 条、12 个唯一 ID；服务日志无异常/无重复领取。该实例日志为 `channels=email,in_app`（`.env` 有 SMTP 配置），但只创建了 `in_app` 提醒，未触发邮件发送。**未验证**：小时级长时间、真实限流/退避、重启中断恢复与高频并发；不能把本次 5 分钟观测当作“长时间运行”已完全验收。
+- **协议草案（待 A/C 对齐，未实现）**：
+  - `docs/tasks/B_多源接入协议草案_2026-12-15.md`：统一 `sources` 存储（`source_type/external_id/channel_label/synced_at/content_hash/coverage_note`、通用唯一键、邮箱 ID 兼容、迁移备份 `.pre-multisource-v03.bak`）、适配器输入契约、`POST /api/sync {connection_id}`/`connections`/`capabilities`/`sources` 接口、各来源（wecom/wechat/website/manual）的授权边界与验收范围、待确认问题。
+  - `docs/tasks/B_WebPush订阅与发送协议草案_2026-12-15.md`：VAPID 配置、`web_push_subscriptions` 表、`GET /api/web-push/config`、`POST/GET/DELETE /api/web-push/subscriptions`、载荷与点击目标、无 active 订阅不领取、部分/全部失败语义、`delivery_status=unknown`、离线与真实验收范围、待确认问题。
+- 本 PR 不改代码；验证为上述隔离观测 + 文档审阅；真实多源与 Web Push 仍未验收。
+
+---
+
 ## 2026-12-15｜来源变更候选接受/拒绝（独立分支）
 
 - 分支 `feat/change-candidates`，基于 `main` `d63b15d`（含 #43/#44/#45/#47）；接口按 `docs/tasks/B_变更候选接受拒绝_协议草案_2026-12-15.md` 的冻结版实现（该文档在 #46；实现前已按 A/C 对齐意见更新）。
