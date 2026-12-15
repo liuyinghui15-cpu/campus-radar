@@ -79,4 +79,4 @@ def test_capabilities_advertise_notifications_only(client):
     features = client.get("/api/capabilities").json()["features"]
     assert features["notifications"] == "ready"
     assert features["email_push"] == "not_implemented"
-    assert features["web_push"] == "not_implemented"
+    assert features["web_push"] == "unavailable"

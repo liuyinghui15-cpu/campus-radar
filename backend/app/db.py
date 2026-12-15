@@ -192,6 +192,21 @@ CREATE TABLE IF NOT EXISTS change_candidates (
     decided_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_change_candidates_item ON change_candidates (item_id);
+
+CREATE TABLE IF NOT EXISTS web_push_subscriptions (
+    id TEXT PRIMARY KEY,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    expiration_time TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    failure_count INTEGER NOT NULL DEFAULT 0,
+    last_success_at TEXT,
+    last_failure_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_web_push_subscriptions_status ON web_push_subscriptions (status);
 """
 
 
@@ -251,11 +266,13 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
     from .personal_time import backup_before_personal_time_upgrade
     from .reminders import backup_before_reminders_upgrade
     from .change_candidates import backup_before_change_candidates_upgrade
+    from .web_push import backup_before_web_push_upgrade
 
     backup_before_items_upgrade(conn)
     backup_before_personal_time_upgrade(conn)
     backup_before_reminders_upgrade(conn)
     backup_before_change_candidates_upgrade(conn)
+    backup_before_web_push_upgrade(conn)
     conn.executescript(SCHEMA)
     if mode is not None:
         row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()

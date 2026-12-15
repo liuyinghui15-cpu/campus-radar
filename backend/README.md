@@ -93,12 +93,16 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `DELETE /api/reminders/{id}` | 取消未发送提醒 204；已提交或已取消 409；不存在 404 |
 | `GET /api/notifications` | `{items,total}`，支持 `unread_only`；`kind` 为 `reminder` 或 `change` |
 | `PATCH /api/notifications/{id}/read` | 标记已读并返回通知；不存在 404 |
+| `GET /api/web-push/config` | VAPID 配置完整且推送依赖可用时返回 `{public_key}`；否则 503 `PUSH_NOT_CONFIGURED`；不返回私钥 |
+| `POST /api/web-push/subscriptions` | 浏览器 PushSubscription 形状 `{endpoint,expirationTime,keys:{p256dh,auth}}`；新 endpoint 201、重复 200 并更新 keys，返回 `{subscription}`；响应不含 endpoint/keys |
+| `GET /api/web-push/subscriptions` | `{items,total}` 仅元数据（id/status/failure_count/时间戳），不含 endpoint/keys |
+| `DELETE /api/web-push/subscriptions/{id}` | 204 幂等（不存在也 204）；删除后同 endpoint 再提交会新建记录 |
 | `GET /api/events` | `q`（名称/地点不区分大小写子串）、`category`（精确）、`from`（含）、`to`（不含），返回 `{items,total,last_sync_at,mode,demo_reference_at}` |
 | `GET /api/events/{id}` | 单个活动，未找到 404 |
 | `GET /api/sources/{source_id}` | 来源邮件：主题、`sent_at`、`received_at`、**完整** `body_text`、`links` |
 | `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动 |
 | `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id}` |
-| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；recommend、chat、email_push、web_push、wechat 为 `not_implemented` |
+| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；`web_push` 在 VAPID 配置完整且 `pywebpush` 可用时为 `ready`，否则 `unavailable`；recommend、chat、email_push、wechat 为 `not_implemented` |
 | `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 | `POST /api/assistant/recommend` | `{query,window_start?,window_end?,max_results?}` → `{data_mode,suggestions,warnings}`；仅使用本地 `items` 候选，不写入任何表 |
 | `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文**或主题** |
@@ -106,6 +110,8 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回 `503 ASSISTANT_DISABLED`，capabilities 的 `recommend`/`chat` 为 `not_implemented`。开启后若 `app.assistant` 不可用，返回 `503 ASSISTANT_UNAVAILABLE` 且能力为 `unavailable`；C 的规则基线（#11 `3de0488`）已在 `main`，合并本分支后即可开启。B 会在返回前再次核对：建议只能引用本次候选 ID，引文必须属于候选来源且逐字出现在该来源正文或主题，否则隐藏并写入 `warnings`。**若 C 给出的引文全部未通过核对，事实答案不再返回**，改为明确的证据不足回复并撤销全部操作建议；C 自己给出的证据不足拒答原样保留。部分引文有效时保留答案与有效引文。查询本身不保存日程、提醒或用户状态。当前实现是 C 的本地规则基线，不是模型结论。
 
 提醒只做持久化：`delivery_status` 在无发送器时为 `unknown`。幂等键为 `item/schedule/revision/channel/due_at`；**只有 `due_at` 已到且不在退避窗口内**的提醒才会被领取，未来提醒不会被提前派发；失败按 1/5/15/60/180 分钟退避，5 次后置 `failed` 并**不再领取**；投递中途抛异常会回滚该次写入再进入退避；重启时 `processing` 回到 `pending` 并保留「结果未知」语义。邮件发送成功后仍为 `unknown`（SMTP 接受 ≠ 已读）。
+
+Web Push（协议草案见 `docs/tasks/B_WebPush订阅与发送协议草案_2026-12-15.md`）：订阅存 `web_push_subscriptions`（首次加表前备份 `.pre-web-push-v03.bak`；endpoint UNIQUE，存 p256dh/auth，不日志不回显）。VAPID 配置为 `CAMPUS_RADAR_VAPID_PUBLIC_KEY` / `CAMPUS_RADAR_VAPID_PRIVATE_KEY` / `CAMPUS_RADAR_VAPID_SUBJECT`（私钥只进本地 `backend/.env`），TTL 为 `CAMPUS_RADAR_PUSH_TTL_SECONDS`（默认 3600），发送依赖 `pywebpush`。派发循环只有在 VAPID 配置完整、依赖可用**且存在 active 订阅**时才注册 `web_push` handler；否则 `web_push` 提醒保持 pending、不消耗 attempts。载荷 `{title,body,tag:"reminder-<id>",url:"/#inbox/<item_id>",data:{kind:"reminder",reminder_id,item_id}}`；成功仅表示推送服务接受，提醒记 `submitted`、`delivery_status=unknown`，不写消息中心、不自动标已读；推送服务 404/410 把订阅置 `invalid`；部分设备成功仍记 submitted（不重试以免重复推送）；全部失败按既有退避并在 5 次后 failed，错误只写异常类型、不含 endpoint/密钥/服务器响应。
 
 变更通知：来源内容变化使 `items.revision` 递增时，在同一事务里写一条 `kind=change` 消息中心记录（ID 为 `ntf_change_<item_id>_r<revision>`，重复读取或重试不会生成第二条）。正文只列用户可见字段（标题、类型、时间、地点、参与条件、链接、摘要、审核状态、生命周期状态）的「旧值 → 新值」，最多 4 项，摘要按 60 字截断；仅内部字段（证据引文、复核理由、变更候选）变化时仍升版本但**不**通知，避免同一事实的重复提取刷屏。已确认日程不会被静默改写：`schedule_entries` 保留自己的标题与时间，A 可用 `schedule.item_revision < items.revision` 判断存在待确认的更新；确认新版本时作废旧版本未发送提醒已实现，自动改写行程标题/时间与「待确认更新」闭环仍属下一批。
 

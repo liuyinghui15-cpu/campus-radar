@@ -26,6 +26,18 @@ def _clean_extractor():
     reset_extractor()
 
 
+@pytest.fixture(autouse=True)
+def _clean_web_push_env(monkeypatch):
+    # Local VAPID configuration must not make capability tests depend on .env.
+    for name in (
+        "CAMPUS_RADAR_VAPID_PUBLIC_KEY",
+        "CAMPUS_RADAR_VAPID_PRIVATE_KEY",
+        "CAMPUS_RADAR_VAPID_SUBJECT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    yield
+
+
 def make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str = "fixture") -> TestClient:
     monkeypatch.setenv("CAMPUS_RADAR_MODE", mode)
     settings = load_settings(tmp_path / "test.db")
