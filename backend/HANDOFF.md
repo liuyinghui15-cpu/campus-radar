@@ -13,6 +13,19 @@
 
 ---
 
+## 2026-12-15｜真实 IMAP 只读读取验收与 reader 导入缺陷修复
+
+- 分支 `fix/imap-policy-import`，基于 `main` `819a9fc`。
+- **真实发现并修复的缺陷**：`app/mail/reader.py` 调用 `email.policy.default`，但顶层只有 `import email`，没有导入 `email.policy`。测试环境里 `email.policy` 被其他库先导入，所以 200+ 项测试一直通过；真实同步 worker 第一次解析邮件时抛 `AttributeError: module 'email' has no attribute 'policy'`，被通用兜底记为 `SYNC_FAILED`、`sources_seen=0`。修复为显式 `import email.policy`；新增子进程回归 `test_parse_message_imports_its_own_policy_in_a_fresh_interpreter`（全新解释器里直接解析，旧代码必失败）。
+- **真实读取验收**：`backend/.env` 配 `MAIL_IMAP_HOST=imap.exmail.qq.com`、`MAIL_IMAP_PORT=993`、`MAIL_FOLDER=INBOX`、`MAIL_LOOKBACK_DAYS=1`、`MAIL_MAX_MESSAGES=3`（凭据复用客户端专用密码，不入库）。隔离 real 库 + 真实 API：`POST /api/sync` 后 IMAP 登录/TLS 校验通过，`SINCE 14-Dec-2026` 范围内 7 封、按上限读取最近 3 封（UID 140/141/142），`sources_seen=3`。
+- **未配置真实模型时的行为**：3 个来源均提取失败（`extraction model unavailable`），整次 run 为 `failed`/`PARTIAL_EXTRACTION_FAILED`、`pending_count=3`、`items=0`、`events=0`——fail-closed，符合预期；真实模型与真实提取**仍未验证**。
+- **只读确认**：受控联动——发送合成测试邮件后立即用 `ImapReader.fetch_one`（只读选择 + `BODY.PEEK[]`）读取，读取前后该 UID 的 `\Seen` 均为 `unseen`；未标已读、未移动。期间另一封合成测试邮件被邮箱客户端自己打开而显示已读，非本程序。真实邮箱里留有 2 封合成的「【合成】IMAP 只读读取验收…」邮件（只读验收不删除）。
+- 验收用隔离 real 库在验收后已删除，未写入 `data/real.db`。
+- 验证：`cd backend; $env:CAMPUS_RADAR_MODE='fixture'; python -m pytest -q` → **204 passed, 1 warning, 5 subtests passed**；CI 见 PR。
+- **仍未验证**：真实模型提取、长时间运行与限流、Web Push、多源接入。
+
+---
+
 ## 2026-12-14｜B4 第一批：事项变更通知（独立分支）
 
 - 分支 `codex/backend-change-notifications`，基于 `origin/main`，已 rebase 到含 #34/#38 的 `main`；只改 `backend/**`，不动 C 的提取模块。
