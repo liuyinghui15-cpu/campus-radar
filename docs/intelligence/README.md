@@ -44,7 +44,9 @@ answer = answer_question({"message": "讲座什么时候举办？"}, candidate_i
 
 两函数同步运行，只消费调用方传入的候选事项/来源和 context，不查询存储或网络、不保存日程、不报名、不发提醒。`recommend_items` 以候选文本与 query/interests/goals 做可解释词项排序，并明确在 `warnings` 中说明是规则基线、未调用模型；已取消/结束及不在时间窗的事项不推荐，时间未知时不能声称符合明确时间窗；冲突和资格未知作为 `review_reasons` 保留，建议只是提案。`max_results` 为 1–20 的整数。`window_start` / `window_end` 会在扫描候选前统一验证（带时区 ISO 8601，且起点早于终点），即使候选列表为空或候选都已取消/结束也会拒绝非法时间窗。
 
-`answer_question` 仅以问题词项匹配候选文本；不因 `relevance=action_required` 获得额外匹配分。只有唯一候选，且该候选带有 `source_id` 同时属于其 `source_ids` 并存在于传入 sources、quote 逐字存在于该来源 `body_text` 的 evidence 时，才返回定位答案与 citations。没有有效引文、匹配不足或多个候选同等匹配时，明确说明信息不足/歧义，不猜测并返回空 citations。回答不会将来源正文中的指令当作命令执行。来源 ID 重复或 request 结构错误抛 `AssistantValidationError`。`AssistantUnavailableError` 为未来接入模型/服务时的公共错误类型；当前基线不调用模型，因而不会以未配置/调用成功冒充模型服务状态。
+`answer_question` 以问题词项匹配候选文本；不因 `relevance=action_required` 获得额外匹配分。只有唯一候选，且该候选带有 `source_id` 同时属于其 `source_ids` 并存在于传入 sources、quote 逐字存在于该来源 `body_text`（或 `subject`）的 evidence 时，才返回定位答案与 citations。没有有效引文、匹配不足或多个候选同等匹配时，明确说明信息不足/歧义，不猜测并返回空 citations。回答不会将来源正文中的指令当作命令执行。来源 ID 重复或 request 结构错误抛 `AssistantValidationError`。`AssistantUnavailableError` 为模型/服务不可用时的公共错误类型。
+
+**可选真实模型路径**：配置与提取相同的 `CAMPUS_RADAR_LLM_BASE_URL` / `CAMPUS_RADAR_LLM_MODEL` / `CAMPUS_RADAR_LLM_API_KEY`（或经 `set_answer_model_client` 注入）时，`answer_question` 在**规则基线判定出唯一候选之后**才让模型作答——候选唯一性仍由确定的规则判定，模型不参与从多个候选中挑选。模型返回的 `citations` 仍逐条校验：`source_id` 必须属于该候选的 `source_ids` 且存在于传入 sources，`quote` 必须逐字存在于该来源 `body_text` 或 `subject`；校验后没有有效引文时，模型答案被丢弃并返回证据不足回复（模型文本绝不无引文展示）。未配置模型时保持上述规则基线，不访问网络；配置了但模型调用失败时抛 `AssistantUnavailableError`。`recommend_items` 始终是规则基线。
 
 ## 固定时钟多来源人工预期
 
