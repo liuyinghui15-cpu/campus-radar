@@ -11,7 +11,8 @@
 - **API/能力**：`GET /api/sources/{id}` 追加新字段与 `data_mode`（旧字段/邮箱字段保留）；`capabilities` 新增 `website`（当前 `unavailable`，尚无已配置连接）与 `wecom`（`not_implemented`），`wechat` 仍 `not_implemented`；`docs/data_contract_v0.2.md` features 列表同步；README 增加多源 CLI/字段说明。
 - **验证**：新增 `tests/test_multisource.py` 11 项（旧表迁移+备份+FK、邮箱 ID 兼容、HTML 解析、本地 HTTP 真抓取、手动导入校验/稳定 ID、幂等与仅内容变化重提、邮箱 upsert、来源 API 新字段、capabilities 新键、`process_pending` 传 `source_type/data_mode`、manual CLI）；本机全量 `pytest -q`（fixture）→ **257 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。CI 见 PR。
 - **真实验收（website，隔离 real 库）**：`CAMPUS_RADAR_MODE=real` + 专用 DB 运行 `python -m app.sources website https://www.gbu.edu.cn/` 成功：`source_type=website`、`external_id=https://www.gbu.edu.cn/`、`channel_label=www.gbu.edu.cn`、`subject=大湾区大学`、正文 1818 字符、42 个链接、`synced_at` 为真实读取时间、`extract_status=pending`、`content_hash` 非空；**未做**该页面的真实模型提取/事项验收。第二次立即抓取因站点超时失败（`WebsiteFetchError(TimeoutError)`），未入库重复行、现有来源仍只有 1 条——真实重复抓取幂等仅离线单测验证；临时库已删除。
-- **未验证/未做**：`POST /api/sync {connection_id}`、`GET /api/connections` 的多源连接状态与 website 配置/定时同步（本批只做 CLI 适配器与存储，协议 §3 的 API 留在下一批）；wecom/wechat 适配器与授权调查；真实模型对这些来源的提取/引文/候选（C 会补跨来源 golden，B 需按其 fixture 对照）；website 的 robots/站点策略人工核实未做；真实来源验收仍需按协议每来源一节记录。**未做**小时级 SMTP/派发与真实认证失败/限流验收（另行推进）。
+- **未验证/未做**：`POST /api/sync {connection_id}`、`GET /api/connections` 的多源连接状态与 website 配置/定时同步（本批只做 CLI 适配器与存储，协议 §3 的 API 留在下一批）；wecom/wechat 适配器与授权调查；真实模型对这些来源的提取/引文/候选（C 会补跨来源 golden，B 需按其 fixture 对照）；website 的 robots/站点策略人工核实未做；真实来源验收仍需按协议每来源一节记录。**未做**小时级 SMTP/派发与真实限流验收。
+- **本轮顺带 SMTP 真实认证失败（单次，隔离 fixture 库）**：复用主仓库 `.env` 凭据但仅在进程内把 `SMTP_PASSWORD` 覆盖为错误值，派发一条 email 提醒 1 次后停止（未继续重试，避免反复错误登录锁定/风控）。结果：`status=pending`、`attempts=1`、`delivery_status=unknown`、`next_attempt_at` 已写入，`last_error="MailSendError: SMTP delivery failed (SMTPAuthenticationError)"`，错误不含密码标记；未验证限流/锁定策略与小时级运行。
 
 ---
 
