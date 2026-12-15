@@ -1,5 +1,18 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-15｜Web Push 后端实现（独立分支，对应协议草案 #53）
+
+- 分支 `feat/web-push-backend`，基于 `main` `90f8163`；按 `docs/tasks/B_WebPush订阅与发送协议草案_2026-12-15.md`（#53 Draft）的默认提案实现，协议尚未冻结，接口/细节待 A/C 确认后再调整。
+- 新增 `web_push_subscriptions` 表（首次升级前备份 `.pre-web-push-v03.bak`）：`id/endpoint(UNIQUE)/p256dh/auth/expiration_time/status(active|invalid)/failure_count/last_success_at/last_failure_at/created_at/updated_at`；不存 user_id。
+- 配置：`CAMPUS_RADAR_VAPID_PUBLIC_KEY/PRIVATE_KEY/SUBJECT`、`CAMPUS_RADAR_PUSH_TTL_SECONDS`（默认 3600）；`requirements.txt` 增加 `pywebpush>=2.0`（本地已装 2.5.0 验证 import；真实发送仍待 HTTPS+浏览器订阅验收）。`capabilities.web_push`：VAPID 配置完整且依赖可用 → `ready`，否则 `unavailable`（不再是 `not_implemented`）。
+- 接口：`GET /api/web-push/config`、`POST/GET /api/web-push/subscriptions`、`DELETE /api/web-push/subscriptions/{id}`（幂等 204）；响应不含 endpoint/p256dh/auth；订阅校验 https、无 userinfo/fragment、base64url keys、expirationTime 数字/null、未知字段 422 `INVALID_PUSH_SUBSCRIPTION`；POST 新 201/重复 200 同 id 并刷新 keys/active/failure_count=0。列表元数据额外包含 `failure_count`（协议草案列表未列，待 A/C 确认）。
+- 派发：`app/web_push.py` 的 handler 对全部 active 订阅发送，载荷 `{title,body,tag:"reminder-<id>",url:"/#inbox/<item_id>",data:{kind,reminder_id,item_id}}`；推送服务 2xx（至少一个订阅被接受）→ dispatch 记 `submitted`/`delivery_status=unknown`/attempts+1（不写消息中心、不自动标已读）；404/410 → 该订阅 `invalid`；部分失败不重试已成功设备；全部失败复用 `fail_reminder` 退避/5 次 failed，`last_error` 只含异常类型，不泄露 endpoint/keys/服务器正文；订阅结果在 handler 内先 commit，避免 `dispatch_due` 失败回滚丢掉失效标记。
+- 主循环：`main.py` 仅当 VAPID 配置完整、`pywebpush` 可用且当前有 active 订阅时才把 `web_push` 加入本 tick 的 handlers；否则 `web_push` 提醒保持 pending、不消耗 attempts。
+- 测试：新增 `tests/test_web_push.py` 9 项（配置/依赖/API 隐私与校验/幂等/就绪门槛/载荷与 unknown/部分 404-410 失效/全失败重试终态不泄露/无订阅 handler）；更新 `test_capabilities.py`、`test_reminders_api.py` 的 web_push 期望为 `unavailable`。本机全量 `pytest -q`（fixture）→ **234 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
+- 未验证：真实 Web Push 投递/浏览器授权/Service Worker/点击路由（需 A 前端 + HTTPS 安全上下文 + 真机）；真实 VAPID 轮换/失效订阅真实 404/410；多设备真实部分成功语义；`pywebpush` 安装由 CI 覆盖（本地已手工安装）；A/C 尚未对齐协议细节（路径命名、载荷 url/tag、是否写消息中心、DELETE 语义、TTL/配置名、fixture 行为、多设备语义、list 是否含 failure_count）。
+
+---
+
 ## 2026-12-15｜来源变更候选接受/拒绝（独立分支）
 
 - 分支 `feat/change-candidates`，基于 `main` `d63b15d`（含 #43/#44/#45/#47）；接口按 `docs/tasks/B_变更候选接受拒绝_协议草案_2026-12-15.md` 的冻结版实现（该文档在 #46；实现前已按 A/C 对齐意见更新）。

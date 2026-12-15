@@ -40,6 +40,13 @@ from .store import (
     source_as_mail,
 )
 from .sync import SyncConflict, SyncDisabled, start_sync
+from .web_push import (
+    PushSubscriptionError,
+    delete_subscription as delete_push_subscription,
+    list_subscriptions as list_push_subscriptions,
+    push_ready,
+    upsert_subscription as upsert_push_subscription,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -267,6 +274,46 @@ def remove_reminder(reminder_id: str, conn: sqlite3.Connection = Depends(get_con
         raise _reminder_error(exc) from exc
     if not found:
         raise api_error(404, "REMINDER_NOT_FOUND", "reminder not found")
+
+
+@router.get("/web-push/config")
+def web_push_config(request: Request) -> dict:
+    settings = request.app.state.settings
+    if not push_ready(settings):
+        raise api_error(503, "PUSH_NOT_CONFIGURED", "web push is not configured on this server")
+    return {"public_key": settings.vapid_public_key}
+
+
+@router.post("/web-push/subscriptions")
+def add_web_push_subscription(
+    request: Request, payload: dict, conn: sqlite3.Connection = Depends(get_conn)
+) -> dict:
+    from fastapi.responses import JSONResponse
+
+    settings = request.app.state.settings
+    if not push_ready(settings):
+        raise api_error(503, "PUSH_NOT_CONFIGURED", "web push is not configured on this server")
+    try:
+        subscription, created = upsert_push_subscription(conn, payload)
+    except PushSubscriptionError as exc:
+        raise api_error(422, "INVALID_PUSH_SUBSCRIPTION", str(exc)) from exc
+    return JSONResponse(
+        status_code=201 if created else 200, content={"subscription": subscription}
+    )
+
+
+@router.get("/web-push/subscriptions")
+def web_push_subscriptions(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    items = list_push_subscriptions(conn)
+    return {"items": items, "total": len(items)}
+
+
+@router.delete("/web-push/subscriptions/{subscription_id}", status_code=204)
+def remove_web_push_subscription(
+    subscription_id: str, conn: sqlite3.Connection = Depends(get_conn)
+) -> None:
+    # Idempotent: an absent subscription is already unsubscribed.
+    delete_push_subscription(conn, subscription_id)
 
 
 @router.get("/notifications")

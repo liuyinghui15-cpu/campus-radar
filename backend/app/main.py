@@ -75,6 +75,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
                 handlers["email"] = make_email_handler(make_transport(settings))
 
+            from .web_push import has_active_subscription, make_web_push_handler, push_ready
+
+            web_push_ready = push_ready(settings)
+            advertised_channels = sorted(handlers) + (["web_push"] if web_push_ready else [])
+
             stop_dispatch = threading.Event()
 
             def loop() -> None:
@@ -82,7 +87,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     worker = connect(settings.db_path)
                     try:
                         init_db(worker)
-                        dispatch_due(worker, handlers=handlers)
+                        tick_handlers = dict(handlers)
+                        # A web_push reminder is claimed only while at least one
+                        # active browser subscription exists; otherwise it stays
+                        # pending without consuming attempts.
+                        if web_push_ready and has_active_subscription(worker):
+                            tick_handlers["web_push"] = make_web_push_handler(settings)
+                        dispatch_due(worker, handlers=tick_handlers)
                     except Exception as exc:
                         log_tick_failure("reminder dispatch", exc)
                     finally:
@@ -92,7 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             dispatch_thread.start()
             print(
                 f"[campus-radar] reminder dispatch every {settings.dispatch_seconds}s "
-                f"channels={','.join(sorted(handlers))}"
+                f"channels={','.join(advertised_channels)}"
             )
 
         sync_thread = None

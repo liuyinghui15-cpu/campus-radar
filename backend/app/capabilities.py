@@ -20,13 +20,17 @@ def capabilities(settings: Settings) -> dict:
     # ``schedule`` is ready from the personal-time increment. The assistant
     # flags follow the explicit switch, not the mere presence of the module.
     # ``notifications`` is ready: the in-app centre can list and mark read.
-    # Delivery channels stay unimplemented until a real sender is verified.
+    # E-mail and Web Push channels are ready only when their real sender is
+    # configured; otherwise they must not claim readiness.
     features = {feature: "not_implemented" for feature in B2_FEATURES}
     features["items"] = "ready"
     features["schedule"] = "ready"
     features["notifications"] = "ready"
     features["legacy_events"] = "ready"
     features["source_details"] = "ready"
+    from .web_push import push_ready
+
+    features["web_push"] = "ready" if push_ready(settings) else "unavailable"
     if settings.assistant_enabled:
         from .assistant_adapter import available as assistant_available
 
