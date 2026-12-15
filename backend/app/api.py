@@ -15,6 +15,7 @@ from .assistant_adapter import (
 )
 from .assistant_service import chat as assistant_chat, recommend as assistant_recommend
 from .capabilities import capabilities as capability_snapshot, connections as connection_snapshot
+from .change_candidates import ChangeDecisionError, decide_change
 from .db import connect, check_db_mode, to_timestamp
 from .items import KINDS, RELEVANCES, USER_STATUSES, get_item, list_items, set_user_status
 from .personal_time import (InputError, ConflictError, cancel_schedule, create_schedule,
@@ -153,6 +154,17 @@ def update_item_status(item_id: str, payload: dict, conn: sqlite3.Connection = D
     if item is None:
         raise api_error(404, "ITEM_NOT_FOUND", "item not found")
     return item
+
+
+@router.post("/items/{item_id}/change-decision")
+def decide_item_change(
+    item_id: str, payload: dict, conn: sqlite3.Connection = Depends(get_conn)
+) -> dict:
+    try:
+        return decide_change(conn, item_id, payload)
+    except ChangeDecisionError as exc:
+        detail = {"error": {"code": exc.code, "message": str(exc)}, **exc.extra}
+        raise HTTPException(status_code=exc.http_status, detail=detail) from exc
 
 
 def _personal_error(exc: InputError | ConflictError) -> HTTPException:

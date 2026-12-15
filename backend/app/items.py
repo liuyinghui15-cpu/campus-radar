@@ -6,6 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
+from .change_candidates import candidate_for_item
 from .db import to_timestamp, utc_now_iso
 
 KINDS = {"activity", "learning_task", "teaching_change", "campus_affair", "general_notice"}
@@ -28,6 +29,7 @@ def as_item(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         "user_status": row["user_status"], "source_ids": source_ids,
         "evidence": json.loads(row["evidence_json"]),
         "change_info": json.loads(row["change_info_json"]) if row["change_info_json"] else None,
+        "change_candidate": candidate_for_item(conn, row["id"]),
         "match_info": json.loads(row["match_info_json"]), "updated_at": row["updated_at"],
     }
 

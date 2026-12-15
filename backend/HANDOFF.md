@@ -1,5 +1,20 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-15｜来源变更候选接受/拒绝（独立分支）
+
+- 分支 `feat/change-candidates`，基于 `main` `d63b15d`（含 #43/#44/#45/#47）；接口按 `docs/tasks/B_变更候选接受拒绝_协议草案_2026-12-15.md` 的冻结版实现（该文档在 #46；实现前已按 A/C 对齐意见更新）。
+- **候选生成**：`sync.process_pending` 在 `save_items_for_source` 成功后调用 `change_candidates.refresh_candidates_for_source`。候选集 = 通知项 `change_info.related_item_ids` 中存在的 active 项（任意 kind，优先）+ 同 kind active 项，按标准化标题精确匹配 / 起始时间接近 / 最近更新排序，上限 20；传给 C 的字段为 `id/kind/title/category/start_at/end_at/due_at/venue`。调用 C 的 `suggest_item_links`；只收 `update`/`cancellation`，`related_item_ids` 必须 ⊆ 候选集否则丢弃；C 模块不可用/抛错时保留原候选、不把来源标 failed，只写服务端日志（异常类型）。重复同步幂等；已 accepted/rejected 的候选不被覆盖；通知项 revision 变化生成新身份，旧 pending 转 superseded。
+- **存储与迁移**：新表 `change_candidates`（确定性 ID 含通知项 revision、变更类型、排序后的目标 ID；`result_json` 保存首次决策响应）；首次加表前备份 `.pre-change-candidates-v03.bak`，已有备份不覆盖；`init_db` 顺序接入。
+- **读取**：`items.as_item` 追加 `change_candidate`（id/change_type/related_item_ids/reasons/review_status/status/created_at/decided_at/`acceptable`/`impact_preview`/`impact_token`），`change_info` 保持兼容。`acceptable=true` 仅当 pending、通知项 revision 一致、单一目标、存在、同 kind、目标 active；update 还要求通知项未被任何日程引用。取消的 `impact_preview` 包含 `schedule_ids`（引用目标且未取消的日程）与 `reminder_ids`（pending/failed，日程关联或事项级，按 id 去重）及数量；`impact_token` 为完整对象集合（含候选/通知项 revision/类型/目标 revision/日程与提醒集合）的 SHA-256，不是只比数量。
+- **决策接口**：`POST /api/items/{item_id}/change-decision`（body `candidate_id/decision/item_revision/impact_token?`）。单事务 `BEGIN IMMEDIATE`；检查顺序：body 校验 → 候选存在/终态（同决策直接重放首次响应、反向 409 CANDIDATE_ALREADY_DECIDED）→ superseded → item 存在 → revision 一致（409 ITEM_REVISION_STALE）→ reject 可直接拒绝；accept 校验 acceptable（409 CANDIDATE_NOT_ACCEPTABLE）→ 取消接受重算影响，token 不一致返回 409 IMPACT_CHANGED（附新 candidate/impact_preview/impact_token，无副作用）→ 执行副作用并保存结果。说明：候选已终态时**先重放**，因此 update 合并删除通知项后，同一决策重试仍返回首次响应（即使 `/api/items/{notice}` 已是 404）；反向决策 409。错误码：404 ITEM_NOT_FOUND/CANDIDATE_NOT_FOUND、409 CANDIDATE_SUPERSEDED/CANDIDATE_ALREADY_DECIDED/ITEM_REVISION_STALE/CANDIDATE_NOT_ACCEPTABLE/IMPACT_CHANGED、422 INVALID_CHANGE_DECISION。
+- **accept update**：内容字段从通知项并入目标（`kind/lifecycle/user_status` 保留目标）；**不复制 evidence（目标 evidence 置空 `[]`）**，`change_info` 清空，`match_info` 重置保守 unknown；内容列确实变化才 `revision+1`，否则不变；activity 更新旧 `events` 投影；可见变化生成 `change` 通知；通知项来源并入目标、`notifications.item_id` 改指目标、通知项 pending/failed 提醒作废、通知项及其 events 删除、其他 pending 候选 superseded；**不自动改/确认日程**；响应 `merged_into=目标`。通知项被日程引用时 accept 返回 409 CANDIDATE_NOT_ACCEPTABLE（FK 安全 + 语义边界）。
+- **accept cancellation**：目标 `lifecycle_status=cancelled`、`revision+1`、events 投影同步、生成 `change` 通知（`changes.py` 把 `lifecycle_status` 加入可见字段，标签「进行中/已取消」）；引用目标且未取消的日程全部 cancelled；其 pending/failed 提醒与目标事项级 pending/failed 提醒作废；`submitted/processing`、原通知、目标与通知项的个人状态均保留；通知项本身保留。
+- **reject**：只置 `rejected` 并保存空 results，不改事项/日程/提醒/通知；空/多目标或跨 kind 的 pending 候选也可 reject。
+- 验证：`cd backend; $env:CAMPUS_RADAR_MODE='fixture'; python -m pytest -q` → **216 passed, 1 warning, 5 subtests passed**（新增 `tests/test_change_candidates.py` 12 项：候选生成/校验/幂等/supersede、真实 C `suggest_item_links` 跨来源接线、sync 触发、取消影响预览与原子执行、同数量替换对象 409、update 合并/不复制 evidence/不自动改日程、通知项被日程引用拒绝但可 reject、内容相同时不升版、404/409/422 校验、acceptable 矩阵、迁移备份）。CI 见 PR。
+- **未验证**：真实模型驱动的候选建议（当前用 C 的规则基线 `suggest_item_links`，无真实模型）；真实前端联调（A 尚未接 `/change-decision` 与 `change_candidate`）；多源（微信/企业微信）与真实来源清单；真实 SMTP/IMAP 与本批无关且已单独验收过一次。
+
+---
+
 ## 2026-12-15｜SMTP 实发验收（校园企业微信邮箱通道）
 
 - 按 `DEPLOY.md` 第 8 节在隔离 fixture 实例上完成**真实发信**。`backend/.env`（不入库）配置校园企业微信邮箱 SMTP：`smtp.exmail.qq.com:465` + 客户端专用密码（学校域名 MX 为 `mxbiz*.qq.com`，确认为腾讯企业邮），`SMTP_TO` 用同一个测试邮箱。

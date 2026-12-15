@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
 from typing import Any
 
+from .change_candidates import refresh_candidates_for_source
 from .config import ConfigError, Settings
 from .db import connect, init_db
 from .extraction_adapter import (
@@ -171,6 +173,12 @@ def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, in
                 continue
             written += count
             mark_source_success(conn, row["source_id"], count > 0)
+            try:
+                refresh_candidates_for_source(conn, row["source_id"])
+            except Exception as exc:  # candidate links are auxiliary; never fail the source
+                logging.getLogger("campus_radar").warning(
+                    "change candidate refresh failed: %s", type(exc).__name__
+                )
             continue
 
         # Legacy v0.1 envelope: still supported for older callers and tests.
