@@ -202,6 +202,7 @@ def _clean_citations(
     if not isinstance(raw, list):
         raise AssistantInvalid("assistant response must contain a citations list")
     bodies = {source["source_id"]: source["body_text"] for source in sources}
+    subjects = {source["source_id"]: source.get("subject") or "" for source in sources}
     cleaned: list[dict[str, str]] = []
     dropped = 0
     for entry in raw:
@@ -212,7 +213,10 @@ def _clean_citations(
         if (
             not isinstance(source_id, str) or source_id not in source_ids
             or not isinstance(quote, str) or not quote.strip()
-            or quote not in bodies.get(source_id, "")
+            or (
+                quote not in bodies.get(source_id, "")
+                and quote not in subjects.get(source_id, "")
+            )
         ):
             dropped += 1
             continue

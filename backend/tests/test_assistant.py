@@ -27,6 +27,10 @@ def _clean_assistant():
 @pytest.fixture
 def assistant_client(tmp_path, monkeypatch):
     monkeypatch.setenv("CAMPUS_RADAR_MODE", "fixture")
+    # A local backend/.env may configure a real answer model; these orchestration
+    # tests inject their own C responses and must not depend on that network.
+    for name in ("CAMPUS_RADAR_LLM_BASE_URL", "CAMPUS_RADAR_LLM_MODEL", "CAMPUS_RADAR_LLM_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     settings = replace(load_settings(tmp_path / "assistant.db"), assistant_enabled=True)
     with TestClient(create_app(settings)) as client:
         conn = connect(settings.db_path)
@@ -199,6 +203,18 @@ def _chat_with(assistant_client, answer):
     response = assistant_client.post("/api/assistant/chat", json={"message": "讲座在哪"})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_chat_keeps_verbatim_citation_from_source_subject(assistant_client):
+    payload = _chat_with(assistant_client, {
+        "answer": "标题提到合成开发样例。",
+        "citations": [{"source_id": SOURCE_ID, "quote": "合成开发样例"}],
+        "suggestions": [],
+        "warnings": [],
+    })
+    assert payload["citations"] == [{"source_id": SOURCE_ID, "quote": "合成开发样例"}]
+    assert payload["answer"].startswith("标题提到")
+    assert payload["warnings"] == []
 
 
 def test_chat_downgrades_when_every_citation_fails_verification(assistant_client):
