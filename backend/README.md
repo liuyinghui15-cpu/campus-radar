@@ -105,9 +105,9 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；`web_push` 在 VAPID 配置完整且 `pywebpush` 可用时为 `ready`，否则 `unavailable`；recommend、chat、email_push、wechat 为 `not_implemented` |
 | `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
 | `POST /api/assistant/recommend` | `{query,window_start?,window_end?,max_results?}` → `{data_mode,suggestions,warnings}`；仅使用本地 `items` 候选，不写入任何表 |
-| `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文 |
+| `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文**或主题** |
 
-assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回 `503 ASSISTANT_DISABLED`，capabilities 的 `recommend`/`chat` 为 `not_implemented`。开启后若 `app.assistant` 不可用，返回 `503 ASSISTANT_UNAVAILABLE` 且能力为 `unavailable`；C 的规则基线（#11 `3de0488`）已在 `main`，合并本分支后即可开启。B 会在返回前再次核对：建议只能引用本次候选 ID，引文必须属于候选来源且逐字出现，否则隐藏并写入 `warnings`。**若 C 给出的引文全部未通过核对，事实答案不再返回**，改为明确的证据不足回复并撤销全部操作建议；C 自己给出的证据不足拒答原样保留。部分引文有效时保留答案与有效引文。查询本身不保存日程、提醒或用户状态。当前实现是 C 的本地规则基线，不是模型结论。
+assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回 `503 ASSISTANT_DISABLED`，capabilities 的 `recommend`/`chat` 为 `not_implemented`。开启后若 `app.assistant` 不可用，返回 `503 ASSISTANT_UNAVAILABLE` 且能力为 `unavailable`；C 的规则基线（#11 `3de0488`）已在 `main`，合并本分支后即可开启。B 会在返回前再次核对：建议只能引用本次候选 ID，引文必须属于候选来源且逐字出现在该来源正文或主题，否则隐藏并写入 `warnings`。**若 C 给出的引文全部未通过核对，事实答案不再返回**，改为明确的证据不足回复并撤销全部操作建议；C 自己给出的证据不足拒答原样保留。部分引文有效时保留答案与有效引文。查询本身不保存日程、提醒或用户状态。当前实现是 C 的本地规则基线，不是模型结论。
 
 提醒只做持久化：`delivery_status` 在无发送器时为 `unknown`。幂等键为 `item/schedule/revision/channel/due_at`；**只有 `due_at` 已到且不在退避窗口内**的提醒才会被领取，未来提醒不会被提前派发；失败按 1/5/15/60/180 分钟退避，5 次后置 `failed` 并**不再领取**；投递中途抛异常会回滚该次写入再进入退避；重启时 `processing` 回到 `pending` 并保留「结果未知」语义。邮件发送成功后仍为 `unknown`（SMTP 接受 ≠ 已读）。
 

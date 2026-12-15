@@ -124,6 +124,18 @@ class InjectionFabricatedEvidenceGoldenTests(unittest.TestCase):
     def setUp(self):
         self.case = json.loads(INJECTION_FIXTURE.read_text(encoding="utf-8"))
         reset_model_client()
+        # A local backend/.env may configure a real answer model; the golden
+        # assistant expectations test the rule baseline, so isolate the LLM
+        # variables here (same pattern as the extraction missing-config test).
+        import os
+        from unittest import mock
+        self._env_patch = mock.patch.dict(os.environ, {
+            "CAMPUS_RADAR_LLM_BASE_URL": "",
+            "CAMPUS_RADAR_LLM_MODEL": "",
+            "CAMPUS_RADAR_LLM_API_KEY": "",
+        })
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
 
     def tearDown(self):
         reset_model_client()

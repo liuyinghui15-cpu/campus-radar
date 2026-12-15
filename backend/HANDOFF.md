@@ -1,15 +1,27 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
-## 2026-12-15｜Web Push 后端实现（独立分支，对应协议草案 #53）
+## 2026-12-15｜Web Push 后端实现（对应已冻结协议 #53）
 
-- 分支 `feat/web-push-backend`，基于 `main` `90f8163`；按 `docs/tasks/B_WebPush订阅与发送协议草案_2026-12-15.md`（#53 Draft）的默认提案实现，协议尚未冻结，接口/细节待 A/C 确认后再调整。
+- 分支 `feat/web-push-backend`，基于 `main` `90f8163`；按 `docs/tasks/B_WebPush订阅与发送协议草案_2026-12-15.md` 实现；协议 #53 已合并冻结（main `673d34b`），A 的前端决策随 #53 合入，B 实现按默认值另需与 A 联调核对。
 - 新增 `web_push_subscriptions` 表（首次升级前备份 `.pre-web-push-v03.bak`）：`id/endpoint(UNIQUE)/p256dh/auth/expiration_time/status(active|invalid)/failure_count/last_success_at/last_failure_at/created_at/updated_at`；不存 user_id。
 - 配置：`CAMPUS_RADAR_VAPID_PUBLIC_KEY/PRIVATE_KEY/SUBJECT`、`CAMPUS_RADAR_PUSH_TTL_SECONDS`（默认 3600）；`requirements.txt` 增加 `pywebpush>=2.0`（本地已装 2.5.0 验证 import；真实发送仍待 HTTPS+浏览器订阅验收）。`capabilities.web_push`：VAPID 配置完整且依赖可用 → `ready`，否则 `unavailable`（不再是 `not_implemented`）。
-- 接口：`GET /api/web-push/config`、`POST/GET /api/web-push/subscriptions`、`DELETE /api/web-push/subscriptions/{id}`（幂等 204）；响应不含 endpoint/p256dh/auth；订阅校验 https、无 userinfo/fragment、base64url keys、expirationTime 数字/null、未知字段 422 `INVALID_PUSH_SUBSCRIPTION`；POST 新 201/重复 200 同 id 并刷新 keys/active/failure_count=0。列表元数据额外包含 `failure_count`（协议草案列表未列，待 A/C 确认）。
+- 接口：`GET /api/web-push/config`、`POST/GET /api/web-push/subscriptions`、`DELETE /api/web-push/subscriptions/{id}`（幂等 204）；响应不含 endpoint/p256dh/auth；订阅校验 https、无 userinfo/fragment、base64url keys、expirationTime 数字/null、未知字段 422 `INVALID_PUSH_SUBSCRIPTION`；POST 新 201/重复 200 同 id 并刷新 keys/active/failure_count=0。列表元数据额外包含 `failure_count`（与协议 #53 对齐）。
 - 派发：`app/web_push.py` 的 handler 对全部 active 订阅发送，载荷 `{title,body,tag:"reminder-<id>",url:"/#inbox/<item_id>",data:{kind,reminder_id,item_id}}`；推送服务 2xx（至少一个订阅被接受）→ dispatch 记 `submitted`/`delivery_status=unknown`/attempts+1（不写消息中心、不自动标已读）；404/410 → 该订阅 `invalid`；部分失败不重试已成功设备；全部失败复用 `fail_reminder` 退避/5 次 failed，`last_error` 只含异常类型，不泄露 endpoint/keys/服务器正文；订阅结果在 handler 内先 commit，避免 `dispatch_due` 失败回滚丢掉失效标记。
 - 主循环：`main.py` 仅当 VAPID 配置完整、`pywebpush` 可用且当前有 active 订阅时才把 `web_push` 加入本 tick 的 handlers；否则 `web_push` 提醒保持 pending、不消耗 attempts。
-- 测试：新增 `tests/test_web_push.py` 9 项（配置/依赖/API 隐私与校验/幂等/就绪门槛/载荷与 unknown/部分 404-410 失效/全失败重试终态不泄露/无订阅 handler）；更新 `test_capabilities.py`、`test_reminders_api.py` 的 web_push 期望为 `unavailable`。本机全量 `pytest -q`（fixture）→ **234 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
-- 未验证：真实 Web Push 投递/浏览器授权/Service Worker/点击路由（需 A 前端 + HTTPS 安全上下文 + 真机）；真实 VAPID 轮换/失效订阅真实 404/410；多设备真实部分成功语义；`pywebpush` 安装由 CI 覆盖（本地已手工安装）；A/C 尚未对齐协议细节（路径命名、载荷 url/tag、是否写消息中心、DELETE 语义、TTL/配置名、fixture 行为、多设备语义、list 是否含 failure_count）。
+- 测试：新增 `tests/test_web_push.py` 9 项（配置/依赖/API 隐私与校验/幂等/就绪门槛/载荷与 unknown/部分 404-410 失效/全失败重试终态不泄露/无订阅 handler）；更新 `test_capabilities.py`、`test_reminders_api.py` 的 web_push 期望为 `unavailable`。同步 main `673d34b` 后本机全量 `pytest -q`（fixture）→ **246 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
+- 未验证：真实 Web Push 投递/浏览器授权/Service Worker/点击路由（需 A 前端 + HTTPS 安全上下文 + 真机）；真实 VAPID 轮换/失效订阅真实 404/410；多设备真实部分成功语义；`pywebpush` 安装由 CI 覆盖（本地已手工安装）；协议 #53 已冻结，A 的前端载荷/展示决策随 #53 合入，B 实现按默认值另需与 A 联调核对。
+
+---
+## 2026-12-15｜SMTP 失败重试与短时不间断派发观测（隔离环境）
+
+- 分支 `docs/multisource-webpush-protocols`（纯文档本 PR：本节 + 两份协议草案），基于 `main` `90f8163`（含 #50）。
+- **SMTP 失败重试（隔离 fixture 库，真实 `SMTP_SSL` 发送路径；目标为 `127.0.0.1:2525` 关闭端口）**：创建过期 `email` 提醒后连续走 `dispatch_due`——attempts 1..4 保持 `pending` 并写入 `next_attempt_at`，第 5 次后 `status=failed`、`attempts=5`、`next_attempt_at=null`；每轮 `delivery_status=unknown`、`last_error="MailSendError: SMTP delivery failed (ConnectionRefusedError)"`；无通知记录残留（email 渠道不写消息中心）；终态后再派发 `claimed=0`；`last_error` 不含密码/账号标记；凭据未改、未打印，临时库已删。为验证 5 次终止，隔离库内把 `next_attempt_at` 提前（真实退避间隔由现有单元测试验证，未实际等待 1/5/15/60 分钟）。
+- **未验证的真实失败类型**：真实 SMTP 认证失败/限流（需要对校园邮箱用错误凭据多次登录，避免触发风控，本轮未做）；成功实发此前已单独验收一次（#44）。
+- **短时不间断派发观测（不是小时级长跑）**：隔离 fixture 库 + 真实 uvicorn，`CAMPUS_RADAR_DISPATCH_SECONDS=2`；创建 12 条 `in_app` 提醒（到期时间分布在 20..240 秒）。约 319.5 秒后全部 `submitted`、`delivery_status=delivered`、`attempts=1`、`last_error` 空；消息中心 12 条、12 个唯一 ID；服务日志无异常/无重复领取。该实例日志为 `channels=email,in_app`（`.env` 有 SMTP 配置），但只创建了 `in_app` 提醒，未触发邮件发送。**未验证**：小时级长时间、真实限流/退避、重启中断恢复与高频并发；不能把本次 5 分钟观测当作“长时间运行”已完全验收。
+- **协议草案（待 A/C 对齐，未实现）**：
+  - `docs/tasks/B_多源接入协议草案_2026-12-15.md`：统一 `sources` 存储（`source_type/external_id/channel_label/synced_at/content_hash/coverage_note`、通用唯一键、邮箱 ID 兼容、迁移备份 `.pre-multisource-v03.bak`）、适配器输入契约、`POST /api/sync {connection_id}`/`connections`/`capabilities`/`sources` 接口、各来源（wecom/wechat/website/manual）的授权边界与验收范围、待确认问题。
+  - `docs/tasks/B_WebPush订阅与发送协议草案_2026-12-15.md`：VAPID 配置、`web_push_subscriptions` 表、`GET /api/web-push/config`、`POST/GET/DELETE /api/web-push/subscriptions`、载荷与点击目标、无 active 订阅不领取、部分/全部失败语义、`delivery_status=unknown`、离线与真实验收范围、待确认问题。
+- 本 PR 不改代码；验证为上述隔离观测 + 文档审阅；真实多源与 Web Push 仍未验收。
 
 ---
 

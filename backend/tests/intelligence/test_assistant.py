@@ -9,6 +9,8 @@ try:
         AssistantValidationError,
         answer_question,
         recommend_items,
+        reset_answer_model_client,
+        set_answer_model_client,
     )
 except ModuleNotFoundError:  # Run from repository root.
     from backend.app.assistant import (
@@ -16,6 +18,8 @@ except ModuleNotFoundError:  # Run from repository root.
         AssistantValidationError,
         answer_question,
         recommend_items,
+        reset_answer_model_client,
+        set_answer_model_client,
     )
 
 
@@ -45,6 +49,20 @@ CONTEXT = {
 
 
 class AssistantTests(unittest.TestCase):
+    def setUp(self):
+        # A local backend/.env may configure a real model; the rule-baseline
+        # tests must isolate the three LLM variables instead of depending on an
+        # empty process environment.
+        import os
+        from unittest import mock
+        self._env_patch = mock.patch.dict(os.environ, {
+            "CAMPUS_RADAR_LLM_BASE_URL": "",
+            "CAMPUS_RADAR_LLM_MODEL": "",
+            "CAMPUS_RADAR_LLM_API_KEY": "",
+        })
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
+
     def test_recommend_only_returns_supplied_candidate_ids_and_explicitly_says_rules(self):
         items = [copy.deepcopy(ITEM), {**copy.deepcopy(ITEM), "id": "item-b", "title": "[合成] 其他讲座"}]
         result = recommend_items({"query": "人工智能", "max_results": 1}, items, CONTEXT)
@@ -159,6 +177,132 @@ class AssistantTests(unittest.TestCase):
 
     def test_unavailable_exception_is_exported_for_integrator(self):
         self.assertTrue(issubclass(AssistantUnavailableError, Exception))
+
+
+class AssistantModelTests(unittest.TestCase):
+    """Answer path with an injected model client (the rule baseline is above)."""
+
+    def setUp(self):
+        import os
+        from unittest import mock
+        self._env_patch = mock.patch.dict(os.environ, {
+            "CAMPUS_RADAR_LLM_BASE_URL": "",
+            "CAMPUS_RADAR_LLM_MODEL": "",
+            "CAMPUS_RADAR_LLM_API_KEY": "",
+        })
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
+        reset_answer_model_client()
+
+    def tearDown(self):
+        reset_answer_model_client()
+
+    def _answer_with(self, reply, items=None, sources=None):
+        calls = []
+
+        def client(prompt):
+            calls.append(prompt)
+            return reply
+
+        set_answer_model_client(client)
+        result = answer_question(
+            {"message": "AI交流讲座是什么时候"},
+            items if items is not None else [copy.deepcopy(ITEM)],
+            sources if sources is not None else [copy.deepcopy(SOURCE)],
+            copy.deepcopy(CONTEXT),
+        )
+        return result, calls
+
+    def test_verified_citation_is_accepted_with_model_answer(self):
+        result, calls = self._answer_with({
+            "answer": "该讲座在2026年12月9日19:00举行。",
+            "citations": [{"source_id": "source-a", "quote": "2026年12月9日19:00"}],
+        })
+        self.assertEqual(result["answer"], "该讲座在2026年12月9日19:00举行。")
+        self.assertEqual(result["citations"], [{"source_id": "source-a", "quote": "2026年12月9日19:00"}])
+        self.assertEqual(result["suggestions"], [])
+        self.assertEqual(len(calls), 1)
+
+    def test_fabricated_citation_replaces_model_answer_with_unknown(self):
+        result, _ = self._answer_with({
+            "answer": "该讲座已经取消。",
+            "citations": [{"source_id": "source-a", "quote": "该讲座已经取消"}],
+        })
+        self.assertIn("不足以可靠回答", result["answer"])
+        self.assertEqual(result["citations"], [])
+        self.assertNotIn("已经取消", result["answer"])
+
+    def test_citation_from_foreign_source_is_dropped(self):
+        result, _ = self._answer_with({
+            "answer": "答案",
+            "citations": [{"source_id": "foreign-source", "quote": "2026年12月9日19:00"}],
+        })
+        self.assertIn("不足以可靠回答", result["answer"])
+        self.assertEqual(result["citations"], [])
+
+    def test_verified_citation_keeps_answer_when_other_citations_are_dropped(self):
+        result, _ = self._answer_with({
+            "answer": "答案",
+            "citations": [
+                {"source_id": "source-a", "quote": "2026年12月9日19:00"},
+                {"source_id": "source-a", "quote": "编造引文"},
+            ],
+        })
+        self.assertEqual(result["citations"], [{"source_id": "source-a", "quote": "2026年12月9日19:00"}])
+        self.assertTrue(any("引文" in w for w in result["warnings"]))
+
+    def test_subject_citation_is_accepted(self):
+        source = {**copy.deepcopy(SOURCE), "subject": "[合成] AI交流讲座"}
+        result, _ = self._answer_with({
+            "answer": "这是 AI 交流讲座。",
+            "citations": [{"source_id": "source-a", "quote": "AI交流讲座"}],
+        }, sources=[source])
+        self.assertEqual(result["answer"], "这是 AI 交流讲座。")
+        self.assertEqual(result["citations"], [{"source_id": "source-a", "quote": "AI交流讲座"}])
+
+    def test_unparseable_model_reply_declines(self):
+        result, _ = self._answer_with("not-json")
+        self.assertIn("不足以可靠回答", result["answer"])
+        self.assertEqual(result["citations"], [])
+
+    def test_model_call_failure_is_unavailable(self):
+        def client(_prompt):
+            raise OSError("network down")
+        set_answer_model_client(client)
+        with self.assertRaises(AssistantUnavailableError):
+            answer_question({"message": "AI交流讲座是什么时候"}, [copy.deepcopy(ITEM)], [copy.deepcopy(SOURCE)], copy.deepcopy(CONTEXT))
+
+    def test_no_valid_candidates_never_calls_model(self):
+        calls = []
+
+        def client(prompt):
+            calls.append(prompt)
+            return {"answer": "x", "citations": []}
+        set_answer_model_client(client)
+        bad_item = {**copy.deepcopy(ITEM), "evidence": []}
+        result = answer_question({"message": "AI交流讲座"}, [bad_item], [copy.deepcopy(SOURCE)], copy.deepcopy(CONTEXT))
+        self.assertEqual(calls, [])
+        self.assertIn("不足以可靠回答", result["answer"])
+
+    def test_ambiguous_question_never_calls_model(self):
+        # Candidate uniqueness stays a deterministic rule-baseline gate: the
+        # model is never allowed to pick among several candidates.
+        calls = []
+
+        def client(prompt):
+            calls.append(prompt)
+            return {"answer": "x", "citations": []}
+        set_answer_model_client(client)
+        items = [copy.deepcopy(ITEM), {**copy.deepcopy(ITEM), "id": "item-b"}]
+        result = answer_question({"message": "AI交流讲座"}, items, [copy.deepcopy(SOURCE)], copy.deepcopy(CONTEXT))
+        self.assertEqual(calls, [])
+        self.assertIn("多个候选", result["answer"])
+        self.assertEqual(result["citations"], [])
+
+    def test_answer_prompt_marks_source_text_untrusted(self):
+        _, calls = self._answer_with({"answer": "x", "citations": []})
+        self.assertIn("untrusted", calls[0].lower())
+        self.assertIn("body_text or subject", calls[0])
 
 
 if __name__ == "__main__":
