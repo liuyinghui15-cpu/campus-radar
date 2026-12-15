@@ -40,6 +40,7 @@ export function validateReminders(value: unknown): Reminder[] {
   return items
 }
 const label=(values: Record<string,string>,key: string,fallback: string)=>Object.hasOwn(values,key)?values[key]:fallback
+export function validateReminder(value: unknown): Reminder { return validateReminders({items:[value]})[0] }
 export const notificationKind=(kind: string)=>label({reminder:'到点提醒',change:'事项变更',system:'系统消息'},kind,'其他消息')
 export const reminderStatus=(status: string)=>label({pending:'等待处理',processing:'处理中',submitted:'已提交',failed:'处理失败',cancelled:'已取消'},status,'状态未知')
 export const reminderChannel=(channel: string)=>label({in_app:'站内消息',email:'邮件',web_push:'浏览器推送'},channel,'未知渠道')

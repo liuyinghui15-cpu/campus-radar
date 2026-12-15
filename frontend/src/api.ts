@@ -5,7 +5,9 @@ import { validateConnections, validateCapabilitySnapshot } from './connections'
 import { validateAssistantReply } from './assistant'
 import { isUserStatus } from './user-status'
 import type { UserStatus } from './user-status'
-import { validateNotification, validateNotifications, validateReminders } from './notifications'
+import { validateNotification, validateNotifications, validateReminders, validateReminder } from './notifications'
+import { matchesReminder } from './reminder-settings'
+import type { ReminderRequest } from './reminder-settings'
 export const apiMode = import.meta.env.VITE_DATA_MODE === 'api'
 
 export interface PreviewItem {
@@ -134,6 +136,24 @@ function itemV02(item: ItemPayload): PreviewItem {
 }
 
 export const api = {
+  async itemReminders(itemId: string,signal?: AbortSignal) {
+    const items=validateReminders(await request<unknown>('/reminders?'+new URLSearchParams({item_id:itemId}),{signal}))
+    if(items.some(item=>item.item_id!==itemId))throw new ApiError('提醒响应不属于所选事项',502)
+    return items
+  },
+  async createReminder(value: ReminderRequest) {
+    const reminder=validateReminder(await request<unknown>('/reminders',{method:'POST',signal:AbortSignal.timeout(30000),
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}))
+    if(!matchesReminder(reminder,value))throw new ApiError('提醒响应与所选设置不一致，请核查结果',502)
+    return reminder
+  },
+  async cancelReminder(id: string) {
+    const response=await fetch(`/api/reminders/${encodeURIComponent(id)}`,{method:'DELETE',signal:AbortSignal.timeout(30000),headers:{Accept:'application/json'}})
+    if(response.status===204)return
+    const payload=await response.json().catch(()=>null)
+    if(!response.ok)throw new ApiError(payload?.error?.message||payload?.detail?.error?.message||`请求失败（${response.status}）`,response.status)
+    throw new ApiError('取消提醒未返回预期的204，请核查结果',502)
+  },
   async notifications(signal?: AbortSignal) {
     return validateNotifications(await request<unknown>('/notifications',{signal}))
   },

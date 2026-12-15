@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 const frontend=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const fixture=process.argv.includes('--fixture');
 if(process.argv.slice(2).some(arg=>arg!=='--fixture'))throw new Error('Only --fixture is supported');
-const suites=fixture?['preview']:['items-reader','source-provenance','source-response-identity','personal-time-errors','connections','muse','user-status','today','messages-schedule'];
+const suites=fixture?['preview']:['items-reader','source-provenance','source-response-identity','personal-time-errors','connections','muse','user-status','today','messages-schedule','reminder-settings'];
 const probe=createServer();
 probe.listen(0,'127.0.0.1');
 await once(probe,'listening');
@@ -23,7 +23,7 @@ const localChrome='C:/Program Files/Google/Chrome/Application/chrome.exe';
 const chrome=process.env.CHROME_PATH||(existsSync(localChrome)?localChrome:chromium.executablePath());
 if(!existsSync(chrome))throw new Error('Browser missing. Run pnpm exec playwright install chromium, or set CHROME_PATH.');
 const env={...process.env,VITE_DATA_MODE:fixture?'fixture':'api',VITE_API_URL:'http://127.0.0.1:9',CHROME_PATH:chrome};
-for(const key of ['BAYMUSE_APP_URL','BAYMUSE_API_APP_URL','BAYMUSE_PERSONAL_APP_URL','BAYMUSE_CONNECTION_APP_URL','BAYMUSE_MUSE_APP_URL','BAYMUSE_STATUS_APP_URL','BAYMUSE_TODAY_APP_URL','BAYMUSE_MESSAGES_APP_URL'])env[key]=url;
+for(const key of ['BAYMUSE_APP_URL','BAYMUSE_API_APP_URL','BAYMUSE_PERSONAL_APP_URL','BAYMUSE_CONNECTION_APP_URL','BAYMUSE_MUSE_APP_URL','BAYMUSE_STATUS_APP_URL','BAYMUSE_TODAY_APP_URL','BAYMUSE_MESSAGES_APP_URL','BAYMUSE_REMINDERS_APP_URL'])env[key]=url;
 
 const server=spawn(process.execPath,[resolve(frontend,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:frontend,env,stdio:'inherit',windowsHide:true});
 let startupError;

@@ -88,3 +88,5 @@ API“今日”现可概览已读取事项的开始/截止、已保存安排和�
 - `node checks/today-http.mjs`：3组对隔离fixture后端的实际HTTP只读检查。两个脚本支持 `BAYMUSE_TODAY_APP_URL`，默认5175。
 
 消息中心、已读保存、日程核查/改期/取消预览与更正候选展示见 [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md)。新增 `checks/messages-schedule.mjs`（19组受控浏览器检查），`checks/messages-http.mjs`（4组隔离 fixture 实际 HTTP 检查，使用 `BAYMUSE_MESSAGES_APP_URL` 指定前端）。`checks/seed-messages.py` 仅创建全新专用合成库，不复用现有库；服务端派发和周期同步开关均须为0。日程写入及变更接受/拒绝仍未开放。
+
+2026-12-15：API 事项详情和消息中心增加提醒设置，可明确选择独立事项或同版本日程关联、时间与可用渠道；先预览/确认再保存，单条取消也需确认。任务截止提醒不会创建工作时段，不确定操作只GET核查。邮件与浏览器推送按真实能力保持禁用，安静时段没有自动避让时明确说明。`checks/reminder-settings.mjs` 新增26组并加入统一入口；`checks/reminder-settings-http.mjs` 为6组实际HTTP检查，使用每次新建的 `checks/seed-reminder-settings.py` 专用合成库。详情和复现见 [REMINDER_SETTINGS_HANDOFF.md](REMINDER_SETTINGS_HANDOFF.md)。

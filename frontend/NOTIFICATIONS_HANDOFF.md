@@ -1,5 +1,7 @@
 # 消息中心与日程核查交接
 
+2026-12-15 后续提醒设置：#39/#41 已合并（main c2f75ce）；A 在独立 `codex/ui-reminder-controls-v04` 增加事项详情/消息中心的提醒设置与单条取消入口。26组受控和6组实际合成 HTTP 通过，详见 [REMINDER_SETTINGS_HANDOFF.md](REMINDER_SETTINGS_HANDOFF.md)。#40 的日程编辑另在 d938a46 等待新 head 复审；本分支不覆盖它。以下“不会创建/撤销提醒”等描述是原批次范围。
+
 更新：2026-12-14。A：刘颖辉。基于 main `f7b3dd7`，分支 `codex/ui-notifications-schedule-v03`。只修改 frontend，不改变共享契约、后端或 C 模块。原首页、导航层级、字体、摄影信封及深浅主题沿用已确认视觉基线。
 
 ## 本批范围
