@@ -25,6 +25,7 @@ async function scenario(options,run,route='#settings/notifications'){
   else if(path==='/api/sources/s1')json={source_id:'s1',subject:'[合成] 原文',body_text:'完整合成通知。',sent_at:at};
   else if(path==='/api/preferences')json=prefs;
   else if(path==='/api/schedule')json={items:state.entries};
+  else if(path==='/api/schedule/sch1'&&method==='PATCH'){const payload=JSON.parse(request.postData()||'{}'),old=state.entries.find(value=>value.id==='sch1'),updated={...old,...payload,updated_at:at},acceptsRevision=Number.isSafeInteger(payload.item_revision)&&payload.item_revision!==old.item_revision;if(state.persistSchedule!==false)state.entries=state.entries.map(value=>value.id==='sch1'?updated:value);if(acceptsRevision&&(state.persistSchedule!==false||state.cancelRemindersOnPatch))state.reminders=state.reminders.map(value=>value.schedule_id==='sch1'&&value.item_id===old.item_id&&value.item_revision===old.item_revision&&['pending','failed'].includes(value.status)?{...value,status:'cancelled'}:value);json=updated;}
   else if(path==='/api/notifications'){
    status=state.notesFailure||200;json=status===200?(state.notesPayload||{items:structuredClone(state.notes),total:state.notes.length}):{error:{message:'NOTES_FAILURE'}};
    if(state.notesDelay)await new Promise(resolve=>setTimeout(resolve,state.notesDelay));
@@ -48,7 +49,7 @@ async function scenario(options,run,route='#settings/notifications'){
   else await page.waitForSelector('.detail h2');
   await run(page,state);
   assert.deepEqual(errors,[]);
-  assert.ok(state.requests.every(request=>request.startsWith('GET ')||/^PATCH \/api\/notifications\/[^/]+\/read$/.test(request)),'Only explicitly marking read can write');
+  assert.ok(state.requests.every(request=>request.startsWith('GET ')||/^PATCH \/api\/notifications\/[^/]+\/read$/.test(request)||/^PATCH \/api\/schedule\/[^/]+$/.test(request)),'Only explicitly marking read can write');
  }finally{await page.unrouteAll({behavior:'wait'});await page.close();}
 }
 const row=page=>page.locator('[data-notification-id=n1]');
@@ -148,7 +149,7 @@ try{
  await scenario({reminders:[reminder('r1',{schedule_id:'sch1'})]},async(page,state)=>{
   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
   assert.match(await page.locator('#plan-content').innerText(),/原确认版本 1；当前事项版本 2/);
-  assert.match(await page.locator('.schedule-update-notice').innerText(),/事项有待确认更新.*个人安排及提醒尚未更新/s);
+  assert.match(await page.locator('.schedule-update-notice').innerText(),/发现待确认的事项更新.*当前日程仍绑定原确认版本/s);
   assert.match(await page.locator('#plan-content').innerText(),/站内消息/);
   await page.locator('[data-schedule-review=edit]').click();await page.locator('#schedule-review-form [name=start]').fill('2026-12-03T19:00');await page.locator('#schedule-review-form [name=end]').fill('2026-12-03T20:00');
   await page.locator('#schedule-review-form button[type=submit]').click();
@@ -160,11 +161,30 @@ try{
  for(const [revision,expected] of [[2,null],[3,/版本顺序异常/]]){
   await scenario({entries:[{...entry,item_revision:revision}]},async(page,state)=>{
    await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
-   if(expected)assert.match(await page.locator('.schedule-update-notice').innerText(),expected);
+   if(expected){
+    assert.match(await page.locator('.schedule-update-notice').innerText(),expected);
+    await page.locator('[data-schedule-review=edit]').click();await page.locator('#schedule-review-form button[type=submit]').click();
+    assert.equal(await page.locator('.schedule-change-preview [data-schedule-review=save]').isDisabled(),true);
+   }
    else assert.equal(await page.locator('.schedule-update-notice').count(),0);
    assert.equal(state.requests.some(value=>!value.startsWith('GET ')),false);
   },'#calendar');
  }
+ await scenario({reminders:[reminder('old-pending',{schedule_id:'sch1'}),reminder('old-failed',{schedule_id:'sch1',status:'failed'})]},async(page,state)=>{
+  await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
+  await page.locator('[data-schedule-review=edit]').click();assert.match(await page.locator('.schedule-update-notice').innerText(),/本次保存将接受最新事项版本.*旧版本待处理或失败的提醒/);
+  await page.locator('#schedule-review-form button[type=submit]').click();
+  assert.match(await page.locator('.schedule-change-preview label.pt-ack').innerText(),/接受最新事项版本.*旧版本待处理或失败的提醒/);
+  assert.match(await page.locator('.schedule-change-preview .quiet-note').nth(1).innerText(),/接受最新事项版本.*作废.*旧版本待处理或失败的提醒/);
+  const ack=page.locator('[data-schedule-ack]');await ack.check();await page.locator('[data-schedule-review=save]').click();await page.waitForSelector('.schedule-write-success');
+  assert.equal(state.entries[0].item_revision,2);assert.deepEqual(state.reminders.map(value=>value.status),['cancelled','cancelled']);assert.ok(state.requests.includes('PATCH /api/schedule/sch1'));
+ },'#calendar');results.push('Pending newer revision requires explicit preview; old pending/failed reminders are retired and verified');
+ await scenario({persistSchedule:false,cancelRemindersOnPatch:true,reminders:[reminder('old-pending',{schedule_id:'sch1'}),reminder('old-failed',{schedule_id:'sch1',status:'failed'})]},async(page,state)=>{
+  await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');await page.locator('[data-schedule-review=edit]').click();
+  await page.locator('#schedule-review-form button[type=submit]').click();await page.locator('[data-schedule-ack]').check();await page.locator('[data-schedule-review=save]').click();
+  await page.waitForSelector('.pt-error[role=alert]');assert.equal(await page.locator('.schedule-write-success').count(),0);assert.equal(state.entries[0].item_revision,1);
+  assert.deepEqual(state.reminders.map(value=>value.status),['cancelled','cancelled']);
+ },'#calendar');results.push('Revision-only acceptance fails reconciliation when GET does not show the new item revision, even if old reminders retired');
  await scenario({itemFailure:503},async(page,state)=>{
   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
   assert.match(await page.locator('.schedule-update-notice').innerText(),/暂无法核实/);

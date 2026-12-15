@@ -17,7 +17,7 @@ export function scheduleEditBlock(entry: ScheduleEntry,item?: PreviewItem|null) 
   if(entry.entry_type!=='accepted_item')return ''
   if(!item||item.id!==entry.item_id||item.rawKind!=='activity'||item.lifecycle!=='active'||item.changeCandidate||item.changeWarning)
     return '关联事项暂无法确认，修改仍只预览；请先核对事项与来源。'
-  if(item.revision!==entry.item_revision)return '事项版本与原确认版本不同，修改仍只预览；接受事项更新尚未开放，个人安排与提醒尚未更新。'
+  if(item.revision!==entry.item_revision&&scheduleUpdateState(entry,item)!=='pending')return '事项版本与原确认版本不同，无法安全确认更新；请重新读取并核对来源。'
   return ''
 }
 export function scheduleUpdateState(entry: ScheduleEntry,item?: PreviewItem|null) {

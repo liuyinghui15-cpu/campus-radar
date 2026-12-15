@@ -20,7 +20,7 @@
 
 实时核对远端 main 为 `c32d31f`，其 backend CI SUCCESS；原项目本地 main 已从 `f7b3dd7` 安全快进至该版本。#34/#35/#36/#38 已合并；#39 head `d7e09cd` 前端 CI SUCCESS，仍 Draft、无正式 review，不合并、不自行批准。
 
-独立分支 `codex/ui-schedule-mutations-v04` 基于 main，新增显式确认的日程编辑/取消与结果核查，只改 frontend。事项版本不一致的修改继续只预览：A 独立复现后端“仅确认新 revision、时间不变时旧提醒仍 pending”的边界，修复归 B。范围、接口、剩余竞态及复现入口见 [SCHEDULE_HANDOFF.md](SCHEDULE_HANDOFF.md)。
+独立分支 `codex/ui-schedule-mutations-v04` 基于 main，新增显式确认的日程编辑/取消与结果核查，只改 frontend。事项版本更新待确认时，现可通过日程预览与明确确认写入最新 revision；未知、版本顺序异常、事项变更待确认或来源不匹配仍阻止提交。后端 #41 在同事务处置旧版本 pending/failed 提醒；接口和剩余竞态见 [SCHEDULE_HANDOFF.md](SCHEDULE_HANDOFF.md)。
 
 新增17组受控浏览器检查、6组专用合成库实际 HTTP 联调通过；完整受控入口10个脚本/160组、fixture预览14组、主干相关后端36项、类型/合约/日期/构建通过。远端结果以当前 PR Checks 为准。#39 原分支/head 未修改，本分支合并前须协调日程模块重叠，不能因新 PR 覆盖它的提示。真实邮箱/模型/SMTP/Web Push 与完整用户试用仍未验收。
 
@@ -32,7 +32,7 @@
 
 当前 A 分支 `codex/ui-notifications-schedule-v03` 新增消息中心实际读取与显式已读保存、已保存日程核查及改期/取消预览、更正/取消候选只读展示；修复 Muse 空引文后二次核查绕过门控。仅 frontend 改动，沿用原视觉基线。详细接口、运行方式与责任边界见 [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md)。
 
-本批新增17组受控检查及4组专用合成后端实际 HTTP 检查；统一受控入口扩为9个脚本/143组。日程修改/取消仍只预览，不发送 PATCH/DELETE，等待 B 修复已提交的提醒领取、重试终止、异常回滚和日程 revision 持久化问题后再接通。真实邮箱/模型/SMTP/Web Push 与完整用户试用仍未验收，不能用本批合成检查替代。
+本批新增17组受控检查及4组专用合成后端实际 HTTP 检查；统一受控入口扩为9个脚本/143组。日程修改/取消已接入受控 PATCH/DELETE；待确认的新事项 revision 可经明确预览确认后写回，版本未知或顺序异常仍拦截。真实邮箱/模型/SMTP/Web Push 与完整用户试用仍未验收，不能用本批合成检查替代。
 
 ## 2026-12-11 历史版本与范围
 
