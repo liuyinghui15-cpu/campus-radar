@@ -123,7 +123,7 @@ function changeDecisionHTML(item){
  const title=candidate.change_type==='cancellation'?'事项取消候选':'事项更新候选';
  const impacts=candidate.impact_preview;
  const ids=(label,values)=>values.length?`<p>${label}：${values.map(id=>`<code>${e(id)}</code>`).join('、')}</p>`:'';
- if(candidate.status!=='pending')return `<section class="change-candidate review-note" aria-label="变更处理结果"><div><span class="review-title">${candidate.status==='accepted'?'已接受':candidate.status==='rejected'?'已拒绝':'候选已失效'}${title}</span><p>候选状态：${e(candidate.status)}。个人日程及提醒以当前读取结果为准。</p>${state.result&&state.candidateId===candidate.id?`<p>已取消 ${state.result.results.schedule_ids_cancelled.length} 项日程、${state.result.results.reminder_ids_cancelled.length} 条待处理提醒。</p>`:''}</div></section>`;
+ if(candidate.status!=='pending')return `<section class="change-candidate review-note" aria-label="变更处理结果"><div><span class="review-title">${candidate.status==='accepted'?'已接受':candidate.status==='rejected'?'已拒绝':'候选已失效'}${title}</span><p>候选状态：${e(candidate.status)}。个人日程及提醒以当前读取结果为准。</p>${candidate.status==='accepted'&&candidate.change_type==='cancellation'&&state.result&&state.candidateId===candidate.id?`<p>已取消 ${state.result.results.schedule_ids_cancelled.length} 项日程、${state.result.results.reminder_ids_cancelled.length} 条待处理提醒。</p>`:''}</div></section>`;
  const blocked=!candidate.acceptable?'当前候选不满足安全接受条件，仍可拒绝。':'';
  const preview=impacts?`<p>接受后将取消 ${impacts.schedule_count} 项关联日程、${impacts.reminder_count} 条待处理或失败提醒。</p>${ids('日程',impacts.schedule_ids)}${ids('提醒',impacts.reminder_ids)}`:'';
  const reasons=candidate.reasons.map(reason=>`<p>${e(reason)}</p>`).join('');
@@ -162,6 +162,7 @@ function beginChangeDecision(action){
 async function runChangeDecision(replay=false){
  const state=changeDecisionState,snapshot=state.snapshot;
  if(state.busy||(!replay&&(!state.ack||!state.action||!detailItem)))return;
+ let requestDispatched=false;
  state.busy=true;state.error='';paintInbox();
  try{
   let item,candidate,action;
@@ -178,16 +179,19 @@ async function runChangeDecision(replay=false){
    item=latest;candidate=fresh;action=state.action;
    state.snapshot={item,candidate,action};
   }
+  requestDispatched=true;
   const result=await api.decideChange(item.id,item.revision,candidate,action);
   if(result.results.merged_into){
    changeDecisionState={candidateId:candidate.id,action:null,ack:false,busy:false,error:'',uncertain:false,result,snapshot:null};
-   navigate(`#inbox/${encodeURIComponent(result.results.merged_into)}`);return;
+   navigate(`#inbox/${encodeURIComponent(result.results.merged_into)}`);void loadApi();return;
   }
   changeDecisionState={candidateId:candidate.id,action:null,ack:false,busy:false,error:'',uncertain:false,result,snapshot:null};
   await loadDetail(item.id);paintInbox();
  }catch(error){
   const status=Number.isInteger(error?.status)?error.status:0;
-  if(status===409){
+  if(!requestDispatched){
+   changeDecisionState={...changeDecisionState,busy:false,ack:false,error:`提交前重读失败，决策尚未发送：${error?.message||'读取失败'}。请重新读取并核对后再确认。`,uncertain:false,snapshot:null};paintInbox();
+  }else if(status===409){
    const old=changeDecisionState;changeDecisionState={...old,action:null,ack:false,busy:false,error:error.message||'候选已变化，请重新核对。',uncertain:false,snapshot:null};
    const id=detailItem?.id;if(id)await loadDetail(id);paintInbox();
   }else if(!status||status>=500){
