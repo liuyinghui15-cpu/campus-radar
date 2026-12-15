@@ -25,7 +25,7 @@ async function scenario(options,run,route='#settings/notifications'){
   else if(path==='/api/sources/s1')json={source_id:'s1',subject:'[合成] 原文',body_text:'完整合成通知。',sent_at:at};
   else if(path==='/api/preferences')json=prefs;
   else if(path==='/api/schedule')json={items:state.entries};
-  else if(path==='/api/schedule/sch1'&&method==='PATCH'){const payload=JSON.parse(request.postData()||'{}');const updated={...state.entries.find(value=>value.id==='sch1'),...payload,updated_at:at};if(state.persistSchedule!==false)state.entries=state.entries.map(value=>value.id==='sch1'?updated:value);json=updated;}
+  else if(path==='/api/schedule/sch1'&&method==='PATCH'){const payload=JSON.parse(request.postData()||'{}'),old=state.entries.find(value=>value.id==='sch1'),updated={...old,...payload,updated_at:at},acceptsRevision=Number.isSafeInteger(payload.item_revision)&&payload.item_revision!==old.item_revision;if(state.persistSchedule!==false)state.entries=state.entries.map(value=>value.id==='sch1'?updated:value);if(acceptsRevision&&(state.persistSchedule!==false||state.cancelRemindersOnPatch))state.reminders=state.reminders.map(value=>value.schedule_id==='sch1'&&value.item_id===old.item_id&&value.item_revision===old.item_revision&&['pending','failed'].includes(value.status)?{...value,status:'cancelled'}:value);json=updated;}
   else if(path==='/api/notifications'){
    status=state.notesFailure||200;json=status===200?(state.notesPayload||{items:structuredClone(state.notes),total:state.notes.length}):{error:{message:'NOTES_FAILURE'}};
    if(state.notesDelay)await new Promise(resolve=>setTimeout(resolve,state.notesDelay));
@@ -170,19 +170,21 @@ try{
    assert.equal(state.requests.some(value=>!value.startsWith('GET ')),false);
   },'#calendar');
  }
- await scenario({},async(page,state)=>{
+ await scenario({reminders:[reminder('old-pending',{schedule_id:'sch1'}),reminder('old-failed',{schedule_id:'sch1',status:'failed'})]},async(page,state)=>{
   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
   await page.locator('[data-schedule-review=edit]').click();assert.match(await page.locator('.schedule-update-notice').innerText(),/本次保存将接受最新事项版本.*旧版本待处理或失败的提醒/);
   await page.locator('#schedule-review-form button[type=submit]').click();
   assert.match(await page.locator('.schedule-change-preview label.pt-ack').innerText(),/接受最新事项版本.*旧版本待处理或失败的提醒/);
+  assert.match(await page.locator('.schedule-change-preview .quiet-note').nth(1).innerText(),/接受最新事项版本.*作废.*旧版本待处理或失败的提醒/);
   const ack=page.locator('[data-schedule-ack]');await ack.check();await page.locator('[data-schedule-review=save]').click();await page.waitForSelector('.schedule-write-success');
-  assert.equal(state.entries[0].item_revision,2);assert.ok(state.requests.includes('PATCH /api/schedule/sch1'));
- },'#calendar');results.push('Pending newer revision is written only after preview and explicit acknowledgement');
- await scenario({persistSchedule:false},async(page,state)=>{
+  assert.equal(state.entries[0].item_revision,2);assert.deepEqual(state.reminders.map(value=>value.status),['cancelled','cancelled']);assert.ok(state.requests.includes('PATCH /api/schedule/sch1'));
+ },'#calendar');results.push('Pending newer revision requires explicit preview; old pending/failed reminders are retired and verified');
+ await scenario({persistSchedule:false,cancelRemindersOnPatch:true,reminders:[reminder('old-pending',{schedule_id:'sch1'}),reminder('old-failed',{schedule_id:'sch1',status:'failed'})]},async(page,state)=>{
   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');await page.locator('[data-schedule-review=edit]').click();
   await page.locator('#schedule-review-form button[type=submit]').click();await page.locator('[data-schedule-ack]').check();await page.locator('[data-schedule-review=save]').click();
   await page.waitForSelector('.pt-error[role=alert]');assert.equal(await page.locator('.schedule-write-success').count(),0);assert.equal(state.entries[0].item_revision,1);
- },'#calendar');results.push('Revision-only acceptance fails reconciliation when GET does not show the new item revision');
+  assert.deepEqual(state.reminders.map(value=>value.status),['cancelled','cancelled']);
+ },'#calendar');results.push('Revision-only acceptance fails reconciliation when GET does not show the new item revision, even if old reminders retired');
  await scenario({itemFailure:503},async(page,state)=>{
   await page.locator('[data-pt-action=entry]').click();await page.waitForSelector('[data-schedule-review=edit]');
   assert.match(await page.locator('.schedule-update-notice').innerText(),/暂无法核实/);
