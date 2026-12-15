@@ -1,13 +1,14 @@
 # A 当前交付与接续入口
 
-## 2026-12-15 当前收口与提醒设置
+## 2026-12-15 当前主干与验收状态
 
-#39（B 审 d7e09cd）、#41（A 审 50abcf8）、#40（C 审整合 head d938a46）均已合并。main 为90b1183；#41 主干 backend CI SUCCESS，#40 当前 head 前端 CI SUCCESS，合并后的主干前端 CI 另查。A 未自行批准自己的 PR。
+main 为 `8b1257e`；#42、#43、#44、#45 均已合并。#43 接通了待确认事项新 revision 的日程确认：预览和明确确认后写回新版本，GET 核查要求读到该 revision，旧版本 pending/failed 提醒按 #41 后端事务语义作废。
 
-本分支 codex/ui-reminder-controls-v04 已合入 main 90b1183，同时保留日程编辑/取消与提醒设置。新增事项详情/消息中心入口、独立截止或显式日程关联、时间/渠道、预览确认、单条取消、仅GET核查不确定结果，只修改 frontend。提醒新增26组受控、6组实际合成HTTP、类型/合约/日期、fixture及API生产构建通过；合入 #40 前的完整171组已通过，合入后的62组受影响场景及6组新库HTTP再次通过。组合后的统一入口为11脚本/188组，当前实际检查与边界见 [REMINDER_SETTINGS_HANDOFF.md](REMINDER_SETTINGS_HANDOFF.md)，完整结果以当前 Checks 为准。
+外部验收更新：SMTP 实发成功路径已通过一次（作者隔离 fixture 实例执行并记录；`submitted` / `delivery_status=unknown` / `attempts=1`，收件 1 封且无重复）。真实 IMAP/TLS 只读读取已通过一次（作者执行并记录，读 3 封，BODY.PEEK 前后 flags 未变；未配置模型时 `PARTIAL_EXTRACTION_FAILED`、items=0）。SMTP 接受不代表已送达或已读；IMAP 读取成功不代表模型提取成功。
 
-以下同日较早状态均为历史；真实服务和完整试用仍未验收。
+仍未验收：SMTP 失败重试与长时间派发、真实模型与证据核查、Web Push、多源接入、完整学生试用。来源变更候选的接受/拒绝是下一项大缺口，需先依照 B/C 确认的后端接口与状态语义接通。
 
+以下较早批次保留为历史记录，当前合并与验收状态以本节为准。
 
 ## 2026-12-15 后续整合
 
