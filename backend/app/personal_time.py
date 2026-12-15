@@ -221,6 +221,15 @@ def _cancel_entry_reminders(conn: sqlite3.Connection, entry_id: str) -> int:
     return cancel_for_schedule(conn, entry_id)
 
 
+def _cancel_stale_entry_reminders(
+    conn: sqlite3.Connection, entry_id: str, revision: int
+) -> int:
+    """Confirming a new revision voids reminders built for the replaced one."""
+    from .reminders import cancel_stale_for_schedule
+
+    return cancel_stale_for_schedule(conn, entry_id, revision)
+
+
 def update_schedule(conn: sqlite3.Connection, entry_id: str, payload: dict) -> dict | None:
     """Partial update of one entry; a confirmed reschedule retires old reminders."""
     if not isinstance(payload, dict):
@@ -274,6 +283,10 @@ def update_schedule(conn: sqlite3.Connection, entry_id: str, payload: dict) -> d
         )
         if moved or next_status == "cancelled":
             _cancel_entry_reminders(conn, entry_id)
+        elif expected is not None and expected != row["item_revision"]:
+            # Revision-only confirmation leaves the time untouched, but old
+            # reminders still target the replaced content; stop them here.
+            _cancel_stale_entry_reminders(conn, entry_id, confirmed_revision)
         conn.commit()
     except BaseException:
         conn.rollback()

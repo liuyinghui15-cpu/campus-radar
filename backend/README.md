@@ -85,7 +85,7 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET/PATCH /api/preferences` | 读取/部分更新单用户偏好；校验时区、可用日期区间、安静时段和通勤缓冲 |
 | `GET /api/schedule` | 按 `from`/`to`（含区间重叠）查询手动课程、个人时间和已确认事项 |
 | `POST /api/schedule` | 创建带明确起止时间的 `course`/`personal`/`accepted_item`；accepted_item 校验当前 item revision；B2 不接收 reminders |
-| `PATCH /api/schedule/{id}` | 部分更新 `title`/`start_at`/`end_at`/`status`，可带 `item_revision`；校验当前事项版本并在成功后**写回该版本**，过期或事项不存在 409；改期或取消会撤销该日程未发送的提醒 |
+| `PATCH /api/schedule/{id}` | 部分更新 `title`/`start_at`/`end_at`/`status`，可带 `item_revision`；校验当前事项版本并在成功后**写回该版本**，过期或事项不存在 409；改期或取消会撤销该日程未发送的提醒；仅确认新 `item_revision`（时间不变）时作废该日程**旧版本**的未发送提醒，新版本提醒与已提交/处理中的记录保留 |
 | `DELETE /api/schedule/{id}` | 取消日程并撤销未发送提醒，204；重复删除仍 204；不存在 404；不删除来源与事项 |
 | `POST /api/reminders` | `{item_id,schedule_id?,item_revision,channel,due_at}`；同键重复提交返回已有记录（200），首次 201；revision 过期或日程已取消 409 |
 | `GET /api/reminders` | 支持 `item_id`、`schedule_id`、`status`；返回 `{items}` |
@@ -106,7 +106,7 @@ assistant 接口默认关闭（`CAMPUS_RADAR_ASSISTANT=off`）：关闭时返回
 
 提醒只做持久化：`delivery_status` 在无发送器时为 `unknown`。幂等键为 `item/schedule/revision/channel/due_at`；**只有 `due_at` 已到且不在退避窗口内**的提醒才会被领取，未来提醒不会被提前派发；失败按 1/5/15/60/180 分钟退避，5 次后置 `failed` 并**不再领取**；投递中途抛异常会回滚该次写入再进入退避；重启时 `processing` 回到 `pending` 并保留「结果未知」语义。邮件发送成功后仍为 `unknown`（SMTP 接受 ≠ 已读）。
 
-变更通知：来源内容变化使 `items.revision` 递增时，在同一事务里写一条 `kind=change` 消息中心记录（ID 为 `ntf_change_<item_id>_r<revision>`，重复读取或重试不会生成第二条）。正文只列用户可见字段（标题、类型、时间、地点、参与条件、链接、摘要、审核状态）的「旧值 → 新值」，最多 4 项，摘要按 60 字截断；仅内部字段（证据引文、复核理由、变更候选）变化时仍升版本但**不**通知，避免同一事实的重复提取刷屏。已确认日程不会被静默改写：`schedule_entries` 保留自己的标题与时间，A 可用 `schedule.item_revision < items.revision` 判断存在待确认的更新；自动撤销旧提醒与确认后的行程更新仍属下一批。
+变更通知：来源内容变化使 `items.revision` 递增时，在同一事务里写一条 `kind=change` 消息中心记录（ID 为 `ntf_change_<item_id>_r<revision>`，重复读取或重试不会生成第二条）。正文只列用户可见字段（标题、类型、时间、地点、参与条件、链接、摘要、审核状态）的「旧值 → 新值」，最多 4 项，摘要按 60 字截断；仅内部字段（证据引文、复核理由、变更候选）变化时仍升版本但**不**通知，避免同一事实的重复提取刷屏。已确认日程不会被静默改写：`schedule_entries` 保留自己的标题与时间，A 可用 `schedule.item_revision < items.revision` 判断存在待确认的更新；确认新版本时作废旧版本未发送提醒已实现，自动改写行程标题/时间与「待确认更新」闭环仍属下一批。
 
 B2 第四批把 C 的 `extract_items` 接入同步：活动、学习任务等统一进入 `items`，活动同时以**相同 ID** 投影到旧 `events`，因此 `/api/events` 继续可用且不会产生重复的 `item_legacy_*`。事项 ID 由来源与候选序号稳定生成，重复同步更新同一行；`revision` 只在来源内容变化时递增，用户状态变化不会改版本。旧数据库第一次加表前自动生成同目录 `.pre-items-v02.bak`，SQLite backup API 包含已提交的 WAL 数据；备份已存在但迁移未完成时拒绝覆盖。回滚须先停服务，检查备份后将其恢复为原 DB 路径，保留备份并确认模式；不要在运行中直接复制 WAL 文件。preferences、schedule 属另一分支，B3 才做邮件发送和持久提醒。邮箱账号与专用密码绝不进入连接状态响应。
 在 real 模式，只有设置凭据不等于连接已验证：未同步为 `disconnected`；

@@ -225,6 +225,26 @@ def cancel_for_schedule(conn: sqlite3.Connection, schedule_id: str) -> int:
     ).rowcount
 
 
+def cancel_stale_for_schedule(conn: sqlite3.Connection, schedule_id: str, revision: int) -> int:
+    """Cancel unsent reminders that belong to an older item revision.
+
+    Confirming a new revision keeps the entry's time unchanged, so the
+    reschedule path does not run. The old revision's reminders must still stop:
+    they describe content the user has just replaced. Reminders already created
+    for the confirmed revision stay pending. No commit here, like
+    ``cancel_for_schedule``.
+    """
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reminders'"
+    ).fetchone() is None:
+        return 0
+    return conn.execute(
+        "UPDATE reminders SET status = 'cancelled', updated_at = ? "
+        "WHERE schedule_id = ? AND status IN ('pending', 'failed') AND item_revision != ?",
+        (utc_now_iso(), schedule_id, revision),
+    ).rowcount
+
+
 def claim_due(
     conn: sqlite3.Connection,
     now: str | None = None,
