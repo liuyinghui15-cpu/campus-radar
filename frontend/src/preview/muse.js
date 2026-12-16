@@ -1,4 +1,5 @@
 import { proposalDiffers } from '../assistant';
+import {sourceQuoteField,highlightQuote} from './source-quote.js';
 
 /** API Muse reuses the approved conversation/candidate layout; no local answer fallback. */
 export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}){
@@ -29,7 +30,7 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
   for(const citation of message.reply.citations||[]){
    let value=sources.get(citation.source_id);
    if(!value){value=await api.source(citation.source_id,signal);sources.set(citation.source_id,value);}
-   if(!value.body.includes(citation.quote))throw new Error('引文未出现在指定来源中，暂不展示这条回复。');
+   if(!sourceQuoteField(value,citation.quote))throw new Error('引文未出现在指定来源中，暂不展示这条回复。');
   }
  }
  async function candidate(suggestion,signal){
@@ -80,7 +81,7 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
   try{
    const value=await api.source(citation.source_id,abort.signal);
    if(disposed||!active||token!==sourceGeneration)return;
-   if(!value.body.includes(citation.quote))throw new Error('引文未出现在指定来源中，无法高亮或核查。');
+   if(!sourceQuoteField(value,citation.quote))throw new Error('引文未出现在指定来源中，无法高亮或核查。');
    source.value=value;
   }catch(cause){if(disposed||!active||token!==sourceGeneration)return;source.error=cause.name==='AbortError'?'原文读取超时。':cause.message;message.verified=false;message.error='引用原文暂无法核查，回复需重新核对。';if(messages.at(-1)===message)candidates=[];}
   finally{clearTimeout(timer);if(!disposed&&active&&token===sourceGeneration){source.loading=false;repaint();main.querySelector('[data-muse-close-source]')?.focus({preventScroll:true});}}
@@ -105,7 +106,8 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
  }
  function sourceHTML(){
   const value=source.value;
-  return `<section class="muse-source-view" aria-label="助理引文原文"><div class="section-top"><h2 class="section-label">${icon('document')} 来源原文</h2><button class="text-link" data-muse-close-source aria-label="关闭助理原文">×</button></div>${source.loading?'<p class="quiet-note" role="status">正在读取原文…</p>':source.error?`<p class="muse-warning" role="alert">${e(source.error)}</p><button class="text-link" data-muse-source-retry>重试原文</button>`:value?`<div class="source-kind">${e(value.type)}</div><h3>${e(value.subject)}</h3><p class="source-date">${e(value.label)}<br>${e(value.sent)}</p><div class="source-body">${value.body.split(source.quote).map(e).join('<mark>'+e(source.quote)+'</mark>')}</div>`:''}</section>`;
+  const field=value?sourceQuoteField(value,source.quote):null;
+  return `<section class="muse-source-view" aria-label="助理引文原文"><div class="section-top"><h2 class="section-label">${icon('document')} 来源原文</h2><button class="text-link" data-muse-close-source aria-label="关闭助理原文">×</button></div>${source.loading?'<p class="quiet-note" role="status">正在读取原文…</p>':source.error?`<p class="muse-warning" role="alert">${e(source.error)}</p><button class="text-link" data-muse-source-retry>重试原文</button>`:value?`<div class="source-kind">${e(value.type)}</div><h3>${highlightQuote(value.subject,field==='subject'?source.quote:'',e)}</h3><p class="source-date">${e(value.label)}<br>${e(value.sent)}</p><div class="source-body">${highlightQuote(value.body,field==='body'?source.quote:'',e)}</div>`:''}</section>`;
  }
  function paint(){
   const input=main.querySelector('#chat-input'),focused=document.activeElement===input,position=input?.selectionStart;

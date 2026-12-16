@@ -26,7 +26,7 @@ async function scenario(options,run){
   }else if(path.startsWith('/api/sources/')){
    const id=decodeURIComponent(path.split('/').at(-1));
    if(state.sourceFailure){status=503;json={error:{message:'SOURCE_FAILURE'}};}
-   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':'[合成] 指定来源 '+id,body_text:state.quoteMissing?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null};
+   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':state.quoteInSubject?quote:'[合成] 指定来源 '+id,body_text:state.quoteMissing||state.quoteInSubject?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null};
   }else if(path.startsWith('/api/assistant/')){
    state.posts.push({path,body:route.request().postDataJSON()});
    if(state.delay)await new Promise(resolve=>setTimeout(resolve,state.delay));
@@ -78,6 +78,14 @@ try{
   assert.match(await page.locator('.muse-source-view h3').innerText(),/s2/);
   await page.locator('[data-muse-close-source]').click();assert.equal(await page.locator('.candidate').count(),1);
  });results.push('Chat uses the contracted payload, verifies the exact cited source and retains unknown match states');
+ await scenario({quoteInSubject:true},async(page)=>{
+  await ask(page);await settled(page);
+  assert.match(await page.locator('.chat-message.assistant').innerText(),/依据指定/);
+  await page.locator('[data-muse-citation]').click();
+  await page.waitForSelector('.muse-source-view h3 mark');
+  assert.equal(await page.locator('.muse-source-view h3 mark').innerText(),quote);
+  assert.equal(await page.locator('.muse-source-view .source-body mark').count(),0);
+ });results.push('A title-only citation verifies the answer and highlights the exact source title');
  for(const options of [{sourceMismatch:true},{quoteMissing:true},{sourceFailure:true}])await scenario(options,async(page,state)=>{
   await ask(page);await settled(page);
   assert.equal((await page.locator('#main').innerText()).includes(answer),false);
