@@ -567,3 +567,20 @@ def _scan_memory_raw_key(db_dir: str, keys_file: str) -> dict:
                     for rel, _path, _sz, s, page1 in db_files:
                         if s == salt_hex and verify_enc_key(enc_key, page1):
                             key_map[salt_hex] = enc_key_hex
+                            remaining_salts.discard(salt_hex)
+                            _print("  [FOUND] verified key material")
+                            break
+        finally:
+            kernel32.CloseHandle(h)
+        if not remaining_salts:
+            break
+
+    _print(f"\n扫描完成: {time.time() - t0:.1f}s, {len(pids)} 个进程")
+    if not key_map:
+        raise RuntimeError(
+            "未能从进程内存提取到密钥。若微信已是 4.1+ 版本，主路径会先尝试只读 "
+            "runtime Config.Cipher 扫描，再回退到老版本内存扫描；如果仍失败，请确认"
+            "微信已登录并且数据库目录正确。"
+        )
+    _save_results(db_files, salt_to_dbs, key_map, db_dir, keys_file)
+    return key_map
