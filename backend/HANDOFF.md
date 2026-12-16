@@ -4,9 +4,10 @@
 
 - 首轮真实执行发现 `tasklist` 在非管理员 DSH Python 下只看到 `WXWorkWeb.exe`、看不到 `WXWork.exe` 主进程，导致 `find_key` 误报 `WXWork.exe is not running`；管理员 PowerShell 下可读。
 - 新增 `wecom_process_ids()`：先尝试 `tasklist` 解析 `WXWork.exe` PID；未找到时回退到 `powershell.exe Get-Process -Name WXWork`，再解析 PID；仅做只读进程发现，不改变取密钥/内存读取逻辑。错误提示改为“not visible from this terminal… run from an administrator PowerShell (restricted shells may only show WXWorkWeb)”。
-- **C 实测更正（2026-12-16）**：`WXWork.exe` PID 71860 实际在跑；DSH pwsh 直接调用 `tasklist`/`powershell` 都能看到 `WXWork`，但经 **Python subprocess** 调 `tasklist` 或 `powershell.exe` 都只见 `WXWorkWeb`。根因是 Python 子进程的进程可见性受限，**PowerShell fallback 未解决该案例，不能声称已修复**；管理员 PowerShell 仍是可靠路径。后续如需自动检测，需评估 `EnumProcesses`/`psutil` 等不依赖子进程可见性的方式（未实现、未验证）。
-- 测试：新增 2 项进程发现测试（tasklist 只见 WXWorkWeb 时 PowerShell fallback、tasklist 命中优先/全部缺失返回空）+ 3 项边界测试（3h/区间时间窗与 `lookback_hours` 1/720 边界、tasklist 命令异常 fallback/全部命令失败返回空、身份校验失败时不创建真实库/不写入来源）；`tests/test_wecom_local.py` 15 项；本机全量 `pytest -q`（fixture）→ **310 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
-- **边界**：本机 `WXWork.exe` 未运行、shell 非管理员；C 的 DSH Python 实测已说明 fallback 未解决该案例。管理员 PowerShell 要求仍保留。真实首轮结果仍是 3d5b1b9 时的记录；本 PR 只尝试 fallback + 边界测试，不改能力/前端/API。
+- **C 实测更正（2026-12-16）**：`WXWork.exe` PID 71860 实际在跑；DSH pwsh 直接调用 `tasklist`/`powershell` 都能看到 `WXWork`，但经 **Python subprocess** 调 `tasklist` 或 `powershell.exe` 都只见 `WXWorkWeb`。根因是 Python 子进程的进程可见性受限，**PowerShell fallback 未解决该案例，不能声称已修复**；管理员 PowerShell 仍是可靠路径。
+- **第三 fallback（实验性，待真实 DSH 复测）**：新增 `_enum_wxwork_pids()`，直接在 Python 进程内用 `psapi.EnumProcesses` + `QueryFullProcessImageNameW` 找 `WXWork.exe` PID；不经过子进程，只读进程名、不读内存。若 DSH Python 自身可见性也被限制则可能无效；尚未在真实 DSH 环境复测，**不能声称解决该案例**。`psutil` 方案未实现/未验证。
+- 测试：新增 3 项进程发现测试（tasklist 只见 WXWorkWeb 时 PowerShell fallback、tasklist 命中优先/全部缺失返回空、子进程 fallback 全失败后使用 EnumProcesses）+ 3 项边界测试（3h/区间时间窗与 `lookback_hours` 1/720 边界、tasklist 命令异常 fallback/全部命令失败返回空、身份校验失败时不创建真实库/不写入来源）；`tests/test_wecom_local.py` 16 项；本机全量 `pytest -q`（fixture）→ **311 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
+- **边界**：本机 `WXWork.exe` 未运行、shell 非管理员；C 的 DSH Python 实测已说明 PowerShell fallback 未解决该案例；EnumProcesses 第三 fallback 是否可见仍待 C/覃真实复测。管理员 PowerShell 要求仍保留。真实首轮结果仍是 3d5b1b9 时的记录；本 PR 只尝试 fallback + 边界测试，不改能力/前端/API。
 
 ---
 

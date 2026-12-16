@@ -374,7 +374,17 @@ def test_process_detection_prefers_tasklist_and_handles_none(monkeypatch):
         return SimpleNamespace(returncode=0, stdout="")
 
     monkeypatch.setattr("app.wecom_local.subprocess.run", missing)
+    monkeypatch.setattr("app.wecom_local._enum_wxwork_pids", lambda: [])
     assert wecom_process_ids() == []
+
+
+def test_process_detection_uses_enumprocesses_after_subprocess_fallbacks_fail(monkeypatch):
+    def failed(command, **kwargs):
+        raise OSError("subprocess unavailable")
+
+    monkeypatch.setattr("app.wecom_local.subprocess.run", failed)
+    monkeypatch.setattr("app.wecom_local._enum_wxwork_pids", lambda: [555])
+    assert wecom_process_ids() == [555]
 
 
 def test_process_detection_handles_command_errors_and_missing_tools(monkeypatch):
@@ -392,6 +402,7 @@ def test_process_detection_handles_command_errors_and_missing_tools(monkeypatch)
         raise OSError("not available")
 
     monkeypatch.setattr("app.wecom_local.subprocess.run", everything_fails)
+    monkeypatch.setattr("app.wecom_local._enum_wxwork_pids", lambda: [])
     assert wecom_process_ids() == []
 
 

@@ -226,16 +226,72 @@ def _parse_powershell_pids(output: str) -> list[int]:
     return pids
 
 
+def _enum_wxwork_pids() -> list[int]:
+    """Direct Windows process enumeration, independent of subprocess visibility.
+
+    This is an experimental third fallback. It opens each candidate with
+    PROCESS_QUERY_LIMITED_INFORMATION only to read its image name; it never
+    reads process memory. Whether the DSH Python sandbox exposes WXWork.exe via
+    EnumProcesses still requires real-environment verification.
+    """
+    if sys.platform != "win32":
+        return []
+    import ctypes as C
+    from ctypes import wintypes
+
+    psapi = C.WinDLL("psapi", use_last_error=True)
+    kernel32 = C.WinDLL("kernel32", use_last_error=True)
+    psapi.EnumProcesses.argtypes = [
+        C.POINTER(wintypes.DWORD), wintypes.DWORD, C.POINTER(wintypes.DWORD)
+    ]
+    psapi.EnumProcesses.restype = wintypes.BOOL
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, C.POINTER(wintypes.DWORD)
+    ]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    capacity = 4096
+    pids: list[int] = []
+    while capacity <= 65536:
+        array = (wintypes.DWORD * capacity)()
+        required = wintypes.DWORD()
+        if not psapi.EnumProcesses(array, C.sizeof(array), C.byref(required)):
+            return []
+        count = required.value // C.sizeof(wintypes.DWORD)
+        if count < capacity:
+            for process_id in array[:count]:
+                if not process_id:
+                    continue
+                handle = kernel32.OpenProcess(0x1000, False, int(process_id))
+                if not handle:
+                    continue
+                try:
+                    buffer = C.create_unicode_buffer(32768)
+                    size = wintypes.DWORD(len(buffer))
+                    if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, C.byref(size)):
+                        if buffer.value.rsplit("\\", 1)[-1].lower() == "wxwork.exe":
+                            pids.append(int(process_id))
+                finally:
+                    kernel32.CloseHandle(handle)
+            break
+        capacity *= 2
+    return sorted(set(pids))
+
+
 def wecom_process_ids() -> list[int]:
-    """Find WXWork.exe PIDs, trying tasklist then a PowerShell fallback.
+    """Find WXWork.exe PIDs, trying tasklist, PowerShell, then EnumProcesses.
 
     ``tasklist`` can hide an elevated WXWork.exe main process from a restricted
-    Python shell while still showing WXWorkWeb.exe. The fallback is read-only
-    process discovery and does not grant access to process memory. C's DSH
-    field check found that a restricted *Python subprocess* could still see only
-    WXWorkWeb through both tasklist and powershell.exe, so this fallback does
-    not fix that case. If both methods return no PIDs, use an administrator
-    PowerShell; EnumProcesses/psutil remain future options.
+    Python shell while still showing WXWorkWeb.exe. C's DSH field check found
+    that a restricted *Python subprocess* could still see only WXWorkWeb through
+    both tasklist and powershell.exe, so the PowerShell fallback does not fix
+    that case. The direct EnumProcesses fallback is experimental and still needs
+    real-environment verification; if all methods return no PIDs, use an
+    administrator PowerShell. If ``EnumProcesses`` itself is restricted, further
+    options (e.g. psutil) remain unverified.
     """
     attempts = (
         (
@@ -260,7 +316,7 @@ def wecom_process_ids() -> list[int]:
         pids = parser(result.stdout)
         if pids:
             return sorted(set(pids))
-    return []
+    return _enum_wxwork_pids()
 
 
 def find_key(db_path: str | Path, seconds: int = 90) -> bytes:
