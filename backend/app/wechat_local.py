@@ -124,7 +124,7 @@ def config_from_dict(payload: Any) -> WeChatConfig:
 
 def load_config(path: str | Path) -> WeChatConfig:
     try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except OSError:
         raise WeChatSourceError("WeChat config could not be read") from None
     except json.JSONDecodeError:

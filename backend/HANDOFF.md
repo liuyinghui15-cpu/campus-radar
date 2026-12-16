@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-12-16｜B1 72h 全量 + 真实 OCR 结果（覃管理员 PowerShell，B 记录）
+
+- 执行：覃管理员 PowerShell，隔离验收库 `wecom-verify-72h.db`；B 未直接读取真实数据。
+- 72 小时窗口：28 个 `R:` 群、**335 条消息 → 158 个 source（156 文本 + 2 OCR）**；`unsupported=161`、`empty=16` 跳过；4 个数据库 integrity 全 ok。
+- 真实 OCR：2 张本机缓存图成功，正文带「海报OCR（本机识别，需人工核对）：…」，`coverage_note` 注明本机未联网；2 条 OCR 源在真实提取中均判 `not_activity`。
+- 真实 DeepSeek 提取：**158 源 → 65 items / 93 not_activity / 0 failed / 190s**；引文逐字核对 `bad=0`。
+- 观察与注意：
+  - 本地 venv 缺 Pillow 会让 OCR 全部 `image-unreadable`；`requirements.txt` 已有 Pillow，但部署/本机必须实际安装。
+  - 真实模型同批 156 源两次提取出现 **66 → 65 items** 的非确定性；不把单次数量当稳定契约，需保留运行记录/复核。
+- 剩余 B1：长期运行、重启恢复、真实限流；`wecom` 能力/连接/前端仍待 A/C 决定，能力仍 `not_implemented`。
+- 顺带修复：`load_config` 改为 `utf-8-sig`（B1/B2），支持带 UTF-8 BOM 的本地配置；补 BOM 回归测试。全量 `pytest -q`（fixture）→ **325 passed, 1 warning, 5 subtests passed**。
+
+---
+
 ## 2026-12-16｜B2 微信个人号本地只读 P1（代码 + 合成测试；真实读取未验）
 
 - 覃确认：个人微信全部群会话（`@chatroom`；不是白名单，私聊/其他账号排除）；群正文允许 DeepSeek extraction/assistant；真实环境由覃 Windows+微信登录+管理员 PowerShell 提供；图片沿用本机 Windows.Media.Ocr 并标「本机识别，需人工核对」，语音/文件/卡片占位；统一 SourceMessage→sources；先 CLI；`wechat` 能力/前端等真实验收后 A/C 定；P2 真实首轮等覃，不等 B1 剩余。
