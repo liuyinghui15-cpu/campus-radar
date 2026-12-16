@@ -231,8 +231,10 @@ def _enum_wxwork_pids() -> list[int]:
 
     This is an experimental third fallback. It opens each candidate with
     PROCESS_QUERY_LIMITED_INFORMATION only to read its image name; it never
-    reads process memory. Whether the DSH Python sandbox exposes WXWork.exe via
-    EnumProcesses still requires real-environment verification.
+    reads process memory. C's DSH test showed EnumProcesses returned only 38
+    PIDs and did not include WXWork.exe; even with a PID, VM_READ /
+    QUERY_INFORMATION / ALL_ACCESS failed, so DSH cannot run find_key. Do not
+    add further fallbacks (psutil has the same limitation).
     """
     if sys.platform != "win32":
         return []
@@ -286,12 +288,10 @@ def wecom_process_ids() -> list[int]:
 
     ``tasklist`` can hide an elevated WXWork.exe main process from a restricted
     Python shell while still showing WXWorkWeb.exe. C's DSH field check found
-    that a restricted *Python subprocess* could still see only WXWorkWeb through
-    both tasklist and powershell.exe, so the PowerShell fallback does not fix
-    that case. The direct EnumProcesses fallback is experimental and still needs
-    real-environment verification; if all methods return no PIDs, use an
-    administrator PowerShell. If ``EnumProcesses`` itself is restricted, further
-    options (e.g. psutil) remain unverified.
+    that tasklist, powershell.exe and direct EnumProcesses all failed to expose
+    WXWork.exe, and OpenProcess could not obtain process-memory access even for a
+    known PID; DSH therefore cannot run find_key. Use an administrator PowerShell;
+    stop adding more fallbacks (psutil has the same limitation).
     """
     attempts = (
         (
