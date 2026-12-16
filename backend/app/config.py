@@ -81,12 +81,17 @@ class Settings:
     vapid_private_key: str | None = None
     vapid_subject: str | None = None
     push_ttl_seconds: int = 3600
+    # Public pages fetched by the website adapter; empty means not configured.
+    website_urls: tuple[str, ...] = ()
     # 0 disables the periodic mailbox sync; positive values are seconds.
     sync_seconds: int = 0
 
     @property
     def fixture_mode(self) -> bool:
         return self.mode == MODE_FIXTURE
+
+    def website_ready(self) -> bool:
+        return not self.fixture_mode and bool(self.website_urls)
 
     def push_configured(self) -> bool:
         return bool(self.vapid_public_key and self.vapid_private_key and self.vapid_subject)
@@ -150,6 +155,21 @@ def load_settings(db_path: str | Path | None = None) -> Settings:
             raise ConfigError("CAMPUS_RADAR_DEMO_NOW must be an ISO 8601 datetime with timezone") from exc
     raw_ttl = _env_int("CAMPUS_RADAR_PUSH_TTL_SECONDS", 3600)
     push_ttl_seconds = max(0, 3600 if raw_ttl is None else raw_ttl)
+    raw_websites = _env("CAMPUS_RADAR_WEBSITE_URLS", "") or ""
+    website_urls: list[str] = []
+    if raw_websites:
+        from .sources import canonical_url
+        for part in raw_websites.replace("\r", "").replace("\n", ",").split(","):
+            if not part.strip():
+                continue
+            try:
+                url = canonical_url(part.strip())
+            except Exception as exc:
+                raise ConfigError(
+                    "CAMPUS_RADAR_WEBSITE_URLS must contain valid http(s) URLs"
+                ) from exc
+            if url not in website_urls:
+                website_urls.append(url)
     return Settings(
         mode=mode,
         db_path=db,
@@ -176,5 +196,6 @@ def load_settings(db_path: str | Path | None = None) -> Settings:
         vapid_private_key=_env("CAMPUS_RADAR_VAPID_PRIVATE_KEY"),
         vapid_subject=_env("CAMPUS_RADAR_VAPID_SUBJECT"),
         push_ttl_seconds=push_ttl_seconds,
+        website_urls=tuple(website_urls),
         sync_seconds=max(0, _env_int("CAMPUS_RADAR_SYNC_SECONDS", 0) or 0),
     )

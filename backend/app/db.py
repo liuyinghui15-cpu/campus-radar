@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS event_sources (
 CREATE TABLE IF NOT EXISTS sync_runs (
     id TEXT PRIMARY KEY,
     mode TEXT NOT NULL,
+    connection_id TEXT NOT NULL DEFAULT 'email-primary',
     status TEXT NOT NULL,
     started_at TEXT NOT NULL,
     finished_at TEXT,
@@ -273,7 +274,10 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
     from .reminders import backup_before_reminders_upgrade
     from .change_candidates import backup_before_change_candidates_upgrade
     from .web_push import backup_before_web_push_upgrade
-    from .source_migration import backup_before_multisource_upgrade
+    from .source_migration import (
+        backup_before_multisource_upgrade,
+        backup_before_sync_connection_upgrade,
+    )
 
     backup_before_items_upgrade(conn)
     backup_before_personal_time_upgrade(conn)
@@ -281,6 +285,7 @@ def init_db(conn: sqlite3.Connection, mode: str | None = None) -> None:
     backup_before_change_candidates_upgrade(conn)
     backup_before_web_push_upgrade(conn)
     backup_before_multisource_upgrade(conn)
+    backup_before_sync_connection_upgrade(conn)
     conn.executescript(SCHEMA)
     if mode is not None:
         row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()

@@ -9,7 +9,7 @@ from typing import Any
 
 from .change_candidates import refresh_candidates_for_source
 from .config import ConfigError, Settings
-from .db import connect, init_db
+from .db import connect, init_db, utc_now_iso
 from .extraction_adapter import (
     ExtractionFailed,
     ExtractionUnavailable,
@@ -18,6 +18,7 @@ from .extraction_adapter import (
 )
 from .item_store import save_items_for_source
 from .mail.reader import ImapReader, MailReadError
+from .sources import WebsiteFetchError, fetch_website
 from .store import (
     active_run,
     create_run,
@@ -29,7 +30,10 @@ from .store import (
     save_events_for_source,
     source_as_mail,
     upsert_source,
+    upsert_source_message,
 )
+
+CONNECTIONS = ("email-primary", "website-public")
 
 _start_lock = threading.Lock()
 
@@ -43,14 +47,24 @@ class SyncConflict(RuntimeError):
 
 
 class SyncDisabled(RuntimeError):
-    """Real mailbox sync is disabled in this mode."""
+    """Real source sync is disabled in this mode or for an unconfigured source."""
 
     code = "SYNC_DISABLED"
 
 
-def start_sync(settings: Settings) -> str:
+class SyncConnectionNotFound(RuntimeError):
+    """The requested source connection does not exist."""
+
+    code = "CONNECTION_NOT_FOUND"
+
+
+def start_sync(settings: Settings, connection_id: str = "email-primary") -> str:
+    if connection_id not in CONNECTIONS:
+        raise SyncConnectionNotFound(f"unknown source connection: {connection_id}")
     if settings.fixture_mode:
-        raise SyncDisabled("fixture mode does not contact a mailbox; import fixtures instead")
+        raise SyncDisabled("fixture mode does not contact real sources; import fixtures instead")
+    if connection_id == "website-public" and not settings.website_urls:
+        raise SyncDisabled("no website URLs configured; set CAMPUS_RADAR_WEBSITE_URLS")
     with _start_lock:
         conn = connect(settings.db_path)
         init_db(conn, settings.mode)
@@ -58,13 +72,66 @@ def start_sync(settings: Settings) -> str:
         if running is not None:
             conn.close()
             raise SyncConflict(running["id"])
-        job_id = create_run(conn, settings.mode)
+        job_id = create_run(conn, settings.mode, connection_id)
         conn.close()
+    target = _worker if connection_id == "email-primary" else _website_worker
     thread = threading.Thread(
-        target=_worker, args=(settings, job_id), name=f"sync-{job_id}", daemon=True
+        target=target, args=(settings, job_id), name=f"sync-{job_id}", daemon=True
     )
     thread.start()
     return job_id
+
+
+def _website_worker(settings: Settings, job_id: str) -> None:
+    conn = connect(settings.db_path)
+    init_db(conn)
+    sources_seen = 0
+    events_written = 0
+    failed_pages = 0
+    try:
+        urls = settings.website_urls
+        for url in urls:
+            try:
+                message = fetch_website(url)
+            except WebsiteFetchError:
+                failed_pages += 1
+                continue
+            upsert_source_message(conn, **message, synced_at=utc_now_iso())
+            sources_seen += 1
+        if failed_pages == len(urls):
+            finish_run(
+                conn, job_id, status="failed", error_code="WEBSITE_FETCH_FAILED",
+                error_message="all configured website pages failed to fetch",
+                sources_seen=0,
+            )
+            return
+        written, failed = process_pending(conn)
+        events_written = written
+        if failed_pages:
+            finish_run(
+                conn, job_id, status="failed", error_code="WEBSITE_PARTIAL_FAILED",
+                error_message=f"{failed_pages} of {len(urls)} website page(s) could not be fetched",
+                sources_seen=sources_seen, events_written=events_written,
+            )
+        elif failed:
+            finish_run(
+                conn, job_id, status="failed", error_code="PARTIAL_EXTRACTION_FAILED",
+                error_message=f"{failed} source(s) could not be extracted",
+                sources_seen=sources_seen, events_written=events_written,
+            )
+        else:
+            finish_run(
+                conn, job_id, status="succeeded",
+                sources_seen=sources_seen, events_written=events_written,
+            )
+    except Exception:
+        finish_run(
+            conn, job_id, status="failed", error_code="SYNC_FAILED",
+            error_message="unexpected error while syncing website sources",
+            sources_seen=sources_seen, events_written=events_written,
+        )
+    finally:
+        conn.close()
 
 
 def _worker(settings: Settings, job_id: str) -> None:
