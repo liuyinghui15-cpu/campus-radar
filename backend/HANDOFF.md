@@ -1,5 +1,17 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜微信/企业微信本地导出导入（非自动读取）
+
+- 分支 `feat/source-export-import`，基于 main `584c901`（含 #58/#59/#60）。
+- `app/sources.py` 新增 `export_message(payload, source_type)` 与 CLI `python -m app.sources import --source-type wechat|wecom FILE`：
+  - 输入为消息数组或 `{messages:[...]}`；必填 `container_id`、`external_id`、`body_text`，可选 `channel_label/subject/links/sent_at/received_at/coverage_note`；固定 `account=wechat-local/wecom-local`、`source_type=wechat/wecom`、`folder=container_id`、`external_id` 为稳定消息 ID；未知字段/缺稳定 ID/空正文拒绝。
+  - 复用统一存储 `upsert_source_message`：同身份重复导入不新增行，内容哈希变化才重置 `extract_status=pending`；可经 C 的 `process_pending` 提取（测试验证 source_type/data_mode/subject 传入 C）。
+  - 这是**用户明确提供的本地导出**导入，不登录/扫码微信、不读取账号/密钥/解密副本/真实会话、不绕过权限；默认 `coverage_note` 明示非自动读取，导出范围与媒体限制需用户填写；`capabilities.wechat/wecom` 仍为 `not_implemented`，不称自动接入。
+- 测试：新增 `tests/test_source_export.py` 6 项（wechat/wecom 归一化与默认/校验、缺稳定 ID/正文/未知字段/不支持类型拒绝、CLI 导入与重复幂等/内容变化重提、导出源进入 extraction 契约）；本机全量 `pytest -q`（fixture）→ **289 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+- **未验证/未做**：真实微信/企业微信授权读取（未实现，需用户授权与范围确认）、真实导出格式（本实现为规范化 JSON 约定）、真实模型对这些导出源的提取/候选/引文、微信第三方参考实现许可证与图片/语音/附件识别；SMTP 小时级/限流与 Web Push HTTPS 真机仍未验收。
+
+---
+
 ## 2026-12-16｜website 周期调度（公平轮转）
 
 - 分支 `feat/website-schedule`，基于 main `0173511`（含 #58/#59）；实现协议 §3 的 website 周期调度：沿用 `CAMPUS_RADAR_SYNC_SECONDS`，不新增配置项。

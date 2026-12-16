@@ -56,9 +56,9 @@ fixture 行标记 `account='fixture'`，`/api/events` 会返回 `mode: "fixture"
 fixture/real 默认使用不同数据库；数据库内也有模式标记，误把同一个文件指定给另一模式会拒绝启动。
 既有 `data/campus_radar.db` 可能含混合数据，先备份人工核对；本轮不自动迁移或删除旧库。
 
-## 多源接入（website / manual，CLI）
+## 多源接入（website / manual / wechat·wecom 本地导出，CLI）
 
-冻结协议见 `docs/tasks/B_多源接入协议草案_2026-12-15.md`；本批先落统一来源存储 + website / manual 适配器：
+冻结协议见 `docs/tasks/B_多源接入协议草案_2026-12-15.md`；当前已落统一来源存储 + website / manual / 用户提供导出的 wechat·wecom 本地导入适配器（尚未实现自动登录/读取）：
 
 ```sh
 # 真实模式：只读公开页面，稳定 URL 作为 external_id，重复抓取更新同一来源
@@ -66,11 +66,16 @@ CAMPUS_RADAR_MODE=real CAMPUS_RADAR_DB=data/real.db python -m app.sources websit
 
 # fixture/real：本地手动导入 JSON（用于合成/联调，不称自动来源）
 CAMPUS_RADAR_MODE=fixture CAMPUS_RADAR_DB=data/manual.db python -m app.sources manual manual.json
+
+# fixture/real：用户提供本地导出 JSON，按来源类型导入微信/企业微信（非自动读取）
+CAMPUS_RADAR_MODE=fixture CAMPUS_RADAR_DB=data/export.db python -m app.sources import --source-type wechat wechat-export.json
+CAMPUS_RADAR_MODE=fixture CAMPUS_RADAR_DB=data/export.db python -m app.sources import --source-type wecom wecom-export.json
 ```
 
 - `website` 只读公开 http(s) 页面，不登录、不绕过验证；只提取可见文本与链接，脚本/样式/图片/附件不识别并写入 `coverage_note`；单页读取上限 5 MB，超出直接失败不截断。fixture 模式拒绝 website 抓取（避免真实内容冒充 fixture）。
 - **website 配置与同步**：在本地环境变量 `CAMPUS_RADAR_WEBSITE_URLS` 配置逗号/换行分隔的公开 URL（启动时解析并校验；修改需重启）；连接 ID 固定 `website-public`。`POST /api/sync` body 可为 `{"connection_id":"website-public"}`（省略 body 仍为邮箱 `email-primary`）；成功/部分/全部抓取失败分别记为 `succeeded`、`WEBSITE_PARTIAL_FAILED`、`WEBSITE_FETCH_FAILED`，提取失败沿用 `PARTIAL_EXTRACTION_FAILED`；运行记录 `sync_runs.connection_id`，旧库升级前备份 `.pre-sync-connections-v03.bak`。`GET /api/connections` 在 real 模式配置了 URL 时追加 `website-public`，其状态与 `last_success_at` 只统计该连接；`GET /api/sync/status` 支持可选 `connection_id` 查询（无查询保持最近一次运行的全局语义，并返回运行所属 `connection_id`）。website 同步目前只由显式 API 触发，未加定时调度；`manual` 只做本地导入、不参与 sync。
 - `manual` 输入为消息数组或 `{messages:[...]}`，字段 `subject/body_text/links/sent_at/received_at/external_id/channel_label/coverage_note`；未给 `external_id` 时按内容哈希生成稳定 ID；只写本地 DB。
+- `import --source-type wechat|wecom` 输入为消息数组或 `{messages:[...]}`；**必填** `container_id`（群/会话稳定 ID）、`external_id`（消息稳定 ID）、`body_text`，可选 `channel_label/subject/links/sent_at/received_at/coverage_note`；固定 `account=wechat-local/wecom-local`、`source_type=wechat/wecom`，同 `(container_id, external_id)` 重复导入不新增行，内容哈希变化才重置 pending。它只处理**用户明确提供的本地导出**，不登录微信/企业微信、不扫码、不读取会话/密钥、不绕过权限；导出范围与图片/语音/附件限制由用户通过 `coverage_note` 说明；`capabilities.wechat`/`wecom` 仍为 `not_implemented`，不能把本命令称为自动接入或已完成真实来源验收。
 - 旧 `sources` 表首次升级自动重建（新列 `source_type/external_id/channel_label/synced_at/coverage_note/content_hash`，通用唯一键），迁移前备份 `.pre-multisource-v03.bak`；旧邮箱 `source_id` 公式不变，迁移后 `external_id="<uidvalidity>:<uid>"`。`upsert_source(...)` 继续作为邮箱封装；`upsert_source_message(...)` 写任意来源，内容哈希变化才把 `extract_status` 重置为 pending。
 - 传给 C 的 source 现在带 `source_type/data_mode/channel_label/external_id/synced_at/coverage_note`；`process_pending` 从数据库模式补 `data_mode`。
 - `capabilities.website` 在 real 模式配置了至少一个 URL 时为 `ready`，否则 `unavailable`（fixture 始终 `unavailable`）；`wecom`、`wechat` 仍为 `not_implemented`。`/api/sources/{id}` 追加新字段并保留旧字段。

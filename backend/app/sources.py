@@ -22,6 +22,8 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 SOURCE_TYPES = ("email", "wechat", "wecom", "website", "manual")
 WEBSITE_ACCOUNT = "website-public"
 MANUAL_ACCOUNT = "manual-local"
+WECHAT_ACCOUNT = "wechat-local"
+WECOM_ACCOUNT = "wecom-local"
 MAX_PAGE_BYTES = 5_000_000
 _BLOCK_TAGS = {
     "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt",
@@ -324,6 +326,48 @@ def manual_message(payload: Any, index: int = 0) -> dict[str, Any]:
     return message
 
 
+def export_message(payload: Any, source_type: str, index: int = 0) -> dict[str, Any]:
+    """Normalise a user-provided WeChat/WeCom export item; never fetch accounts."""
+    if source_type not in ("wechat", "wecom"):
+        raise SourceInputError(f"unsupported export source_type: {source_type}")
+    if not isinstance(payload, dict):
+        raise SourceInputError(f"export message {index} must be an object")
+    allowed = {
+        "container_id", "external_id", "channel_label", "subject", "body_text",
+        "links", "sent_at", "received_at", "coverage_note",
+    }
+    unknown = set(payload) - allowed
+    if unknown:
+        raise SourceInputError(
+            f"export message {index} has unknown fields: {', '.join(sorted(unknown))}"
+        )
+    for name in ("container_id", "external_id"):
+        value = payload.get(name)
+        if not isinstance(value, str) or not value.strip():
+            raise SourceInputError(f"export message {index}.{name} must be a nonempty string")
+    account = WECHAT_ACCOUNT if source_type == "wechat" else WECOM_ACCOUNT
+    label_default = "微信（本地导出）" if source_type == "wechat" else "企业微信（本地导出）"
+    message = {
+        "source_type": source_type,
+        "account": account,
+        "folder": payload["container_id"],
+        "external_id": payload["external_id"],
+        "channel_label": payload.get("channel_label", label_default),
+        "subject": payload.get("subject", ""),
+        "sent_at": payload.get("sent_at"),
+        "received_at": payload.get("received_at"),
+        "body_text": payload.get("body_text"),
+        "links": payload.get("links", []),
+        "coverage_note": payload.get(
+            "coverage_note",
+            "Local export import (user-provided); not an automatic source read; "
+            "export scope and unread media must be confirmed.",
+        ),
+    }
+    validate_message(**message)
+    return message
+
+
 def _run(args: argparse.Namespace) -> int:
     from .config import load_settings
     from .db import connect, init_db
@@ -349,9 +393,12 @@ def _run(args: argparse.Namespace) -> int:
             parsed = json.loads(raw)
             messages = parsed if isinstance(parsed, list) else parsed.get("messages")
             if not isinstance(messages, list):
-                raise SourceInputError("manual input must be a list or {\"messages\": [...]}")
+                raise SourceInputError("input must be a list or {\"messages\": [...]}")
             for index, payload in enumerate(messages):
-                message = manual_message(payload, index)
+                if args.kind == "manual":
+                    message = manual_message(payload, index)
+                else:
+                    message = export_message(payload, args.source_type, index)
                 row = upsert_source_message(conn, **message, synced_at=None)
                 rows.append({"source_id": row["source_id"], "source_type": row["source_type"],
                              "external_id": row["external_id"]})
@@ -373,10 +420,15 @@ def main(argv: list[str] | None = None) -> int:
     website.add_argument("urls", nargs="+")
     manual = sub.add_parser("manual", help="import a JSON file of manual messages")
     manual.add_argument("file")
+    export = sub.add_parser(
+        "import", help="import a user-provided WeChat/WeCom local export JSON (not auto-read)"
+    )
+    export.add_argument("--source-type", required=True, choices=("wechat", "wecom"))
+    export.add_argument("file")
     args = parser.parse_args(argv)
     try:
         return _run(args)
-    except (SourceInputError, WebsiteFetchError) as exc:
+    except (SourceInputError, WebsiteFetchError, json.JSONDecodeError) as exc:
         print(f"source input error: {exc}", file=sys.stderr)
         return 2
 
