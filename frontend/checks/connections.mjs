@@ -32,7 +32,7 @@ async function scenario(options,run){
  }finally{await page.unrouteAll({behavior:'wait'});await page.close();}
 }
 try{
- await scenario({mode:'real',rows:['not_configured','connected','syncing','error','disconnected','future'].map((status,index)=>connection(status,{id:'s'+index,last_success_at:index===1?'2026-12-07T09:30:00+08:00':null}))},async page=>{
+ await scenario({mode:'real',rows:['not_configured','connected','syncing','error','disconnected','future'].map((status,index)=>connection(status,{id:'s'+index,source_type:status==='disconnected'?'manual':'email',last_success_at:index===1?'2026-12-07T09:30:00+08:00':null}))},async page=>{
   const labels=await page.locator('.connection-status').allTextContents();
   assert.deepEqual(labels,['未配置','已连接','读取中','读取出错','已断开','未知状态']);
   assert.match(await page.locator('.connection-row').nth(1).innerText(),/2026\/12\/07 09:30:00/);
@@ -81,7 +81,7 @@ try{
   assert.match(await page.locator('.connection-status').innerText(),/当前状态待核查（上次：已连接）/);
   assert.match(await page.locator('.connection-settings').innerText(),/本次读取失败/);
   state.failure=null;state.delay=0;state.rows=[connection('disconnected')];await page.locator('[data-connections-refresh]').click();
-  await page.waitForFunction(()=>document.querySelector('.connection-status')?.textContent==='已断开');
+  await page.waitForFunction(()=>document.querySelector('.connection-status')?.textContent==='待首次同步');
  });results.push('Loading and failed refresh visibly invalidate old connected status; recovery replaces the snapshot');
  for(const payload of [{items:null,data_mode:'fixture'},{items:[connection(),connection()],data_mode:'fixture'},{items:[connection('connected',{last_success_at:'yesterday'})],data_mode:'fixture'},{items:[connection('connected',{status:[]})],data_mode:'fixture'},{items:[],data_mode:'simulation'},{items:[],data_mode:['fixture']}]){
   await scenario({payload},async page=>{
@@ -97,7 +97,7 @@ try{
    state.payload={items:[connection('disconnected')],data_mode:capMode};
    await page.locator('[data-connections-refresh]').click();
    await page.waitForSelector('.connection-row');
-   assert.equal(await page.locator('.connection-status').innerText(),'已断开');
+   assert.equal(await page.locator('.connection-status').innerText(),'待首次同步');
    assert.match(await page.locator('.connection-mode').innerText(),capMode==='fixture'?/合成演示数据.*不代表真实邮箱已连接/:/真实数据模式/);
   });results.push(`Missing connections.data_mode is rejected with ${capMode} capabilities; explicit valid response recovers`);
  }

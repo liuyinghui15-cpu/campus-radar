@@ -2,6 +2,7 @@ import {items,sources,course,findItem,escapeHTML as e} from './data.js';
 import {initGallery} from './gallery.js';
 import {api,apiMode,currentReadEndpoint} from '../api';
 import {resolveSourceId} from '../source-selection';
+import {sourceQuoteField,highlightQuote} from './source-quote.js';
 import {createPersonalTime} from './personal-time.js';
 import {createConnectionSettings} from './connection-settings.js';
 import {createPushSettings} from './push-settings.js';
@@ -109,13 +110,14 @@ async function openApiSource(selection,force=false){
  try{
   if(force||!sources[sourceId]?.body)sources[sourceId]=await api.source(sourceId);
   if(disposed||version!==sourceVersion)return;
-  if(quote&&!sources[sourceId].body.includes(quote))sourceWarning='该引文未出现在此来源正文中，请核对提取结果。';
+  if(quote&&!sourceQuoteField(sources[sourceId],quote))sourceWarning='该引文未出现在此来源的标题或正文中，请核对提取结果。';
  }catch(error){if(disposed||version!==sourceVersion)return;sourceError=error.message;}
- finally{if(!disposed&&version===sourceVersion){sourceLoading=false;paintInbox();requestAnimationFrame(()=>{document.querySelector('[data-source-close]')?.focus({preventScroll:true});document.querySelector('.source-body mark')?.scrollIntoView({block:'nearest'});});}}
+ finally{if(!disposed&&version===sourceVersion){sourceLoading=false;paintInbox();requestAnimationFrame(()=>{document.querySelector('[data-source-close]')?.focus({preventScroll:true});document.querySelector('.source-panel mark')?.scrollIntoView({block:'nearest'});});}}
 }
 function apiSourceHTML(){
  const source=sources[activeSource];
- const body=sourceLoading?'<div class="empty" role="status">正在读取来源…</div>':sourceError?`<div class="empty" role="alert"><p>${e(sourceError)}</p>${activeSource?'<button class="text-link" data-source-retry>重试来源 ↗</button>':''}</div>`:source?`<div class="source-kind">${e(source.type)} <span>· ${snapshot?.mode==='fixture'?'API 合成资料':'API 来源'}</span></div><h3>${e(source.subject)}</h3><p class="source-date">${e(source.label)}<br>${e(source.sent)}</p><div class="source-body">${state.quote&&source.body.includes(state.quote)?source.body.split(state.quote).map(e).join(`<mark>${e(state.quote)}</mark>`):e(source.body)}</div><p class="source-info">${e(sourceWarning||'来源正文 · 引文按对应来源核查')}</p>`:'';
+ const field=source?sourceQuoteField(source,state.quote):null;
+ const body=sourceLoading?'<div class="empty" role="status">正在读取来源…</div>':sourceError?`<div class="empty" role="alert"><p>${e(sourceError)}</p>${activeSource?'<button class="text-link" data-source-retry>重试来源 ↗</button>':''}</div>`:source?`<div class="source-kind">${e(source.type)} <span>· ${snapshot?.mode==='fixture'?'API 合成资料':'API 来源'}</span></div><h3>${highlightQuote(source.subject,field==='subject'?state.quote:'',e)}</h3><p class="source-date">${e(source.label)}<br>${e(source.sent)}</p><div class="source-body">${highlightQuote(source.body,field==='body'?state.quote:'',e)}</div><p class="source-info">${e(sourceWarning||'引文按对应来源核查')}</p>`:'';
  return `<aside class="source-panel" aria-label="来源原文"><div class="source-panel-top"><span>${icon('document')} 来源原文</span><button class="close-source" data-source-close aria-label="关闭原文">×</button></div><div class="source-content">${body}</div></aside>`;
 }
 function changeDecisionHTML(item){

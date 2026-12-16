@@ -49,6 +49,7 @@ export interface PreviewSource {
 export interface SyncSnapshot {
   status: string; mode: string; demo_reference_at: string | null
   last_success_at: string | null; error: { code: string; message: string } | null
+  job_id?: string | null; connection_id?: string
 }
 interface LegacyEvent {
   id: string; title: string; category?: string | null
@@ -315,8 +316,16 @@ export const api = {
     if (source.source_id !== id) throw new ApiError('来源响应与请求 ID 不一致，无法展示原文', 502)
     return sourceView(source)
   },
-  syncStatus(signal?: AbortSignal) { return request<SyncSnapshot>('/sync/status', { signal }) },
-  sync() { return request<{ job_id: string; status: string }>('/sync', { method: 'POST' }) },
+  syncStatus(signal?: AbortSignal, connectionId?: string) {
+    const query = connectionId ? `?${new URLSearchParams({ connection_id: connectionId })}` : ''
+    return request<SyncSnapshot>(`/sync/status${query}`, { signal })
+  },
+  sync(connectionId?: string) {
+    return request<{ job_id: string; status: string; connection_id?: string }>('/sync', {
+      method: 'POST',
+      ...(connectionId ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connection_id: connectionId }) } : {}),
+    })
+  },
   async preferences(signal?: AbortSignal) { return validatePreferences(await request<Preferences>('/preferences', { signal })) },
   async savePreferences(value: Preferences) {
     return validatePreferences(await request<Preferences>('/preferences', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) }))
