@@ -1,0 +1,14 @@
+{
+  "enabled": false,
+  "account_dir": "C:\\Users\\<user>\\Documents\\WXWork\\<account-id>",
+  "expected_self_id": "<account-id>",
+  "expected_corp_id": "<corp-id>",
+  "expected_corp_name": "<corp-name>",
+  "groups_only": true,
+  "lookback_hours": 72,
+  "allowed_conversations": [],
+  "poster_ocr_conversations": [
+    "*"
+  ],
+  "note": "Copy to a local gitignored path, fill real values, set enabled=true. Only the fixed account's R: group chats are read; private/assistant/O: conversations are excluded. The key is not stored; decrypted snapshots are temporary. Do not commit this config."
+}

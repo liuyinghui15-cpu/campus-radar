@@ -80,6 +80,26 @@ CAMPUS_RADAR_MODE=fixture CAMPUS_RADAR_DB=data/export.db python -m app.sources i
 - 传给 C 的 source 现在带 `source_type/data_mode/channel_label/external_id/synced_at/coverage_note`；`process_pending` 从数据库模式补 `data_mode`。
 - `capabilities.website` 在 real 模式配置了至少一个 URL 时为 `ready`，否则 `unavailable`（fixture 始终 `unavailable`）；`wecom`、`wechat` 仍为 `not_implemented`。`/api/sources/{id}` 追加新字段并保留旧字段。
 
+## 企业微信本地只读适配器（B1，CLI，仅真实模式）
+
+B1 在“多源本地导出”之外新增**本机企业微信只读**入口。它是本地 CLI，不由常驻 Web 服务自动扫描客户端；读取固定授权账号的本地数据库快照，不读私聊/智能助手/O: 应用会话，密钥只在内存使用、不持久化、不进入来源/日志/仓库，解密副本放在临时目录并在同步结束时删除。
+
+```sh
+# 复制 backend/wecom_config.example.json 到本地 gitignored 路径并按实际账号填写；
+# 保持企业微信登录，以管理员权限打开 PowerShell：
+cd backend
+$env:CAMPUS_RADAR_MODE='real'
+$env:CAMPUS_RADAR_DB='data/real.db'
+python -m app.wecom_local sync --config C:\path\to\wecom_config.json
+# 可选：同步后立即调用现有 process_pending 进入 C 提取
+python -m app.wecom_local sync --config C:\path\to\wecom_config.json --extract
+```
+
+- 配置固定 `account_dir`、`expected_self_id`、`expected_corp_id`、`expected_corp_name`；`groups_only` 必须为 `true`，`allowed_conversations` 为空表示该账号全部 `R:` 群，非空时只读列出的 `R:` 群；`lookback_hours` 默认 72，范围 1–720。`poster_ocr_conversations` 为空关闭图片 OCR，`["*"]` 表示允许的 `R:` 群；OCR 只调用本机 Windows.Media.Ocr（`app/wecom_ocr.ps1`），不联网取图。
+- 来源契约：`source_type=wecom`、`account=wecom-local`、`folder=群会话 ID`、`external_id=消息稳定 ID`（服务端 ID 或表名+消息 ID）、`channel_label=群名`、`subject=""`、`body_text=文本正文`；图片消息只有在本机 OCR 有文字时入库，正文带「本机识别，需人工核对」标注；图片/语音/文件/卡片等无法识别的消息跳过并在 CLI 的统计中计数，`coverage_note` 明示媒体限制、回看窗口和密钥不落盘。重复同步由统一存储幂等去重，内容变化才重置 pending。
+- 授权口径（2026-12-16 覃确认）：固定大湾区大学账号、全部 `R:` 群；私聊、智能助手、`O:` 应用不读；群聊原文可进入 DeepSeek 上下文用于提取/assistant。参考实现许可证沿用待办项目审阅结论；算法来源见 `app/wecom_local.py` 文档注释。
+- **未启动/未验收边界**：本机尚未执行真实企业微信账号读取、管理员取密钥或真实提取；`capabilities.wecom` 仍为 `not_implemented`，`wechat` 仍未实现。真实授权环境、企业微信版本/账号目录、管理员密钥读取和真实提取验收完成前，不能把 `wecom` 标成 ready，也不声称官方 API 自动接入。
+
 ## 真实只读读一封邮件（CLI）
 
 ```sh

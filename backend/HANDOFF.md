@@ -1,5 +1,21 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜B1 企业微信本地只读适配器（CLI，首轮代码；真实读取未验）
+
+- 授权口径（覃已确认）：固定大湾区大学企微账号、全部 `R:` 群聊；私聊/智能助手/`O:` 应用不读；群聊原文可进入 DeepSeek 上下文（extraction/assistant）；参考实现许可证沿用待办项目审阅结论。实现没有读取真实企微数据库或取密钥。
+- 新增 `app/wecom_local.py`（本地 CLI，仅 `CAMPUS_RADAR_MODE=real`，不接入常驻服务自动扫描）：
+  - 只读 `WXWork.exe` 授权账号目录：稳定读取 DB+WAL 副本、校验 WAL 头/帧校验和与已提交边界、SQLCipher 解密、SQLite integrity_check；密钥仅单次同步内存使用、不打印/不落盘/不入库，解密副本使用临时目录并在结束时删除；不写入客户端原目录。
+  - 身份/范围：校验账号目录名、`user_table` 本人 corp_id、`external_company_table_v2`/`self_corp_list_table` 企业名；只读 session 中 `R:` 群，`groups_only` 强制 true，支持 `allowed_conversations` 白名单；`lookback_hours` 默认 72。
+  - 文本：`message_table/message_small_table/kf_message_tableV1` protobuf 正文解析；非文本/解码失败不入库并在报告计数；`external_id` 用 `s<server_id>` 或 `<table>:<message_id>`；`sent_at` 为 Asia/Shanghai ISO；写入既有 `upsert_source_message`，相同身份幂等、正文变化重置 pending。
+  - 图片 OCR：可选 `poster_ocr_conversations`（默认 `*`，空列表关闭）；仅在本机 `Cache/Image` 精确匹配消息中显式 hash 文件，Linux/无 Windows OCR 标记 unavailable，不联网；有 OCR 文本才入库，正文/覆盖说明带「本机识别，需人工核对」。无 OCR 文本的图片/语音/文件/卡片跳过并在 CLI/覆盖说明披露。
+  - 新增 `app/wecom_ocr.ps1`（本机 Windows.Media.Ocr 的临时 manifest 包装）；`requirements.txt` 增补 `cryptography`、`Pillow`。配置模板 `backend/wecom_config.example.json`（占位符、enabled=false；真实配置只放本地，不提交）。
+  - CLI：`python -m app.wecom_local sync --config <local.json> [--extract]`；`--extract` 才调用 `process_pending` 进入 C；本次没有执行真实客户端同步/真实模型提取。
+- 参考来源：团队审阅的脱敏 `weixin-todo`（`wecom_source.py`/`wecom_daily.py`/`poster_ocr.py`）及其中引用的 jiebao776/wxwork-decrypt、99Gaoxiaoqi/wecom-alert-suite；本机未找到 `D:\weixin-todo\work`，以脱敏包审阅为准，未执行参考脚本/未读取真实配置或数据。`D:\weixin-todo\work` 需要的真实账号/版本/管理员环境仍待覃提供。
+- 测试：新增 `tests/test_wecom_local.py` 10 项（protobuf 文本/媒体边界、WAL 仅提交帧/校验、合成 SQLCipher 快照不改原库、固定账号/企业身份校验、仅 `R:` 群提取/排除私聊与 O:/白名单、SourceMessage 字段/幂等/内容变化重提/`source_as_mail`、OCR 候选+标注+模拟 enrichment、配置拒绝私聊/disabled、真实模式临时快照完整同步）；本机全量 `pytest -q`（fixture）→ **305 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+- **未验收/边界**：本机未做真实账号读取/取密钥/真实提取；未验证企业微信客户端版本、真实 WAL、Windows OCR 图片、管理员权限/杀软/风控；`wechat` 仍 `not_implemented`，`wecom` 仍 `not_implemented`（不在本 PR 改 capabilities/connection/API/前端）；真实长期同步、媒体全覆盖、官方 API 授权均未验收。当前 PR 仅本地 CLI + 测试 + 文档。
+
+---
+
 ## 2026-12-16｜真实模型提取首轮验收状态更正（C 作者执行）
 
 - 当前结论：**真实 website/导出源提取首轮已由 C 用 DeepSeek 在本机执行验证（4/4 通过）；真实长期轮转与泛化仍待验收**。C 对 GBU 公开页面 2 页（`news_details/1625`、`news_details/1606`，只读）+ 合成 wechat/wecom 导出源，经 `fetch_website` / `export_message` → 存储 → 真实 DeepSeek 提取，4/4 通过；期间发现并修复 prompt anchor 规则缺失（PR #65，待审）和 assistant 自然问句匹配（PR #67，待审）。
