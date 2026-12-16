@@ -111,3 +111,71 @@ def test_config_error_is_reported_not_raised(tmp_path, monkeypatch):
     assert result["started"] is False
     assert result["reason"] == "config_missing"
     assert "MAIL_LOOKBACK_DAYS" in result["detail"]
+
+
+def _capture_starts(monkeypatch, job_id="job_ws"):
+    calls = []
+
+    def fake_start(settings, connection_id=None):
+        calls.append(connection_id or "email-primary")
+        return job_id
+
+    import app.periodic as periodic
+
+    monkeypatch.setattr(periodic, "start_sync", fake_start)
+    return calls
+
+
+def test_periodic_starts_website_when_only_website_is_configured(tmp_path, monkeypatch):
+    calls = _capture_starts(monkeypatch)
+    settings = _settings(
+        tmp_path, mail_password=None,
+        website_urls=("https://example.invalid/page",),
+    )
+    result = sync_tick(settings)
+    assert result == {"started": True, "job_id": "job_ws"}
+    assert calls == ["website-public"]
+
+
+def test_periodic_alternates_between_email_and_website(tmp_path, monkeypatch):
+    import app.periodic as periodic
+
+    calls = _capture_starts(monkeypatch)
+    settings = _settings(tmp_path, website_urls=("https://example.invalid/page",))
+
+    def fake_runs(email_started, website_started):
+        email_row = None if email_started is None else {"started_at": email_started}
+        website_row = None if website_started is None else {"started_at": website_started}
+
+        def latest(conn, connection_id=None):
+            if connection_id == "email-primary":
+                return email_row
+            if connection_id == "website-public":
+                return website_row
+            return None
+
+        return latest
+
+    monkeypatch.setattr(
+        periodic, "latest_run",
+        fake_runs("2026-12-16T10:00:00+08:00", "2026-12-16T09:00:00+08:00"),
+    )
+    assert sync_tick(settings) == {"started": True, "job_id": "job_ws"}
+    assert calls[-1] == "website-public"
+
+    monkeypatch.setattr(
+        periodic, "latest_run",
+        fake_runs("2026-12-16T08:00:00+08:00", "2026-12-16T09:00:00+08:00"),
+    )
+    assert sync_tick(settings) == {"started": True, "job_id": "job_ws"}
+    assert calls[-1] == "email-primary"
+
+
+def test_periodic_never_runs_website_in_fixture_mode(tmp_path, monkeypatch):
+    calls = _capture_starts(monkeypatch)
+    settings = _settings(
+        tmp_path, mode="fixture",
+        website_urls=("https://example.invalid/page",),
+    )
+    assert sync_tick(settings) == {"started": False, "reason": "fixture_mode"}
+    assert calls == []

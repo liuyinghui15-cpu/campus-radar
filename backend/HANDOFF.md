@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜website 周期调度（公平轮转）
+
+- 分支 `feat/website-schedule`，基于 main `0173511`（含 #58/#59）；实现协议 §3 的 website 周期调度：沿用 `CAMPUS_RADAR_SYNC_SECONDS`，不新增配置项。
+- `app/periodic.py::sync_tick`：fixture 模式仍直接跳过；判断 email/website 是否就绪（email 需凭据+lookback/max，website 需 real 模式+URL）；仅有其一就调度该连接；两者都就绪时读取各自最近一次 run 的 `started_at`，选择更早/从未运行的连接，交替执行，避免一个来源长期占满周期；全不满足时保留 `mail_not_configured`/`scan_bounds_not_configured` 旧原因；已有 running 任务全局跳过不受影响；只配置 website（邮箱凭据/边界缺失）仍会调度 website。
+- `start_sync` 对 email 保持单参数调用（兼容既有 monkeypatch/单测），对 website 传 `connection_id`；tick 返回结构保持 `{started,job_id}` 不变。
+- 测试：`tests/test_periodic.py` 新增 3 项（仅 website 配置启动 website、两者交替选择、fixture 不启动 website）；本机全量 `pytest -q`（fixture）→ **283 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+- **未验证**：真实 `CAMPUS_RADAR_SYNC_SECONDS` 进程内长时间轮转（本轮只验证 tick 选择逻辑与既有单次调度测试）；website 真实模型提取、SMTP 小时级/限流、Web Push HTTPS 真机仍未验收。
+
+---
+
 ## 2026-12-16｜website 同步、sync_runs.connection_id 与多源连接状态（叠在 #57 上）
 
 - 分支 `feat/multisource-sync`，基于 #57 head `9f6daeb`（含 main `88bce1c`）；实现协议 §3.1/§3.2 的下一步：website 显式同步与多源连接状态，仍不接 wecom/wechat、manual 同步。

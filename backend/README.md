@@ -92,8 +92,7 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 不会因为旧任务永久占用；这一恢复基于单进程本机运行。
 
 周期同步：设置 `CAMPUS_RADAR_SYNC_SECONDS>0` 后，后台线程按间隔调用与 `POST /api/sync` 相同的入口。
-每次 tick 先判断：fixture 模式、凭据缺失、扫描范围未配置、已有运行中的任务，任一成立就**跳过且不报错**；
-竞态下另一个调用已启动时也按 `already_running` 处理。单次失败不会终止循环，也不会伪造成功时间。
+每次 tick 先判断：fixture 模式、已有运行中的任务，任一成立就**跳过且不报错**；在邮箱与 website 都已配置时，选择最近一次运行开始时间更早的连接（从未运行者优先），两者交替执行，不会互相饿死；只配置其中一个时调度该连接。邮箱凭据或扫描范围缺失时，若 website 已配置仍会调度 website；都没有可调度来源时沿用 `mail_not_configured`/`scan_bounds_not_configured`。竞态下另一个调用已启动时也按 `already_running` 处理。单次失败不会终止循环，也不会伪造成功时间。fixture 模式始终不抓取真实邮箱或 website。
 
 ## API（默认 `http://127.0.0.1:8000`）
 
