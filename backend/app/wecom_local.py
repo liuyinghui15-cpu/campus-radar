@@ -206,6 +206,119 @@ def decrypt_page(key: bytes, page_data: bytes, page_number: int) -> bytes:
     return _aes_decrypt(key, page_number, page_data)
 
 
+def _parse_tasklist_wecom_pids(output: str) -> list[int]:
+    pids: list[int] = []
+    for row in csv.reader(io.StringIO(output)):
+        if len(row) > 1 and row[0].strip().lower() == "wxwork.exe":
+            try:
+                pids.append(int(row[1]))
+            except ValueError:
+                continue
+    return pids
+
+
+def _parse_powershell_pids(output: str) -> list[int]:
+    pids: list[int] = []
+    for line in output.splitlines():
+        value = line.strip()
+        if value.isdigit():
+            pids.append(int(value))
+    return pids
+
+
+def _enum_wxwork_pids() -> list[int]:
+    """Direct Windows process enumeration, independent of subprocess visibility.
+
+    This is an experimental third fallback. It opens each candidate with
+    PROCESS_QUERY_LIMITED_INFORMATION only to read its image name; it never
+    reads process memory. C's DSH test showed EnumProcesses returned only 38
+    PIDs and did not include WXWork.exe; even with a PID, VM_READ /
+    QUERY_INFORMATION / ALL_ACCESS failed, so DSH cannot run find_key. Do not
+    add further fallbacks (psutil has the same limitation).
+    """
+    if sys.platform != "win32":
+        return []
+    import ctypes as C
+    from ctypes import wintypes
+
+    psapi = C.WinDLL("psapi", use_last_error=True)
+    kernel32 = C.WinDLL("kernel32", use_last_error=True)
+    psapi.EnumProcesses.argtypes = [
+        C.POINTER(wintypes.DWORD), wintypes.DWORD, C.POINTER(wintypes.DWORD)
+    ]
+    psapi.EnumProcesses.restype = wintypes.BOOL
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, C.POINTER(wintypes.DWORD)
+    ]
+    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    capacity = 4096
+    pids: list[int] = []
+    while capacity <= 65536:
+        array = (wintypes.DWORD * capacity)()
+        required = wintypes.DWORD()
+        if not psapi.EnumProcesses(array, C.sizeof(array), C.byref(required)):
+            return []
+        count = required.value // C.sizeof(wintypes.DWORD)
+        if count < capacity:
+            for process_id in array[:count]:
+                if not process_id:
+                    continue
+                handle = kernel32.OpenProcess(0x1000, False, int(process_id))
+                if not handle:
+                    continue
+                try:
+                    buffer = C.create_unicode_buffer(32768)
+                    size = wintypes.DWORD(len(buffer))
+                    if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, C.byref(size)):
+                        if buffer.value.rsplit("\\", 1)[-1].lower() == "wxwork.exe":
+                            pids.append(int(process_id))
+                finally:
+                    kernel32.CloseHandle(handle)
+            break
+        capacity *= 2
+    return sorted(set(pids))
+
+
+def wecom_process_ids() -> list[int]:
+    """Find WXWork.exe PIDs, trying tasklist, PowerShell, then EnumProcesses.
+
+    ``tasklist`` can hide an elevated WXWork.exe main process from a restricted
+    Python shell while still showing WXWorkWeb.exe. C's DSH field check found
+    that tasklist, powershell.exe and direct EnumProcesses all failed to expose
+    WXWork.exe, and OpenProcess could not obtain process-memory access even for a
+    known PID; DSH therefore cannot run find_key. Use an administrator PowerShell;
+    stop adding more fallbacks (psutil has the same limitation).
+    """
+    attempts = (
+        (
+            ["tasklist", "/FI", "IMAGENAME eq WXWork.exe", "/FO", "CSV", "/NH"],
+            _parse_tasklist_wecom_pids,
+        ),
+        (
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-Process -Name WXWork -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }"],
+            _parse_powershell_pids,
+        ),
+    )
+    for command, parser in attempts:
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, errors="replace", check=False, timeout=20,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode != 0:
+            continue
+        pids = parser(result.stdout)
+        if pids:
+            return sorted(set(pids))
+    return _enum_wxwork_pids()
+
+
 def find_key(db_path: str | Path, seconds: int = 90) -> bytes:
     """Find the configured account's SQLCipher key in ``WXWork.exe`` memory.
 
@@ -245,16 +358,13 @@ def find_key(db_path: str | Path, seconds: int = 90) -> bytes:
     api.ReadProcessMemory.restype = W.BOOL
     api.CloseHandle.argtypes = [W.HANDLE]
 
-    result = subprocess.run(
-        ["tasklist", "/FI", "IMAGENAME eq WXWork.exe", "/FO", "CSV", "/NH"],
-        capture_output=True, text=True, errors="replace", check=True,
-    )
-    pids = [
-        int(row[1]) for row in csv.reader(io.StringIO(result.stdout))
-        if len(row) > 1 and row[0].lower() == "wxwork.exe"
-    ]
+    pids = wecom_process_ids()
     if not pids:
-        raise WeComSourceError("WXWork.exe is not running; open the authorized account and retry")
+        raise WeComSourceError(
+            "WXWork.exe is not visible from this terminal; open the authorized "
+            "account in WeCom and run from an administrator PowerShell "
+            "(restricted shells may only show WXWorkWeb)"
+        )
     pattern = re.compile(
         rb"[\x00\x01\x02]\x00\x00\x00(?:[\x01\x02]\x00\x00\x00|\x00[\x10\x20\x40]\x00\x00)"
     )
