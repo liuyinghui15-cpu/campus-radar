@@ -19,3 +19,4 @@ private/
 *.mov
 .DS_Store
 Thumbs.db
+wecom_config.json
