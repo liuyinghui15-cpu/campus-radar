@@ -62,6 +62,7 @@ try{
  await mkdir('checks/artifacts',{recursive:true});
  await scenario({},async(p,s)=>{
   assert.match(await dialog(p).innerText(),/合成演示数据.*2026/);assert.match(await dialog(p).innerText(),/尚未按该偏好自动避让/);
+  assert.equal(await dialog(p).locator('[data-rc="push-settings"]').innerText(),'启用浏览器推送');
   await p.locator('[data-rc=deadline]').click();await p.locator('#reminder-form button[type=submit]').click();
   assert.equal(s.writes.length,0);assert.equal(await p.locator('[data-rc=create]').isDisabled(),true);await confirm(p);await saved(p);
   assert.equal(s.writes.length,1);assert.equal(s.writes[0].payload.schedule_id,null);assert.equal(s.writes[0].payload.item_revision,1);
