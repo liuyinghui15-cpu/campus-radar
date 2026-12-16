@@ -157,7 +157,7 @@ def config_from_dict(payload: Any) -> WeComConfig:
 def load_config(path: str | Path) -> WeComConfig:
     config_path = Path(path)
     try:
-        payload = json.loads(config_path.read_text(encoding="utf-8"))
+        payload = json.loads(config_path.read_text(encoding="utf-8-sig"))
     except OSError as exc:
         raise WeComSourceError("WeCom config could not be read") from exc
     except json.JSONDecodeError as exc:

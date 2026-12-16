@@ -26,6 +26,7 @@ from app.wecom_local import (
     extract_messages,
     format_annotation,
     ingest_source_rows,
+    load_config,
     snapshot_database,
     validate_identity,
     wal_checksum,
@@ -376,6 +377,21 @@ def test_process_detection_prefers_tasklist_and_handles_none(monkeypatch):
     monkeypatch.setattr("app.wecom_local.subprocess.run", missing)
     monkeypatch.setattr("app.wecom_local._enum_wxwork_pids", lambda: [])
     assert wecom_process_ids() == []
+
+
+def test_config_load_accepts_utf8_bom(tmp_path):
+    path = tmp_path / "wecom-bom.json"
+    path.write_text(json.dumps({
+        "enabled": True,
+        "groups_only": True,
+        "account_dir": "C:/WXWork/9000000001",
+        "expected_self_id": SELF_ID,
+        "expected_corp_id": CORP_ID,
+        "expected_corp_name": CORP_NAME,
+    }, ensure_ascii=False), encoding="utf-8-sig")
+    config = load_config(path)
+    assert config.expected_self_id == SELF_ID
+    assert config.expected_corp_name == CORP_NAME
 
 
 def test_process_detection_uses_enumprocesses_after_subprocess_fallbacks_fail(monkeypatch):
