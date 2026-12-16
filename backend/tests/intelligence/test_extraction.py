@@ -204,6 +204,21 @@ class ExtractionTests(unittest.TestCase):
         title_evidence = [e for e in result["items"][0]["evidence"] if e["field"] == "title"]
         self.assertEqual(title_evidence[0]["quote"], "AI交流与材料提交")
 
+    def test_prompt_states_per_field_evidence_anchor_rule(self):
+        # Real-model acceptance found a cancellation notice rejected because
+        # the model quoted a date range only once (field=start_at) while
+        # end_at was non-empty. The anchor rule is enforced by validation, so
+        # the prompt must state it: every non-empty date/venue/eligibility
+        # field needs an evidence entry with that exact field name.
+        from app.extraction.normalize import normalize_source
+        from app.extraction.prompt import build_prompt
+        prompt = build_prompt(normalize_source(V02_SOURCE))
+        self.assertIn(
+            "For every non-empty start_at, end_at, due_at, venue or eligibility_text field, "
+            "include at least one evidence entry whose field is that exact field name",
+            prompt,
+        )
+
     def test_untraceable_or_invalid_url_is_rejected(self):
         item = activity_item()
         item["action_url"] = "javascript:alert(1)"
