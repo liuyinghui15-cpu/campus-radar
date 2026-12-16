@@ -14,3 +14,4 @@
 .connection-settings .connection-features dd{margin:0;text-align:right}
 .connection-settings .connection-mode{overflow-wrap:anywhere}
 .connection-settings .setting-row>.secondary{flex-shrink:0;white-space:nowrap}
+@media(max-width:680px){.api-settings-menu{flex-wrap:wrap;row-gap:8px}}

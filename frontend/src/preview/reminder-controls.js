@@ -3,7 +3,7 @@ import { reminderStatus, reminderChannel, deliveryLabel } from '../notifications
 import { validInstant } from '../personal-time';
 
 /** Independent reminder dialog; scheduling, sending and source changes remain server-owned. */
-export function createReminderControls({api,e,onChanged=()=>{},openItem=()=>{}}){
+export function createReminderControls({api,e,onChanged=()=>{},openItem=()=>{},configurePush=()=>{}}){
  const life=new AbortController(),records=new Map(),dialog=document.createElement('dialog');
  dialog.className='plan-dialog reminder-controls';dialog.id='reminder-dialog';dialog.setAttribute('aria-labelledby','reminder-title');
  document.body.append(dialog);
@@ -27,9 +27,9 @@ export function createReminderControls({api,e,onChanged=()=>{},openItem=()=>{}})
    body=`<h3 class="plan-item-title">${e(s.item.title)}</h3><p class="quiet-note">${s.dataMode==='fixture'?'合成演示数据 · 参照时间 '+e(format(s.reference)):'当前服务数据'} · ${e(s.timezone)} · 事项版本 ${s.item.revision}<br>提醒不会创建日程、报名或改变个人完成状态。</p>${s.scheduleError?`<p class="pt-error" role="status">关联日程暂无法核查：${e(s.scheduleError)}。仍可明确选择独立事项提醒。</p>`:''}`;
    body+=`<p class="quiet-note">事项中的时间请结合原文核对，已整理不代表本人已确认。</p>${s.item.review.map(reason=>`<p class="quiet-note">${e(reason)}</p>`).join('')}${button('item','查看事项与来源 ↗',s.busy)}`;
    if(eligible){
-    body+=`<form id="reminder-form" class="personal-time-form"><fieldset ${locked?'disabled':''}><label class="pt-field">提醒关联<select name="schedule"><option value="">独立事项提醒，不占用日程时段</option>${entries.map(entry=>`<option value="${e(entry.id)}" ${d.schedule===entry.id?'selected':''}>${e(entry.title)} · ${e(format(entry.start_at))}</option>`).join('')}</select></label><label class="pt-field">提醒渠道<select name="channel"><option value="in_app" ${d.channel==='in_app'?'selected':''}>站内消息中心</option><option value="email" ${d.channel==='email'?'selected':''} ${s.caps.features.email_push==='ready'?'':'disabled'}>邮件${s.caps.features.email_push==='ready'?'':'（尚未开通）'}</option><option disabled>浏览器推送（设备授权尚未开放）</option></select></label><div class="pt-time-pair"><label>提醒时间<input name="local" type="datetime-local" step="1" required value="${e(d.local)}"></label><label>UTC 偏移<input name="offset" required value="${e(d.offset)}" placeholder="+08:00"></label></div><div class="message-actions">${button('deadline','使用事项截止时间',!validInstant(s.item.dueAt)||Date.parse(s.item.dueAt)<=Date.parse(s.reference))}${button('before','开始前30分钟',!validInstant(s.item.start)||Date.parse(s.item.start)-1800000<=Date.parse(s.reference))}</div><p class="quiet-note">请核对所选时间。站内提醒写入消息中心；邮件提交不等于送达或已读。${s.prefs.quiet_hours.enabled?'你已设置安静时段，但当前提醒尚未按该偏好自动避让。':''}</p><button class="secondary" type="submit">预览提醒</button></fieldset></form>`;
+    body+=`<form id="reminder-form" class="personal-time-form"><fieldset ${locked?'disabled':''}><label class="pt-field">提醒关联<select name="schedule"><option value="">独立事项提醒，不占用日程时段</option>${entries.map(entry=>`<option value="${e(entry.id)}" ${d.schedule===entry.id?'selected':''}>${e(entry.title)} · ${e(format(entry.start_at))}</option>`).join('')}</select></label><label class="pt-field">提醒渠道<select name="channel"><option value="in_app" ${d.channel==='in_app'?'selected':''}>站内消息中心</option><option value="email" ${d.channel==='email'?'selected':''} ${s.caps.features.email_push==='ready'?'':'disabled'}>邮件${s.caps.features.email_push==='ready'?'':'（尚未开通）'}</option><option value="web_push" ${d.channel==='web_push'?'selected':''} ${s.hasPushDevice?'':'disabled'}>浏览器推送${s.hasPushDevice?'':'（需要有效订阅）'}</option></select></label>${s.caps.features.web_push==='ready'&&!s.hasPushDevice?button('push-settings','启用浏览器推送'):''}<div class="pt-time-pair"><label>提醒时间<input name="local" type="datetime-local" step="1" required value="${e(d.local)}"></label><label>UTC 偏移<input name="offset" required value="${e(d.offset)}" placeholder="+08:00"></label></div><div class="message-actions">${button('deadline','使用事项截止时间',!validInstant(s.item.dueAt)||Date.parse(s.item.dueAt)<=Date.parse(s.reference))}${button('before','开始前30分钟',!validInstant(s.item.start)||Date.parse(s.item.start)-1800000<=Date.parse(s.reference))}</div><p class="quiet-note">请核对所选时间。站内提醒写入消息中心；邮件和浏览器推送的送达状态需要另行核实。${s.prefs.quiet_hours.enabled?'你已设置安静时段，但当前提醒尚未按该偏好自动避让。':''}</p><button class="secondary" type="submit">预览提醒</button></fieldset></form>`;
    }else body+='<p class="pt-error" role="status">此事项已失效、存在待确认变更或版本无法核查，暂不能新建提醒。已有提醒可逐项核查。</p>';
-   if(s.preview){const p=s.preview;body+=`<section class="schedule-change-preview" aria-label="提醒预览"><h3>提醒预览</h3><p>${e(reminderChannel(p.channel))} · ${e(format(p.due_at))}<br>${p.schedule_id?'关联已保存日程':'独立事项提醒，不新增日程'} · 事项版本 ${p.item_revision}</p><p class="quiet-note">确认后保存提醒，是否按时处理取决于服务持续运行；不表示已经发送。</p>${confirmation('create','确认保存提醒')}</section>`;}
+   if(s.preview){const p=s.preview;body+=`<section class="schedule-change-preview" aria-label="提醒预览"><h3>提醒预览</h3><p>${e(reminderChannel(p.channel))} · ${e(format(p.due_at))}<br>${p.schedule_id?'关联已保存日程':'独立事项提醒，不新增日程'} · 事项版本 ${p.item_revision}</p><p class="quiet-note">确认后保存提醒。浏览器推送会尝试通知所有有效订阅，是否显示取决于设备权限与网络状态，不表示已经送达或已读。</p>${confirmation('create','确认保存提醒')}</section>`;}
    if(s.cancel){body+=`<section class="schedule-change-preview" aria-label="取消提醒预览"><h3>取消这条提醒</h3><p>${e(reminderChannel(s.cancel.channel))} · ${e(format(s.cancel.due_at))}</p><p>只取消这条等待处理或处理失败的提醒，保留事项、日程和其他提醒。已经开始处理或提交的消息无法撤回。</p>${confirmation('remove','确认取消提醒')}</section>`;}
    body+=`${s.message?`<p data-rc-feedback class="${problem?'pt-error':'quiet-note'}" role="${problem?'alert':'status'}" tabindex="-1">${e(s.message)}</p>`:''}<div class="message-actions">${button('refresh',s.intent?'仅核查操作结果':'重新读取',s.busy)}</div><h3 class="message-reminders-heading">此事项的提醒</h3><div class="reminder-settings-list">${s.reminders.map(r=>`<article class="reminder-row" data-rc-record="${e(r.id)}"><strong>${e(reminderChannel(r.channel))} · ${e(reminderStatus(r.status))}</strong><p>${e(format(r.due_at))} · 事项版本 ${r.item_revision}</p><p class="quiet-note">${r.schedule_id?'关联日程':'独立事项提醒'} · ${e(deliveryLabel(r))}</p>${button('cancel','取消这条提醒',locked||!['pending','failed'].includes(r.status),'text-link',`data-reminder-id="${e(r.id)}"`)}</article>`).join('')||'<p class="quiet-note">本次没有读取到此事项的提醒。</p>'}</div>`;
   }
@@ -43,10 +43,11 @@ export function createReminderControls({api,e,onChanged=()=>{},openItem=()=>{}})
   if(caps.features.notifications!=='ready'||caps.features.items!=='ready')throw new Error('当前服务尚未开放事项提醒管理。');
   const reference=sync.mode==='fixture'?sync.demo_reference_at:new Date().toISOString();
   if(!validInstant(reference))throw new Error('合成服务未提供有效演示参照时间。');
-  const [item,prefs,reminders,schedules]=await Promise.all([api.detail(id,signal),api.preferences(signal),api.itemReminders(id,signal),
-   caps.features.schedule==='ready'?api.schedule(signal).then(entries=>({entries})).catch(error=>({entries:[],error:error.message})):Promise.resolve({entries:[],error:'日程功能尚未开放'})]);
+  const [item,prefs,reminders,schedules,hasPushDevice]=await Promise.all([api.detail(id,signal),api.preferences(signal),api.itemReminders(id,signal),
+   caps.features.schedule==='ready'?api.schedule(signal).then(entries=>({entries})).catch(error=>({entries:[],error:error.message})):Promise.resolve({entries:[],error:'日程功能尚未开放'}),
+   caps.features.web_push==='ready'?api.pushDevices(signal).then(devices=>devices.some(device=>device.status==='active')).catch(()=>false):false]);
   if(new Set(schedules.entries.map(e=>e.id)).size!==schedules.entries.length)throw new Error('日程列表含重复标识，暂不能核查。');
-  return {id,item,prefs,reminders,entries:schedules.entries,scheduleError:schedules.error||'',caps,dataMode:sync.mode,reference,timezone:prefs.timezone};
+  return {id,item,prefs,reminders,entries:schedules.entries,scheduleError:schedules.error||'',caps,dataMode:sync.mode,reference,timezone:prefs.timezone,hasPushDevice};
  }
  function apply(s,data){
   Object.assign(s,data);s.loading=false;s.error='';
@@ -91,7 +92,7 @@ export function createReminderControls({api,e,onChanged=()=>{},openItem=()=>{}})
    const fresh=await snapshot(s.id);if(disposed||current!==s)return;
    if(fresh.dataMode!==s.dataMode)throw new Error('服务模式已变化，请重新读取。');
    if(action==='create'){
-    const payload=prepareReminder(fresh.item,s.draft,fresh.entries,fresh.caps,fresh.reference);
+    const payload=prepareReminder(fresh.item,s.draft,fresh.entries,fresh.caps,fresh.reference,fresh.hasPushDevice);
     if(!matchesReminder(payload,intent.payload)||fresh.scheduleError&&payload.schedule_id)throw new Error('事项版本、渠道或关联日程已变化，请重新读取。');
     if(payload.schedule_id){const old=s.entries.find(e=>e.id===payload.schedule_id),next=fresh.entries.find(e=>e.id===payload.schedule_id);if(!old||!next||JSON.stringify(old)!==JSON.stringify(next))throw new Error('关联日程已变化，请重新读取并核对。');}
     const existing=fresh.reminders.filter(r=>matchesReminder(r,payload));
@@ -118,6 +119,7 @@ export function createReminderControls({api,e,onChanged=()=>{},openItem=()=>{}})
   const target=event.target.closest('[data-rc]'),s=current;if(!target||target.disabled||!s||s.busy)return;
   const action=target.dataset.rc;if(action==='close'){dialog.close();return;}if(action==='refresh'){void open(s.id);return;}
   if(action==='item'){const id=s.id;dialog.close();openItem(id);return;}
+  if(action==='push-settings'){dialog.close();configurePush();return;}
   if(s.loading||s.error||s.intent||s.refreshRequired)return;
   if(action==='create'||action==='remove'){void submit(action);return;}
   capture();s.preview=null;s.cancel=null;s.ack=false;s.message='';s.messageError=false;
@@ -135,7 +137,7 @@ export function createReminderControls({api,e,onChanged=()=>{},openItem=()=>{}})
  },{signal:life.signal});
  dialog.addEventListener('submit',event=>{
   if(event.target.id!=='reminder-form')return;event.preventDefault();const s=current;if(!s||s.busy||s.intent||s.refreshRequired)return;capture();s.cancel=null;s.ack=false;
-  try{s.preview=prepareReminder(s.item,s.draft,s.entries,s.caps,s.reference);s.message='';s.messageError=false;}catch(error){s.preview=null;s.messageError=true;s.message=error.message;}
+  try{s.preview=prepareReminder(s.item,s.draft,s.entries,s.caps,s.reference,s.hasPushDevice);s.message='';s.messageError=false;}catch(error){s.preview=null;s.messageError=true;s.message=error.message;}
   render();
  },{signal:life.signal});
  dialog.addEventListener('cancel',event=>{if(busy())event.preventDefault();},{signal:life.signal});
