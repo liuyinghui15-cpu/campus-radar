@@ -206,6 +206,60 @@ def decrypt_page(key: bytes, page_data: bytes, page_number: int) -> bytes:
     return _aes_decrypt(key, page_number, page_data)
 
 
+def _parse_tasklist_wecom_pids(output: str) -> list[int]:
+    pids: list[int] = []
+    for row in csv.reader(io.StringIO(output)):
+        if len(row) > 1 and row[0].strip().lower() == "wxwork.exe":
+            try:
+                pids.append(int(row[1]))
+            except ValueError:
+                continue
+    return pids
+
+
+def _parse_powershell_pids(output: str) -> list[int]:
+    pids: list[int] = []
+    for line in output.splitlines():
+        value = line.strip()
+        if value.isdigit():
+            pids.append(int(value))
+    return pids
+
+
+def wecom_process_ids() -> list[int]:
+    """Find WXWork.exe PIDs, with a PowerShell fallback for restricted shells.
+
+    ``tasklist`` can hide an elevated WXWork.exe main process from a restricted
+    Python shell while still showing WXWorkWeb.exe. The fallback is read-only
+    process discovery; it does not grant access to the process memory. If both
+    methods return no PIDs, callers should use an administrator PowerShell.
+    """
+    attempts = (
+        (
+            ["tasklist", "/FI", "IMAGENAME eq WXWork.exe", "/FO", "CSV", "/NH"],
+            _parse_tasklist_wecom_pids,
+        ),
+        (
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-Process -Name WXWork -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }"],
+            _parse_powershell_pids,
+        ),
+    )
+    for command, parser in attempts:
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, errors="replace", check=False, timeout=20,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode != 0:
+            continue
+        pids = parser(result.stdout)
+        if pids:
+            return sorted(set(pids))
+    return []
+
+
 def find_key(db_path: str | Path, seconds: int = 90) -> bytes:
     """Find the configured account's SQLCipher key in ``WXWork.exe`` memory.
 
@@ -245,16 +299,13 @@ def find_key(db_path: str | Path, seconds: int = 90) -> bytes:
     api.ReadProcessMemory.restype = W.BOOL
     api.CloseHandle.argtypes = [W.HANDLE]
 
-    result = subprocess.run(
-        ["tasklist", "/FI", "IMAGENAME eq WXWork.exe", "/FO", "CSV", "/NH"],
-        capture_output=True, text=True, errors="replace", check=True,
-    )
-    pids = [
-        int(row[1]) for row in csv.reader(io.StringIO(result.stdout))
-        if len(row) > 1 and row[0].lower() == "wxwork.exe"
-    ]
+    pids = wecom_process_ids()
     if not pids:
-        raise WeComSourceError("WXWork.exe is not running; open the authorized account and retry")
+        raise WeComSourceError(
+            "WXWork.exe is not visible from this terminal; open the authorized "
+            "account in WeCom and run from an administrator PowerShell "
+            "(restricted shells may only show WXWorkWeb)"
+        )
     pattern = re.compile(
         rb"[\x00\x01\x02]\x00\x00\x00(?:[\x01\x02]\x00\x00\x00|\x00[\x10\x20\x40]\x00\x00)"
     )

@@ -17,6 +17,8 @@ from app.store import get_source, mark_source_success, source_as_mail
 from app.wecom_local import (
     WeComConfig,
     WeComSourceError,
+    _parse_powershell_pids,
+    _parse_tasklist_wecom_pids,
     build_source_messages,
     config_from_dict,
     decode_content,
@@ -29,6 +31,7 @@ from app.wecom_local import (
     wal_checksum,
     wal_frames,
     wecom_image_candidates,
+    wecom_process_ids,
 )
 
 SELF_ID = "9000000001"
@@ -312,6 +315,47 @@ def test_enrich_images_uses_mock_ocr_and_never_persists_raw(tmp_path, monkeypatc
     assert "_raw_media" not in message
     rows, stats = build_source_messages([message], _config(account_dir))
     assert stats["ocr"] == 1 and "本机识别，需人工核对" in rows[0]["body_text"]
+
+
+def test_process_detection_falls_back_to_powershell_when_tasklist_misses_main(monkeypatch):
+    from types import SimpleNamespace
+
+    assert _parse_tasklist_wecom_pids(
+        '"WXWorkWeb.exe","1","Console","1","1 K"\n"WXWork.exe","42","Console","1","2 K"\n'
+    ) == [42]
+    assert _parse_powershell_pids("123\r\n456\r\n") == [123, 456]
+
+    calls: list[str] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command[0])
+        if command[0] == "tasklist":
+            return SimpleNamespace(returncode=0, stdout='"WXWorkWeb.exe","1","Console","1","1 K"\n')
+        return SimpleNamespace(returncode=0, stdout="123\n456\n")
+
+    monkeypatch.setattr("app.wecom_local.subprocess.run", fake_run)
+    assert wecom_process_ids() == [123, 456]
+    assert calls == ["tasklist", "powershell.exe"]
+
+
+def test_process_detection_prefers_tasklist_and_handles_none(monkeypatch):
+    from types import SimpleNamespace
+
+    calls: list[str] = []
+
+    def found(command, **kwargs):
+        calls.append(command[0])
+        return SimpleNamespace(returncode=0, stdout='"WXWork.exe","42","Console","1","2 K"\n')
+
+    monkeypatch.setattr("app.wecom_local.subprocess.run", found)
+    assert wecom_process_ids() == [42]
+    assert calls == ["tasklist"]
+
+    def missing(command, **kwargs):
+        return SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr("app.wecom_local.subprocess.run", missing)
+    assert wecom_process_ids() == []
 
 
 def test_config_rejects_private_chats_disabled_and_invalid_scope():

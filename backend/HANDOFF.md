@@ -1,5 +1,14 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜B1 进程检测改进：tasklist + PowerShell fallback
+
+- 首轮真实执行发现 `tasklist` 在非管理员 DSH Python 下只看到 `WXWorkWeb.exe`、看不到 `WXWork.exe` 主进程，导致 `find_key` 误报 `WXWork.exe is not running`；管理员 PowerShell 下可读。
+- 新增 `wecom_process_ids()`：先尝试 `tasklist` 解析 `WXWork.exe` PID；未找到时回退到 `powershell.exe Get-Process -Name WXWork`，再解析 PID；仅做只读进程发现，不改变取密钥/内存读取逻辑。错误提示改为“not visible from this terminal… run from an administrator PowerShell (restricted shells may only show WXWorkWeb)”。
+- 测试：新增 2 项（tasklist 只见 WXWorkWeb 时 PowerShell fallback、tasklist 命中优先/全部缺失返回空）；`tests/test_wecom_local.py` 12 项；本机全量 `pytest -q`（fixture）→ **307 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
+- **边界**：本机 `WXWork.exe` 未运行、shell 非管理员，无法复测真实 DSH 受限环境是否被 PowerShell fallback 解决；管理员 PowerShell 要求仍保留。真实首轮结果仍是 3d5b1b9 时的记录；本 PR 仅追加 fallback，不改能力/前端/API。真实复测待覃/C 环境。
+
+---
+
 ## 2026-12-16｜B1 企业微信真实首轮验收结果（C 配合覃执行，B 记录，共 4 轮）
 
 - 来源：C 配合覃在**管理员 PowerShell** 完成 B1 真实首轮；B 未直接读取真实企微数据，本节按执行方报告记录。
