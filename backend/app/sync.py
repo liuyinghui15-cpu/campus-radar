@@ -41,9 +41,10 @@ _start_lock = threading.Lock()
 class SyncConflict(RuntimeError):
     """A sync run is already active."""
 
-    def __init__(self, job_id: str) -> None:
+    def __init__(self, job_id: str, connection_id: str | None = None) -> None:
         super().__init__("a sync job is already running")
         self.job_id = job_id
+        self.connection_id = connection_id
 
 
 class SyncDisabled(RuntimeError):
@@ -71,7 +72,7 @@ def start_sync(settings: Settings, connection_id: str = "email-primary") -> str:
         running = active_run(conn)
         if running is not None:
             conn.close()
-            raise SyncConflict(running["id"])
+            raise SyncConflict(running["id"], running["connection_id"])
         job_id = create_run(conn, settings.mode, connection_id)
         conn.close()
     target = _worker if connection_id == "email-primary" else _website_worker

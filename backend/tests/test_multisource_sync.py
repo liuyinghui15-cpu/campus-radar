@@ -229,3 +229,46 @@ def test_old_sync_runs_migration_adds_connection_with_backup(tmp_path):
     assert row["connection_id"] == "email-primary"
     assert backup_before_sync_connection_upgrade(conn) is None
     conn.close()
+
+
+def test_cross_connection_conflict_reports_actual_running_connection(tmp_path, monkeypatch):
+    settings = _real_settings(tmp_path, monkeypatch, ["https://example.invalid/page"])
+    with TestClient(create_app(settings)) as client:
+        conn = connect(settings.db_path)
+        running_id = create_run(conn, "real", "email-primary")
+        conn.close()
+
+        response = client.post("/api/sync", json={"connection_id": "website-public"})
+        assert response.status_code == 202
+        payload = response.json()
+        assert payload["status"] == "running"
+        assert payload["job_id"] == running_id
+        assert payload["connection_id"] == "email-primary"
+
+        website_status = client.get(
+            "/api/sync/status", params={"connection_id": "website-public"}
+        ).json()
+        assert website_status["status"] == "idle"
+        assert website_status["connection_id"] == "website-public"
+        assert website_status["job_id"] is None
+
+
+def test_cross_connection_conflict_reports_running_website_for_email_request(tmp_path, monkeypatch):
+    settings = _real_settings(tmp_path, monkeypatch, ["https://example.invalid/page"])
+    with TestClient(create_app(settings)) as client:
+        conn = connect(settings.db_path)
+        running_id = create_run(conn, "real", "website-public")
+        conn.close()
+
+        response = client.post("/api/sync", json={"connection_id": "email-primary"})
+        assert response.status_code == 202
+        payload = response.json()
+        assert payload["status"] == "running"
+        assert payload["job_id"] == running_id
+        assert payload["connection_id"] == "website-public"
+
+        email_status = client.get(
+            "/api/sync/status", params={"connection_id": "email-primary"}
+        ).json()
+        assert email_status["status"] == "idle"
+        assert email_status["connection_id"] == "email-primary"

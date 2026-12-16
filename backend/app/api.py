@@ -30,6 +30,7 @@ from .reminders import (
     mark_read,
 )
 from .store import (
+    active_run,
     event_as_dict,
     get_event,
     get_source,
@@ -491,7 +492,11 @@ def trigger_sync(request: Request, payload: dict | None = None) -> dict:
         conn = connect(settings.db_path)
         try:
             check_db_mode(conn, settings.mode)
-            status = _sync_status_payload(conn, request, connection_id)
+            actual_connection = exc.connection_id
+            if actual_connection is None:
+                active = active_run(conn)
+                actual_connection = active["connection_id"] if active is not None else None
+            status = _sync_status_payload(conn, request, actual_connection)
         finally:
             conn.close()
         status["job_id"] = exc.job_id

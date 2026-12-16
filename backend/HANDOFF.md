@@ -6,8 +6,9 @@
 - **配置**：`CAMPUS_RADAR_WEBSITE_URLS`（逗号/换行分隔，启动时 `canonical_url` 校验；real 模式 + 至少 1 URL 才 `capabilities.website=ready`，fixture 始终 unavailable）；connection id 固定 `website-public`。
 - **同步运行**：`sync_runs` 新增 `connection_id TEXT NOT NULL DEFAULT 'email-primary'`；旧库升级前备份 `.pre-sync-connections-v03.bak`（`source_migration.py`）。`create_run/latest_run/active_run/last_success_at` 支持按连接过滤，旧调用默认全局语义不变。
 - **API**：`POST /api/sync` 可选 body `{connection_id}`（默认 `email-primary`；未知 404 `CONNECTION_NOT_FOUND`；fixture 或 website 未配置 URL → 409 `SYNC_DISABLED`；非法字段/类型 422）；响应含 `connection_id`。`GET /api/sync/status` 追加 `connection_id`、支持可选 `?connection_id=`（未知 404）；无查询仍返回最近一次运行（保持旧行为）。`GET /api/connections` 的邮箱状态按 `email-primary` 过滤；real 模式配置 URL 时追加 `website-public`（状态/`last_success_at` 只统计该连接，coverage 含 configured pages 数）；fixture 仍只显示邮箱合成状态。
+- **A 复审修正**：`SyncConflict` 携带实际运行 `connection_id`；跨连接冲突响应按实际正在运行的连接返回（请求 website 而 email 在跑 → `connection_id=email-primary`，反之亦然），不再用请求连接冒充；补双向回归测试。
 - **website worker**：逐个 URL 抓取，失败页继续其余页面；单页失败但不全失败 → `WEBSITE_PARTIAL_FAILED`（成功页仍入库/提取）；全部失败 → `WEBSITE_FETCH_FAILED`；提取失败 → 既有 `PARTIAL_EXTRACTION_FAILED`；无 URL 不启动；`sources_seen` 为成功入库页数。website 同步仅由显式 API 触发，未加定时调度。
-- **测试**：新增 `tests/test_multisource_sync.py` 5 项（连接过滤与 website 状态、website 同步入库/状态、部分与全部抓取失败错误码、请求校验与 fixture 禁用、旧 sync_runs 迁移+备份）；本机全量 `pytest -q`（fixture）→ **275 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+- **测试**：新增 `tests/test_multisource_sync.py` 7 项（连接过滤与 website 状态、website 同步入库/状态、部分与全部抓取失败错误码、请求校验与 fixture 禁用、旧 sync_runs 迁移+备份、跨连接冲突双向回归）；本机全量 `pytest -q`（fixture）→ **277 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
 - **真实端到端尝试（2026-12-16，隔离 real 库）**：对 `https://www.gbu.edu.cn/` 发起 website 同步：抓取/入库成功（1 源、1818 字、synced_at 已写），但本机主仓库 `backend/.env` 当前没有配置 `CAMPUS_RADAR_LLM_BASE_URL/MODEL/API_KEY`（三项均不存在），提取按 fail-closed 记为 `extraction model unavailable`，run 为 `failed/PARTIAL_EXTRACTION_FAILED`、`sources_seen=1`、items=0，未产生伪造事项；真实模型对 website 的提取/候选/引文仍未验收，临时库已删。
 - **未验证/未做**：website 定时调度、wecom/wechat、manual 同步、真实模型对 website 提取与候选；真实连接切换/重启中断的 website 场景；SMTP 小时级/限流与 Web Push HTTPS 真机仍未验收。
 
