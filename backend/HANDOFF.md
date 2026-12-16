@@ -7,6 +7,15 @@
 
 ---
 
+## 2026-12-16｜VAPID 本地密钥生成 CLI（Web Push 配置辅助）
+
+- 分支 `feat/vapid-keygen`，基于 main `460d3d8`；实现协议 #53 中“VAPID 密钥生成/轮换由 B 提供本地脚本或文档步骤”的脚本部分。
+- `app/web_push.py` 新增 `generate_vapid_keys()`：使用 `py_vapid`/`cryptography` 生成 P-256 未压缩公钥（65 字节 base64url，87 字符）和原始 32 字节私钥（base64url）；`python -m app.web_push generate --subject mailto:...` 输出三行 `CAMPUS_RADAR_VAPID_*` 环境变量值，私钥只打印到本地终端并提示只写 `backend/.env`、不要提交/共享；不自动修改 `.env`，不暴露在 API/日志。
+- 限制：轮换新密钥后旧浏览器订阅需撤销/重新订阅（脚本只生成，不执行轮换）；真实 HTTPS 真机、真实推送服务投递/点击仍未验证；未生成并写入本机 `.env` 的实际密钥（避免在无 A 联调授权时改本地配置）。
+- 测试：新增 `tests/test_vapid_keys.py` 3 项（P-256 公钥/私钥格式与派生公钥一致、CLI 输出 env 行及私钥警告、非法 subject 拒绝）；本机全量 `pytest -q`（fixture）→ **292 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+
+---
+
 ## 2026-12-16｜微信/企业微信本地导出导入（非自动读取）
 
 - 分支 `feat/source-export-import`，基于 main `584c901`（含 #58/#59/#60）。
