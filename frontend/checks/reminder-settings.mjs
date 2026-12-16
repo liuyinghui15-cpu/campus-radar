@@ -4,6 +4,7 @@ import { mkdir,writeFile } from 'node:fs/promises';
 const base=process.env.BAYMUSE_REMINDERS_APP_URL||'http://127.0.0.1:5184/';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const at='2026-12-01T10:00:00+08:00',reference='2026-12-01T00:00:00+08:00',results=[];
+const pushDevice={id:'sub_'+ '1'.repeat(20),status:'active',created_at:at,failure_count:0};
 const item={id:'a1',revision:1,updated_at:at,kind:'learning_task',relevance:'action_required',title:'[合成] 项目提交',summary:'截止提醒不创建工作时段',category:'课程任务',start_at:null,end_at:null,due_at:'2026-12-11T17:00:00+08:00',venue:null,eligibility_text:null,action_url:null,lifecycle_status:'active',review_status:'ready',review_reasons:[],user_status:'pending',source_ids:['s1'],evidence:[],match_info:{}};
 const entry={id:'sch1',item_id:'a1',item_revision:1,entry_type:'accepted_item',title:'[合成] 已确认安排',start_at:'2026-12-02T19:00:00+08:00',end_at:'2026-12-02T20:00:00+08:00',status:'confirmed',review_reasons:[],updated_at:at};
 const reminder=(id='r1',extra={})=>({id,item_id:'a1',schedule_id:null,item_revision:1,channel:'in_app',due_at:item.due_at,status:'pending',delivery_status:'unknown',last_error:null,...extra});
@@ -23,6 +24,7 @@ async function scenario(options,run){
   else if(path==='/api/preferences')json=prefs;
   else if(path==='/api/schedule'){status=s.scheduleFailure||200;json={items:s.entries};}
   else if(path==='/api/notifications')json={items:[],total:0};
+  else if(path==='/api/web-push/subscriptions'){const items=s.devices||[];json={items,total:items.length};}
   else if(path==='/api/reminders'&&method==='GET'){
    status=s.reminderFailure||(s.failReadsAfterWrite&&s.writes.length?503:200);
    const id=url.searchParams.get('item_id');json=s.reminderPayload||{items:structuredClone(s.reminders.filter(r=>!id||r.item_id===id))};
@@ -73,6 +75,8 @@ try{
  await scenario({},async(p,s)=>{assert.equal(await p.locator('[name=channel] option[value=email]').isDisabled(),true);assert.equal(await p.locator('[name=channel] option').last().isDisabled(),true);await preview(p);await p.locator('[data-rc-ack]').check();await p.locator('[name=local]').fill('2026-12-12T17:00:00');assert.equal(await p.locator('.schedule-change-preview').count(),0);assert.equal(s.writes.length,0);});results.push('Unavailable channels stay disabled and draft changes invalidate confirmation');
  await scenario({email:'ready'},async(p,s)=>{await preview(p,{channel:'email'});await confirm(p);await saved(p);assert.equal(s.writes[0].payload.channel,'email');assert.match(await dialog(p).innerText(),/送达情况未知/);});results.push('Ready email capability permits record creation without a delivery claim');
  await scenario({email:'ready'},async(p,s)=>{await preview(p,{channel:'email'});s.email='not_implemented';await confirm(p);await idle(p);assert.equal(s.writes.length,0);assert.match(await dialog(p).innerText(),/尚未开通/);});results.push('Preflight capability downgrade blocks creation');
+ await scenario({devices:[pushDevice]},async(p,s)=>{await preview(p,{channel:'web_push'});await confirm(p);await saved(p);assert.equal(s.writes[0].payload.channel,'web_push');assert.match(await dialog(p).innerText(),/送达情况未知/);});results.push('An active device enables Web Push while delivery stays unknown');
+ await scenario({devices:[pushDevice]},async(p,s)=>{await preview(p,{channel:'web_push'});s.devices=[{...pushDevice,status:'invalid'}];await confirm(p);await idle(p);assert.equal(s.writes.length,0);assert.match(await dialog(p).innerText(),/尚未开通/);});results.push('A device revoked or invalidated before confirmation prevents a Web Push write');
  await scenario({scheduleFailure:503},async(p,s)=>{assert.match(await dialog(p).innerText(),/关联日程暂无法核查/);await preview(p);await confirm(p);await saved(p);assert.equal(s.writes[0].payload.schedule_id,null);});results.push('Independent reminders remain usable while schedule reads fail');
  for(const extra of [{notifications:'not_implemented'},{mode:'real'},{noReference:true},{reminderFailure:503},{reminderPayload:{items:[reminder(),reminder()]}},{reminderPayload:{items:[reminder('r1',{item_id:'foreign'})]}}])await scenario(extra,async(p,s)=>{assert.equal(await p.locator('#reminder-form').count(),0);assert.equal(await dialog(p).locator('[role=alert]').count(),1);assert.equal(s.writes.length,0);});results.push('Capability/mode/reference/read/duplicate/ownership errors fail closed');
  for(const extra of [{item:{...item,lifecycle_status:'cancelled'}},{item:{...item,revision:0}},{item:{...item,change_info:{change_type:'update',related_item_ids:[],reasons:['待核查']}}}])await scenario(extra,async(p,s)=>{assert.equal(await p.locator('#reminder-form').count(),0);assert.equal(s.writes.length,0);});results.push('Inactive items, invalid revisions and change candidates cannot create reminders');

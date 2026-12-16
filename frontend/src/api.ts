@@ -6,6 +6,7 @@ import { validateAssistantReply } from './assistant'
 import { isUserStatus } from './user-status'
 import type { UserStatus } from './user-status'
 import { validateNotification, validateNotifications, validateReminders, validateReminder } from './notifications'
+import { validatePushKey, validatePushDevice, validatePushDevices } from './web-push'
 import { matchesReminder } from './reminder-settings'
 import type { ReminderRequest } from './reminder-settings'
 import { matchesScheduleChange } from './schedule-review'
@@ -253,6 +254,21 @@ export const api = {
   async connections() { return validateConnections(await request<unknown>('/connections')) },
   // This read does not change the items/events compatibility transport.
   async capabilitySnapshot(signal?: AbortSignal) { return validateCapabilitySnapshot(await request<unknown>('/capabilities', { signal })) },
+  async webPushKey() { return validatePushKey(await request<unknown>('/web-push/config')) },
+  async pushDevices(signal?: AbortSignal) { return validatePushDevices(await request<unknown>('/web-push/subscriptions', { signal })) },
+  async savePushDevice(subscription: PushSubscription) {
+    const { endpoint, expirationTime, keys } = subscription.toJSON()
+    if (!endpoint || !keys?.p256dh || !keys.auth) throw new Error('浏览器返回的订阅资料不完整')
+    const result = await request<{subscription?: unknown}>('/web-push/subscriptions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint, expirationTime: expirationTime ?? null, keys: { p256dh: keys.p256dh, auth: keys.auth } }),
+    })
+    return validatePushDevice(result.subscription)
+  },
+  async removePushDevice(id: string) {
+    const response = await fetch(`/api/web-push/subscriptions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    if (response.status !== 204) throw new ApiError('无法确认订阅已撤销', response.status)
+  },
   async capabilities(signal?: AbortSignal) {
     try {
       const capabilities = await request<{ data_mode: string; features: Record<string, string> }>('/capabilities', { signal })

@@ -1,6 +1,6 @@
 /** Source status lives independently of schedule or items availability. */
 export function settingsMenu(active='preferences'){
- return `<nav class="settings-menu api-settings-menu" aria-label="设置分类">${[['preferences','个人偏好','#settings'],['appearance','外观与体验','#settings/appearance'],['sources','来源与隐私','#settings/sources'],['notifications','消息中心','#settings/notifications']].map(([id,label,href])=>`<a href="${href}" ${active===id?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
+ return `<nav class="settings-menu api-settings-menu" aria-label="设置分类">${[['preferences','个人偏好','#settings'],['appearance','外观与体验','#settings/appearance'],['sources','来源与隐私','#settings/sources'],['notifications','消息中心','#settings/notifications'],['push','浏览器推送','#settings/push']].map(([id,label,href])=>`<a href="${href}" ${active===id?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
 }
 
 export function createConnectionSettings({api,main,e,heading,getSection}){

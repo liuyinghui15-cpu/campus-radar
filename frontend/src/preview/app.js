@@ -4,6 +4,7 @@ import {api,apiMode,currentReadEndpoint} from '../api';
 import {resolveSourceId} from '../source-selection';
 import {createPersonalTime} from './personal-time.js';
 import {createConnectionSettings} from './connection-settings.js';
+import {createPushSettings} from './push-settings.js';
 import {createMuse} from './muse.js';
 import {createToday} from './today.js';
 import {createMessageCenter} from './message-center.js';
@@ -227,13 +228,29 @@ function navigate(hash){if(location.hash===hash)route();else location.hash=hash;
 function route(){
  destroyGallery?.();destroyGallery=null;state.sourceOpen=false;
  const [page,id]=location.hash.slice(1).split('/');state.page=['home','today','inbox','calendar','muse','settings'].includes(page)?page:'home';
- state.settingsSection=state.page==='settings'&&['sources','appearance','notifications'].includes(id)?id:'preferences';
+ state.settingsSection=state.page==='settings'&&['sources','appearance','notifications','push'].includes(id)?id:'preferences';
  if(state.page==='inbox'&&id){state.selected=apiMode?decodeURIComponent(id):findItem(id).id;state.mobileDetail=true;}else state.mobileDetail=false;
  document.body.dataset.page=state.page;
  document.querySelectorAll('[data-page]').forEach(link=>{if(link.dataset.page===state.page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
  render();window.scrollTo(0,0);if(apiMode&&state.page==='inbox'&&!apiLoading&&!apiError){const candidate=id?decodeURIComponent(id):filteredItems()[0]?.id;if(candidate)void loadDetail(candidate);}
 }
-function render(){if(apiMode&&state.page==='settings'&&state.settingsSection==='notifications'){connectionSettings.leave();muse.leave();today.leave();messageCenter.render();return;}messageCenter.leave();if(apiMode&&state.page==='today'){connectionSettings.leave();muse.leave();today.render();return;}today.leave();if(apiMode&&state.page==='muse'){connectionSettings.leave();muse.render();return;}muse.leave();if(apiMode&&state.page==='settings'&&state.settingsSection!=='preferences'){connectionSettings.render(state.settingsSection);return;}connectionSettings.leave();if(apiMode&&['calendar','settings'].includes(state.page)){personalTime.renderPage(state.page);return;}if(apiMode&&!['home','inbox'].includes(state.page)){apiUnavailable();return;}({home:renderHome,today:renderToday,inbox:renderInbox,calendar:renderCalendar,muse:renderMuse,settings:renderSettings}[state.page])();}
+function render(){
+ if(apiMode&&state.page==='settings'&&state.settingsSection==='push'){
+  connectionSettings.leave();muse.leave();today.leave();messageCenter.leave();pushSettings.render();return;
+ }
+ pushSettings.leave();
+ if(apiMode&&state.page==='settings'&&state.settingsSection==='notifications'){connectionSettings.leave();muse.leave();today.leave();messageCenter.render();return;}
+ messageCenter.leave();
+ if(apiMode&&state.page==='today'){connectionSettings.leave();muse.leave();today.render();return;}
+ today.leave();
+ if(apiMode&&state.page==='muse'){connectionSettings.leave();muse.render();return;}
+ muse.leave();
+ if(apiMode&&state.page==='settings'&&state.settingsSection!=='preferences'){connectionSettings.render(state.settingsSection);return;}
+ connectionSettings.leave();
+ if(apiMode&&['calendar','settings'].includes(state.page)){personalTime.renderPage(state.page);return;}
+ if(apiMode&&!['home','inbox'].includes(state.page)){apiUnavailable();return;}
+ ({home:renderHome,today:renderToday,inbox:renderInbox,calendar:renderCalendar,muse:renderMuse,settings:renderSettings}[state.page])();
+}
 function renderHome(){
  destroyGallery?.();destroyGallery=null;
  main.innerHTML='<section class="home-scene" aria-label="合成演示来信，悬停或轻触拆信"><div class="letter-space"><svg class="thread" viewBox="0 0 1440 1000" preserveAspectRatio="none" aria-hidden="true"><path/></svg><div class="gallery"></div></div><h1 class="home-title"><span class="title-main">BAYMUSE</span><span class="title-second"><em>for</em><span>GBUer</span></span></h1><a class="home-entry" href="#inbox">查看校园来信<span>↓</span></a></section>';
@@ -303,9 +320,10 @@ function openLetter(button,index,face){
 const letterDialog=document.querySelector('#letter-dialog'),planDialog=document.querySelector('#plan-dialog');
 const scheduleReview=createScheduleReview({api,dialog:planDialog,e,navigate,onChanged:()=>personalTime.refresh()});
 const personalTime=createPersonalTime({api,main,dialog:planDialog,inspectSaved:id=>scheduleReview.open(id),getCapabilities:()=>capabilities,getReference:()=>snapshot?.demo_reference_at||new Date().toISOString(),getPage:()=>state.page==='settings'&&state.settingsSection!=='preferences'?state.settingsSection:state.page,heading:title=>pageHeading('',title,''),notify:toast,navigate,e,icon,isFixture:()=>snapshot?.mode==='fixture',isChecking:()=>apiLoading,getApiError:()=>apiError});
-const reminderControls=apiMode?createReminderControls({api,e,onChanged:()=>messageCenter.refresh(),openItem:id=>openTodayInbox(id)}):null;
+const reminderControls=apiMode?createReminderControls({api,e,onChanged:()=>messageCenter.refresh(),openItem:id=>openTodayInbox(id),configurePush:()=>navigate('#settings/push')}):null;
 const messageCenter=createMessageCenter({api,main,e,heading:title=>pageHeading('',title,''),openItem:id=>openTodayInbox(id),openReminders:id=>reminderControls?.open(id)});
 const connectionSettings=createConnectionSettings({api,main,e,heading:title=>pageHeading('',title,''),getSection:()=>state.settingsSection});
+const pushSettings=createPushSettings({api,main,e,heading:title=>pageHeading('',title,'')});
 const muse=createMuse({api,main,e,icon,heading:title=>pageHeading('',title,''),canPreview:item=>personalTime.canPreview(item),preview:id=>personalTime.preview(id),navigate});
 const userStatuses=new UserStatusStore({read:(id,signal)=>api.detail(id,signal),write:(id,status,signal)=>api.saveUserStatus(id,status,signal),canWrite:canSaveUserStatus,changed:onUserStatusChanged});
 function openTodayInbox(id){state.query='';state.filter='全部';state.statusFilter='全部状态';navigate(id?'#inbox/'+encodeURIComponent(id):'#inbox');void loadApi();}
@@ -351,5 +369,5 @@ main.addEventListener('change',event=>{
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.sourceOpen&&!document.querySelector('dialog[open]')){sourceVersion++;state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}}, {signal: lifecycle.signal});
 window.addEventListener('hashchange',route, {signal: lifecycle.signal});route();if(apiMode)void loadApi().then(pollSync);
-return () => { reminderControls?.dispose();scheduleReview.dispose();messageCenter.dispose();today.dispose();userStatuses.dispose();muse.dispose();connectionSettings.dispose();personalTime.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
+return () => { reminderControls?.dispose();scheduleReview.dispose();messageCenter.dispose();today.dispose();userStatuses.dispose();muse.dispose();connectionSettings.dispose();personalTime.dispose();pushSettings.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
 }
