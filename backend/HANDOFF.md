@@ -16,6 +16,15 @@
 
 ---
 
+## 2026-12-16｜SMTP/派发一小时连续观测结果（B 执行，隔离 fixture 库）
+
+- 运行窗口约 **20:21:44–21:21:46（3602 秒）**：隔离 fixture 库 + 主仓库 `.env` 的真实 SMTP 配置，每 5 秒调用与后台派发相同的 `dispatch_due`；创建 2 条 email 提醒（20:22:04、21:16:44 到期）和 8 条 `in_app` 提醒（20:26:44–21:20:04 到期），凭据未打印/未入库。
+- 终态：**10/10 reminders `submitted`、attempts=1、last_error=null**；2 条 email `delivery_status=unknown`，8 条 `in_app` `delivery_status=delivered`；消息中心 8 条通知；10 个有投递的 tick 均 `claimed=1/delivered=1/failed=0`，`tick_error_types=[]`。
+- 真实邮件核对（只读）：`select INBOX` readonly + `BODY.PEEK[HEADER.FIELDS (SUBJECT DATE)]`，`SINCE 16-Dec-2026` 共 4 封，其中主题「事项提醒」2 封，Date 分别为 **20:22:05**、**21:16:55**；只用 readonly/PEEK 读取，未执行移动、删除或标记操作（未额外核对 \Seen 标志）；临时验收库稍后清理。
+- 验收边界：这是直接 `dispatch_due` 循环的一小时连续观测，**不是常驻 HTTP server/进程重启/小时级自动调度**；只验证了成功路径（两封真实 SMTP 投递）与站内派发幂等，**未验证真实限流/锁定、失败重试跨小时、客户端离线/重启**。此前“未做小时级派发”的表述由本节更新为“成功路径一小时连续观测通过；限流/长时自动调度仍未验收”。`manual/wechat/wecom` 自动来源、Web Push 真机等仍未验收。
+
+---
+
 ## 2026-12-16｜真实模型提取首轮验收状态更正（C 作者执行）
 
 - 当前结论：**真实 website/导出源提取首轮已由 C 用 DeepSeek 在本机执行验证（4/4 通过）；真实长期轮转与泛化仍待验收**。C 对 GBU 公开页面 2 页（`news_details/1625`、`news_details/1606`，只读）+ 合成 wechat/wecom 导出源，经 `fetch_website` / `export_message` → 存储 → 真实 DeepSeek 提取，4/4 通过；期间发现并修复 prompt anchor 规则缺失（PR #65，待审）和 assistant 自然问句匹配（PR #67，待审）。
