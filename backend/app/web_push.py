@@ -7,11 +7,14 @@ are capability data and are never logged or echoed by API responses.
 
 from __future__ import annotations
 
+import argparse
+import base64
 import importlib.util
 import json
 import math
 import re
 import sqlite3
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -244,6 +247,26 @@ def _default_sender(settings: Settings) -> Callable[[dict[str, Any], str, Settin
     return send
 
 
+def generate_vapid_keys() -> tuple[str, str]:
+    """Generate an uncompressed P-256 public key + raw private key (base64url)."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from py_vapid import Vapid02
+    except Exception:
+        raise WebPushError("pywebpush/py_vapid is not installed") from None
+    vapid = Vapid02()
+    vapid.generate_keys()
+    public = vapid.public_key.public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+    )
+    private = vapid.private_key.private_numbers().private_value.to_bytes(32, "big")
+
+    def encode(value: bytes) -> str:
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+    return encode(public), encode(private)
+
+
 def make_web_push_handler(
     settings: Settings,
     send: Callable[[dict[str, Any], str, Settings], None] | None = None,
@@ -295,3 +318,37 @@ def make_web_push_handler(
             raise WebPushError(f"no push subscription accepted the message{detail}")
 
     return handler
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.web_push")
+    commands = parser.add_subparsers(dest="command", required=True)
+    generate = commands.add_parser("generate", help="generate local VAPID env values")
+    generate.add_argument(
+        "--subject", default="mailto:admin@example.invalid",
+        help="VAPID subject (mailto:... or https://...)",
+    )
+    args = parser.parse_args(argv)
+    if args.command == "generate":
+        subject = args.subject.strip()
+        if not (subject.startswith("mailto:") or subject.startswith("https://")) or "\n" in subject:
+            print("subject must start with mailto: or https://", file=sys.stderr)
+            return 2
+        try:
+            public, private = generate_vapid_keys()
+        except WebPushError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(f"CAMPUS_RADAR_VAPID_PUBLIC_KEY={public}")
+        print(f"CAMPUS_RADAR_VAPID_PRIVATE_KEY={private}")
+        print(f"CAMPUS_RADAR_VAPID_SUBJECT={subject}")
+        print(
+            "Store these lines only in local backend/.env; do not commit or share the private key.",
+            file=sys.stderr,
+        )
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
