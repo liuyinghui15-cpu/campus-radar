@@ -9,8 +9,18 @@
   - `EnumProcesses` 在 DSH Python 中只返回 38 个 PID，71860 不在其中 → `_enum_wxwork_pids()` 返回空；
   - `OpenProcess(QLI)` 能读到 `WXWork` 映像名、`EnumWindows` 能看到它的窗口，但 `OpenProcess` 的 `VM_READ`/`QUERY_INFORMATION`/`ALL_ACCESS` 全部失败 → 即使拿到 PID 也读不了进程内存；
   - 结论：**三条 fallback 在 DSH shell 均无效，`find_key` 在 DSH shell 不可能跑通；管理员 PowerShell 是唯一可靠路径**。按要求**停止再加 fallback（`psutil` 同理）**，不再声称修复。现有 fallback 代码保留为普通环境兼容/诊断尝试，不代表 DSH 可用。
-- 测试：新增 3 项进程发现测试（tasklist 只见 WXWorkWeb 时 PowerShell fallback、tasklist 命中优先/全部缺失返回空、子进程 fallback 全失败后使用 EnumProcesses）+ 3 项边界测试（3h/区间时间窗与 `lookback_hours` 1/720 边界、tasklist 命令异常 fallback/全部命令失败返回空、身份校验失败时不创建真实库/不写入来源）；`tests/test_wecom_local.py` 16 项；本机全量 `pytest -q`（fixture）→ **311 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
+- 测试：新增 3 项进程发现测试（tasklist 只见 WXWorkWeb 时 PowerShell fallback、tasklist 命中优先/全部缺失返回空、子进程 fallback 全失败后使用 EnumProcesses）+ 3 项边界测试（3h/区间时间窗与 `lookback_hours` 1/720 边界、tasklist 命令异常 fallback/全部命令失败返回空、身份校验失败时不创建真实库/不写入来源）；`tests/test_wecom_local.py` 16 项；合并 main #72 后本机全量 `pytest -q`（fixture）→ **315 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。
 - **边界**：本机 `WXWork.exe` 未运行、shell 非管理员；C 的 DSH Python 实测已证明三条 fallback 均无效。管理员 PowerShell 要求仍保留。真实首轮结果仍是 3d5b1b9 时的记录；本 PR 只保留 fallback 尝试 + 边界测试，不改能力/前端/API。
+
+---
+
+## 2026-12-16｜SMTP 限流/认证错误受控测试（不接触真实邮箱）
+
+- 新增受控测试（`tests/test_email_dispatch.py`）：
+  - SMTP 421（"Too many messages"）/450（"Try later"）/535（"Authentication failed"）异常只保存异常类型、不泄露服务器回复/密码；
+  - 421 在派发路径进入正常退避：reminder 保持 pending、attempts=1、立即再次 dispatch 不领取。
+- 验证：`tests/test_email_dispatch.py` 9 passed；本机全量 `pytest -q`（fixture）→ **309 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+- **边界**：仅模拟 SMTP 异常，不代表真实校园邮箱限流/锁定策略已验证；真实限流仍应使用独立测试邮箱/受控环境，不能用校园账号反复触发。已成功路径一小时观测仍是此前记录；不改变 capabilities/连接/API/前端。
 
 ---
 
