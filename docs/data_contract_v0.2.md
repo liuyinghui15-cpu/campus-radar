@@ -132,7 +132,7 @@ channel=in_app/email/web_push；status=pending/processing/submitted/failed/cance
 
 | 接口 | 约定 | 阶段 |
 |---|---|---|
-| GET /capabilities | `{schema_version:"0.2",data_mode,features:{items,schedule,recommend,chat,notifications,email_push,web_push,wechat}}`；各 feature=ready/not_implemented/unavailable | M2；建议 B 尽早提供 |
+| GET /capabilities | `{schema_version:"0.2",data_mode,features:{items,schedule,recommend,chat,notifications,email_push,web_push,wechat,wecom,website}}`；各 feature=ready/not_implemented/unavailable | M2；建议 B 尽早提供 |
 | GET /connections | `{items:[{id,source_type,label,status,last_success_at,coverage_note}]}`；status=not_configured/connected/syncing/error/disconnected | M2，先本机配置来源 |
 | POST /sync | 保留旧 202 `{job_id,status}`，可以追加 connection_id，不自动扫描所有未知来源 | M1-M4 |
 | GET /sync/status | 保留旧 status/last_success_at/pending_count/error/mode/job_id | M1-M4 |

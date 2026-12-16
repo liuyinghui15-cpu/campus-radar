@@ -365,16 +365,24 @@ def event_detail(event_id: str, conn: sqlite3.Connection = Depends(get_conn)) ->
 
 
 @router.get("/sources/{source_id}")
-def source_detail(source_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+def source_detail(
+    source_id: str, request: Request, conn: sqlite3.Connection = Depends(get_conn)
+) -> dict:
     row = get_source(conn, source_id)
     if row is None:
         raise api_error(404, "SOURCE_NOT_FOUND", "source not found")
-    mail = source_as_mail(row)
+    settings = request.app.state.settings
+    mail = source_as_mail(row, data_mode=settings.mode)
     mail.update(
         {
             "folder": row["folder"],
             "uidvalidity": row["uidvalidity"],
             "uid": row["uid"],
+            "source_type": row["source_type"],
+            "external_id": row["external_id"],
+            "channel_label": row["channel_label"],
+            "synced_at": row["synced_at"],
+            "coverage_note": row["coverage_note"],
             "extract_status": row["extract_status"],
             "extract_error": row["extract_error"],
             "imported_at": row["imported_at"],

@@ -10,6 +10,11 @@ from datetime import datetime
 from typing import Any, Iterable, Sequence
 
 from .db import SHANGHAI, to_timestamp, utc_now_iso
+from .sources import (
+    source_content_hash,
+    source_id_for_message,
+    validate_message,
+)
 
 KNOWN_LIFECYCLES = {"scheduled", "cancelled", "ended", "unknown"}
 EVENT_FIELDS = (
@@ -36,6 +41,82 @@ def source_id_for(account: str, folder: str, uidvalidity: int, uid: int) -> str:
     return _stable_id("src", account, folder, uidvalidity, uid)
 
 
+def database_mode(conn: sqlite3.Connection) -> str | None:
+    try:
+        row = conn.execute("SELECT mode FROM database_mode WHERE singleton = 1").fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return row["mode"] if row is not None else None
+
+
+def upsert_source_message(
+    conn: sqlite3.Connection,
+    *,
+    source_type: str,
+    account: str,
+    folder: str,
+    external_id: str,
+    channel_label: str,
+    subject: str,
+    sent_at: str | None,
+    received_at: str | None,
+    body_text: str,
+    links: Sequence[str],
+    coverage_note: str = "",
+    synced_at: str | None = None,
+    uidvalidity: int = 0,
+    uid: int = 0,
+) -> sqlite3.Row:
+    """Insert/update one normalised source; content changes reset extraction."""
+    data = validate_message(
+        source_type=source_type, account=account, folder=folder, external_id=external_id,
+        channel_label=channel_label, subject=subject, sent_at=sent_at, received_at=received_at,
+        body_text=body_text, links=list(links), coverage_note=coverage_note,
+    )
+    source_id = source_id_for_message(
+        source_type, account, folder, external_id, uidvalidity=uidvalidity, uid=uid
+    )
+    digest = source_content_hash(
+        subject=subject, sent_at=sent_at, received_at=received_at,
+        body_text=body_text, links=data["links"], channel_label=channel_label,
+    )
+    conn.execute(
+        """
+        INSERT INTO sources (source_id, account, folder, uidvalidity, uid, source_type,
+                             external_id, channel_label, subject, sent_at, received_at,
+                             synced_at, body_text, links_json, coverage_note, content_hash,
+                             imported_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (source_type, account, folder, external_id) DO UPDATE SET
+            channel_label = excluded.channel_label,
+            subject = excluded.subject,
+            sent_at = excluded.sent_at,
+            received_at = excluded.received_at,
+            synced_at = excluded.synced_at,
+            body_text = excluded.body_text,
+            links_json = excluded.links_json,
+            coverage_note = excluded.coverage_note,
+            extract_status = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                  THEN 'pending' ELSE sources.extract_status END,
+            extract_error = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                 THEN NULL ELSE sources.extract_error END,
+            extracted_at = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                THEN NULL ELSE sources.extracted_at END,
+            content_hash = excluded.content_hash
+        """,
+        (
+            source_id, account, folder, uidvalidity, uid, source_type, external_id,
+            channel_label, subject, sent_at, received_at, synced_at, body_text,
+            json.dumps(data["links"], ensure_ascii=False), coverage_note, digest,
+            utc_now_iso(),
+        ),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM sources WHERE source_id = ?", (source_id,)).fetchone()
+    assert row is not None
+    return row
+
+
 def upsert_source(
     conn: sqlite3.Connection,
     *,
@@ -49,36 +130,24 @@ def upsert_source(
     body_text: str,
     links: Sequence[str],
 ) -> sqlite3.Row:
-    """Insert one source mail; a repeat of the same IMAP message is a no-op."""
-    source_id = source_id_for(account, folder, uidvalidity, uid)
-    conn.execute(
-        """
-        INSERT INTO sources (source_id, account, folder, uidvalidity, uid, subject,
-                             sent_at, received_at, body_text, links_json, imported_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (account, folder, uidvalidity, uid) DO UPDATE SET
-            subject = excluded.subject,
-            body_text = excluded.body_text,
-            links_json = excluded.links_json
-        """,
-        (
-            source_id,
-            account,
-            folder,
-            uidvalidity,
-            uid,
-            subject,
-            sent_at,
-            received_at,
-            body_text,
-            json.dumps(list(links), ensure_ascii=False),
-            utc_now_iso(),
-        ),
+    """Insert/update one source mail; mail IDs and old fields stay compatible."""
+    return upsert_source_message(
+        conn,
+        source_type="email",
+        account=account,
+        folder=folder,
+        uidvalidity=uidvalidity,
+        uid=uid,
+        external_id=f"{uidvalidity}:{uid}",
+        channel_label=f"邮箱/{folder}",
+        subject=subject,
+        sent_at=sent_at,
+        received_at=received_at,
+        body_text=body_text,
+        links=links,
+        coverage_note="",
+        synced_at=utc_now_iso() if database_mode(conn) == "real" else None,
     )
-    conn.commit()
-    row = conn.execute("SELECT * FROM sources WHERE source_id = ?", (source_id,)).fetchone()
-    assert row is not None
-    return row
 
 
 def pending_sources(conn: sqlite3.Connection, limit: int = 50) -> list[sqlite3.Row]:
@@ -101,15 +170,24 @@ def get_source(conn: sqlite3.Connection, source_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM sources WHERE source_id = ?", (source_id,)).fetchone()
 
 
-def source_as_mail(row: sqlite3.Row) -> dict[str, Any]:
-    return {
+def source_as_mail(row: sqlite3.Row, data_mode: str | None = None) -> dict[str, Any]:
+    keys = set(row.keys())
+    data: dict[str, Any] = {
         "source_id": row["source_id"],
         "subject": row["subject"],
         "sent_at": row["sent_at"],
         "received_at": row["received_at"],
         "body_text": row["body_text"],
         "links": json.loads(row["links_json"] or "[]"),
+        "source_type": row["source_type"] if "source_type" in keys else "email",
+        "external_id": row["external_id"] if "external_id" in keys else "",
+        "channel_label": row["channel_label"] if "channel_label" in keys else "",
+        "synced_at": row["synced_at"] if "synced_at" in keys else None,
+        "coverage_note": row["coverage_note"] if "coverage_note" in keys else "",
     }
+    if data_mode is not None:
+        data["data_mode"] = data_mode
+    return data
 
 
 def normalize_event(raw: dict[str, Any]) -> dict[str, Any] | None:

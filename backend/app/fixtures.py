@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .db import connect, init_db, to_timestamp, utc_now_iso
 from .config import load_settings
+from .sources import source_content_hash
 
 FIXTURE_ACCOUNT = "fixture"
 FIXTURE_FOLDER = "fixture"
@@ -47,12 +48,19 @@ def seed(conn: sqlite3.Connection, fixtures_dir: Path | None = None) -> dict[str
     event = json.loads((directory / "event.sample.json").read_text(encoding="utf-8"))
 
     _remove_fixture_rows(conn)
+    fixture_links = list(mail.get("links", []))
+    digest = source_content_hash(
+        subject=mail["subject"], sent_at=mail.get("sent_at"),
+        received_at=mail.get("received_at"), body_text=mail["body_text"],
+        links=fixture_links, channel_label="邮箱/fixture",
+    )
     conn.execute(
         """
-        INSERT INTO sources (source_id, account, folder, uidvalidity, uid, subject,
-                             sent_at, received_at, body_text, links_json, imported_at,
-                             extract_status, extracted_at)
-        VALUES (?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, 'fixture', ?)
+        INSERT INTO sources (source_id, account, folder, uidvalidity, uid, source_type,
+                             external_id, channel_label, subject,
+                             sent_at, received_at, body_text, links_json, content_hash,
+                             imported_at, extract_status, extracted_at)
+        VALUES (?, ?, ?, 1, 1, 'email', '1:1', '邮箱/fixture', ?, ?, ?, ?, ?, ?, ?, 'fixture', ?)
         """,
         (
             mail["source_id"],
@@ -62,7 +70,8 @@ def seed(conn: sqlite3.Connection, fixtures_dir: Path | None = None) -> dict[str
             mail.get("sent_at"),
             mail.get("received_at"),
             mail["body_text"],
-            json.dumps(mail.get("links", []), ensure_ascii=False),
+            json.dumps(fixture_links, ensure_ascii=False),
+            digest,
             utc_now_iso(),
             utc_now_iso(),
         ),
