@@ -1,5 +1,12 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜真实模型提取首轮验收状态更正（C 作者执行）
+
+- 当前结论：**真实 website/导出源提取首轮已由 C 用 DeepSeek 在本机执行验证（4/4 通过）；真实长期轮转与泛化仍待验收**。C 对 GBU 公开页面 2 页（`news_details/1625`、`news_details/1606`，只读）+ 合成 wechat/wecom 导出源，经 `fetch_website` / `export_message` → 存储 → 真实 DeepSeek 提取，4/4 通过；期间发现并修复 prompt anchor 规则缺失（PR #65，待审）和 assistant 自然问句匹配（PR #67，待审）。
+- 本文件前文若干“本地无 `CAMPUS_RADAR_LLM_*` / 真实 website、导出源模型提取做不了或未做”的描述，仅记录当时 B 的隔离尝试环境，不代表当前验收结论；**不要据此重复配置/重跑 C 已完成的真实提取首轮**。真实长期轮转、泛化、更多真实来源与候选/引文质量仍未验收；`capabilities.wechat/wecom` 仍为 `not_implemented`（#64 仅本地导出导入）。
+
+---
+
 ## 2026-12-16｜VAPID 本地密钥生成 CLI（Web Push 配置辅助）
 
 - 分支 `feat/vapid-keygen`，基于 main `460d3d8`；实现协议 #53 中“VAPID 密钥生成/轮换由 B 提供本地脚本或文档步骤”的脚本部分。
@@ -17,7 +24,7 @@
   - 复用统一存储 `upsert_source_message`：同身份重复导入不新增行，内容哈希变化才重置 `extract_status=pending`；可经 C 的 `process_pending` 提取（测试验证 source_type/data_mode/subject 传入 C）。
   - 这是**用户明确提供的本地导出**导入，不登录/扫码微信、不读取账号/密钥/解密副本/真实会话、不绕过权限；默认 `coverage_note` 明示非自动读取，导出范围与媒体限制需用户填写；`capabilities.wechat/wecom` 仍为 `not_implemented`，不称自动接入。
 - 测试：新增 `tests/test_source_export.py` 6 项（wechat/wecom 归一化与默认/校验、缺稳定 ID/正文/未知字段/不支持类型拒绝、CLI 导入与重复幂等/内容变化重提、导出源进入 extraction 契约）；本机全量 `pytest -q`（fixture）→ **289 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
-- **未验证/未做**：真实微信/企业微信授权读取（未实现，需用户授权与范围确认）、真实导出格式（本实现为规范化 JSON 约定）、真实模型对这些导出源的提取/候选/引文、微信第三方参考实现许可证与图片/语音/附件识别；SMTP 小时级/限流与 Web Push HTTPS 真机仍未验收。
+- **未验证/未做**：真实微信/企业微信授权读取（未实现，需用户授权与范围确认）、真实导出格式（本实现为规范化 JSON 约定）、微信第三方参考实现许可证与图片/语音/附件识别；真实模型对合成 wechat/wecom 导出源的首轮已由 C 用 DeepSeek 验证（4/4，见顶部更正），真实长期泛化/候选仍未验收；SMTP 小时级/限流与 Web Push HTTPS 真机仍未验收。
 
 ---
 
@@ -27,7 +34,7 @@
 - `app/periodic.py::sync_tick`：fixture 模式仍直接跳过；判断 email/website 是否就绪（email 需凭据+lookback/max，website 需 real 模式+URL）；仅有其一就调度该连接；两者都就绪时读取各自最近一次 run 的 `started_at`，选择更早/从未运行的连接，交替执行，避免一个来源长期占满周期；全不满足时保留 `mail_not_configured`/`scan_bounds_not_configured` 旧原因；已有 running 任务全局跳过不受影响；只配置 website（邮箱凭据/边界缺失）仍会调度 website。
 - `start_sync` 对 email 保持单参数调用（兼容既有 monkeypatch/单测），对 website 传 `connection_id`；tick 返回结构保持 `{started,job_id}` 不变。
 - 测试：`tests/test_periodic.py` 新增 3 项（仅 website 配置启动 website、两者交替选择、fixture 不启动 website）；本机全量 `pytest -q`（fixture）→ **283 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
-- **未验证**：真实 `CAMPUS_RADAR_SYNC_SECONDS` 进程内长时间轮转（本轮只验证 tick 选择逻辑与既有单次调度测试）；website 真实模型提取、SMTP 小时级/限流、Web Push HTTPS 真机仍未验收。
+- **未验证**：真实 `CAMPUS_RADAR_SYNC_SECONDS` 进程内长时间轮转（本轮只验证 tick 选择逻辑与既有单次调度测试）；website 首轮真实模型提取已由 C 用 DeepSeek 验证（2 个 GBU 公开页面 + 合成导出源，4/4，见顶部更正），长期轮转/泛化未验收；SMTP 小时级/限流、Web Push HTTPS 真机仍未验收。
 
 ---
 
@@ -40,8 +47,8 @@
 - **A 复审修正**：`SyncConflict` 携带实际运行 `connection_id`；跨连接冲突响应按实际正在运行的连接返回（请求 website 而 email 在跑 → `connection_id=email-primary`，反之亦然），不再用请求连接冒充；补双向回归测试。
 - **website worker**：逐个 URL 抓取，失败页继续其余页面；单页失败但不全失败 → `WEBSITE_PARTIAL_FAILED`（成功页仍入库/提取）；全部失败 → `WEBSITE_FETCH_FAILED`；提取失败 → 既有 `PARTIAL_EXTRACTION_FAILED`；无 URL 不启动；`sources_seen` 为成功入库页数。website 同步仅由显式 API 触发，未加定时调度。
 - **测试**：新增 `tests/test_multisource_sync.py` 7 项（连接过滤与 website 状态、website 同步入库/状态、部分与全部抓取失败错误码、请求校验与 fixture 禁用、旧 sync_runs 迁移+备份、跨连接冲突双向回归）；本机全量 `pytest -q`（fixture）→ **277 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
-- **真实端到端尝试（2026-12-16，隔离 real 库）**：对 `https://www.gbu.edu.cn/` 发起 website 同步：抓取/入库成功（1 源、1818 字、synced_at 已写），但本机主仓库 `backend/.env` 当前没有配置 `CAMPUS_RADAR_LLM_BASE_URL/MODEL/API_KEY`（三项均不存在），提取按 fail-closed 记为 `extraction model unavailable`，run 为 `failed/PARTIAL_EXTRACTION_FAILED`、`sources_seen=1`、items=0，未产生伪造事项；真实模型对 website 的提取/候选/引文仍未验收，临时库已删。
-- **未验证/未做**：website 定时调度、wecom/wechat、manual 同步、真实模型对 website 提取与候选；真实连接切换/重启中断的 website 场景；SMTP 小时级/限流与 Web Push HTTPS 真机仍未验收。
+- **真实端到端尝试（2026-12-16，隔离 real 库，B 侧历史记录）**：对 `https://www.gbu.edu.cn/` 发起 website 同步：抓取/入库成功（1 源、1818 字、synced_at 已写），但当时本机主仓库 `backend/.env` 没有配置 `CAMPUS_RADAR_LLM_BASE_URL/MODEL/API_KEY`，提取按 fail-closed 记为 `extraction model unavailable`，run 为 `failed/PARTIAL_EXTRACTION_FAILED`、`sources_seen=1`、items=0，未产生伪造事项；临时库已删。**随后 C 已用 DeepSeek 在真实模型下完成 website 2 页 + 合成 wechat/wecom 导出源首轮提取（4/4，见顶部更正）**；真实长期轮转/泛化、候选与更大规模引文质量仍未验收。
+- **未验证/未做**：website 定时调度、wecom/wechat、manual 同步、真实模型长期轮转/泛化与候选；真实连接切换/重启中断的 website 场景；SMTP 小时级/限流与 Web Push HTTPS 真机仍未验收。
 
 ---
 
@@ -55,8 +62,8 @@
   - `manual`：`python -m app.sources manual file.json`（数组或 `{messages:[...]}`）本地导入 JSON，强制 `source_type=manual`、`account=manual-local`；`external_id` 可给或按内容哈希稳定生成；未知字段/空正文拒绝；不称自动来源。
 - **API/能力**：`GET /api/sources/{id}` 追加新字段与 `data_mode`（旧字段/邮箱字段保留）；`capabilities` 新增 `website`（当前 `unavailable`，尚无已配置连接）与 `wecom`（`not_implemented`），`wechat` 仍 `not_implemented`；`docs/data_contract_v0.2.md` features 列表同步；README 增加多源 CLI/字段说明。
 - **验证**：新增 `tests/test_multisource.py` 19 项（旧表迁移+备份+FK、邮箱 ID 兼容、HTML 解析、本地 HTTP 真抓取、手动导入校验/稳定 ID、幂等与仅内容变化重提、邮箱 upsert、来源 API 新字段、capabilities 新键、`process_pending` 传 `source_type/data_mode`、manual CLI；另含 website/manual 适配器输出经 C 的真实校验链路验证：非空 `start_at`/`venue`/`eligibility_text` 均须有同名字段逐字引文，缺任一同名字段引文即拒绝入库）；本机全量 `pytest -q`（fixture）→ **270 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过。CI 见 PR。
-- **真实验收（website，隔离 real 库）**：`CAMPUS_RADAR_MODE=real` + 专用 DB 运行 `python -m app.sources website https://www.gbu.edu.cn/` 成功：`source_type=website`、`external_id=https://www.gbu.edu.cn/`、`channel_label=www.gbu.edu.cn`、`subject=大湾区大学`、正文 1818 字符、42 个链接、`synced_at` 为真实读取时间、`extract_status=pending`、`content_hash` 非空；**未做**该页面的真实模型提取/事项验收。第二次立即抓取因站点超时失败（`WebsiteFetchError(TimeoutError)`），未入库重复行、现有来源仍只有 1 条——真实重复抓取幂等仅离线单测验证；临时库已删除。
-- **未验证/未做**：`POST /api/sync {connection_id}`、`GET /api/connections` 的多源连接状态与 website 配置/定时同步（本批只做 CLI 适配器与存储，协议 §3 的 API 留在下一批）；wecom/wechat 适配器与授权调查；真实模型对这些来源的提取/引文/候选（C 会补跨来源 golden，B 需按其 fixture 对照）；website 的 robots/站点策略人工核实未做；真实来源验收仍需按协议每来源一节记录。**未做**小时级 SMTP/派发与真实限流验收。
+- **真实验收（website，隔离 real 库）**：`CAMPUS_RADAR_MODE=real` + 专用 DB 运行 `python -m app.sources website https://www.gbu.edu.cn/` 成功：`source_type=website`、`external_id=https://www.gbu.edu.cn/`、`channel_label=www.gbu.edu.cn`、`subject=大湾区大学`、正文 1818 字符、42 个链接、`synced_at` 为真实读取时间、`extract_status=pending`、`content_hash` 非空；B 当时未在该页做真实模型提取/事项验收，**后续 C 已用 DeepSeek 对 GBU 公开页面 2 页（1625/1606）+ 合成 wechat/wecom 导出源完成首轮 4/4（见顶部更正）**。第二次立即抓取因站点超时失败（`WebsiteFetchError(TimeoutError)`），未入库重复行、现有来源仍只有 1 条——真实重复抓取幂等仅离线单测验证；临时库已删除。
+- **未验证/未做**：`POST /api/sync {connection_id}`、`GET /api/connections` 的多源连接状态与 website 配置/定时同步（本批只做 CLI 适配器与存储，协议 §3 的 API 留在下一批）；wecom/wechat 授权调查与自动读取；真实模型长期轮转/泛化及更大规模引文/候选质量；website 的 robots/站点策略人工核实未做；真实来源验收仍需按协议每来源一节记录。**未做**小时级 SMTP/派发与真实限流验收。
 - **本轮顺带 SMTP 真实认证失败（单次，隔离 fixture 库）**：复用主仓库 `.env` 凭据但仅在进程内把 `SMTP_PASSWORD` 覆盖为错误值，派发一条 email 提醒 1 次后停止（未继续重试，避免反复错误登录锁定/风控）。结果：`status=pending`、`attempts=1`、`delivery_status=unknown`、`next_attempt_at` 已写入，`last_error="MailSendError: SMTP delivery failed (SMTPAuthenticationError)"`，错误不含密码标记；未验证限流/锁定策略与小时级运行。
 
 ---
