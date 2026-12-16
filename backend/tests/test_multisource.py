@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import copy
+import html
 import json
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -309,4 +313,94 @@ def test_manual_cli_imports_into_isolated_db(tmp_path, monkeypatch, capsys):
     row = conn.execute("SELECT * FROM sources").fetchone()
     assert row["source_type"] == "manual"
     assert source_as_mail(row, data_mode="fixture")["data_mode"] == "fixture"
+    conn.close()
+
+
+def _cross_source_golden_input(source_type):
+    fixture = Path(__file__).parent / "intelligence" / "cross_source_extract_match.json"
+    case = json.loads(fixture.read_text(encoding="utf-8"))
+    source = next(entry for entry in case["sources"] if entry["source_id"] == "website-open-day")
+    output = copy.deepcopy(case["model_outputs"]["website-open-day"])
+    if source_type == "website":
+        page = (
+            "<html><head><title>" + html.escape(source["subject"]) + "</title></head>"
+            "<body><p>" + html.escape(source["body_text"]) + "</p>"
+            '<a href="' + html.escape(source["links"][0], quote=True) + '">报名入口</a>'
+            "</body></html>"
+        )
+        subject, body_text, links = parse_html(page, "https://cc.example.edu/open-day")
+        message = _message(subject=subject, body_text=body_text, links=links)
+    else:
+        message = manual_message({
+            "external_id": "cross-source-open-day",
+            "subject": source["subject"],
+            "body_text": source["body_text"],
+            "links": source["links"],
+        })
+    return message, output
+
+
+@pytest.mark.parametrize("source_type", ["website", "manual"])
+def test_adapted_sources_accept_golden_only_with_verbatim_field_evidence(
+    tmp_path, source_type
+):
+    from app.extraction import reset_model_client, set_model_client
+    from app.extraction_adapter import reset_extractor
+    from app.sync import process_pending
+
+    conn = connect(tmp_path / f"{source_type}.db")
+    init_db(conn, "fixture")
+    message, output = _cross_source_golden_input(source_type)
+    row = upsert_source_message(conn, **message, synced_at=None)
+    item = output["items"][0]
+    assert {"start_at", "venue", "eligibility_text"} <= {
+        entry["field"] for entry in item["evidence"]
+    }
+    for entry in item["evidence"]:
+        entry["source_id"] = row["source_id"]
+        assert entry["quote"] in row["body_text"] or entry["quote"] in row["subject"]
+    reset_extractor()
+    set_model_client(lambda _prompt: json.dumps(output, ensure_ascii=False))
+    try:
+        assert process_pending(conn) == (1, 0)
+    finally:
+        reset_model_client()
+        reset_extractor()
+    stored = conn.execute("SELECT * FROM items").fetchone()
+    assert stored is not None
+    assert datetime.fromisoformat(stored["start_at"]) == datetime.fromisoformat(item["start_at"])
+    assert stored["venue"] == item["venue"]
+    assert stored["eligibility_text"] == item["eligibility_text"]
+    assert json.loads(stored["evidence_json"])[0]["source_id"] == row["source_id"]
+    conn.close()
+
+
+@pytest.mark.parametrize("source_type", ["website", "manual"])
+@pytest.mark.parametrize("missing_field", ["start_at", "venue", "eligibility_text"])
+def test_adapted_sources_reject_nonempty_field_without_its_own_quote(
+    tmp_path, source_type, missing_field
+):
+    from app.extraction import reset_model_client, set_model_client
+    from app.extraction_adapter import reset_extractor
+    from app.sync import process_pending
+
+    conn = connect(tmp_path / f"{source_type}-{missing_field}.db")
+    init_db(conn, "fixture")
+    message, output = _cross_source_golden_input(source_type)
+    row = upsert_source_message(conn, **message, synced_at=None)
+    item = output["items"][0]
+    assert item[missing_field] is not None
+    item["evidence"] = [
+        {**entry, "source_id": row["source_id"]}
+        for entry in item["evidence"] if entry["field"] != missing_field
+    ]
+    reset_extractor()
+    set_model_client(lambda _prompt: json.dumps(output, ensure_ascii=False))
+    try:
+        assert process_pending(conn) == (0, 1)
+    finally:
+        reset_model_client()
+        reset_extractor()
+    assert conn.execute("SELECT count(*) FROM items").fetchone()[0] == 0
+    assert conn.execute("SELECT extract_status FROM sources").fetchone()[0] == "failed"
     conn.close()
