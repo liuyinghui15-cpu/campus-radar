@@ -7,8 +7,9 @@ pending -> process_pending (C extraction) -> items revision bump -> change
 notification with old/new visible values, plus the negative cases (unchanged
 hash, identical extraction output, internal-only field change).
 
-Inputs are synthetic; the extractor output is injected via
-``extraction_adapter.set_extractor`` (the same seam B's sync tests use).
+Inputs are synthetic; model outputs are injected via C's extraction seam
+(``extraction.set_model_client``) so every draft passes the real
+``extract_items`` validation (per-field evidence anchors included).
 """
 from __future__ import annotations
 
@@ -18,12 +19,12 @@ try:
     from app.db import connect, init_db
     from app.store import upsert_source_message
     from app.sync import process_pending
-    from app.extraction_adapter import reset_extractor, set_extractor
+    from app.extraction import reset_model_client, set_model_client
 except ModuleNotFoundError:  # Run from repository root before backend cwd.
     from backend.app.db import connect, init_db
     from backend.app.store import upsert_source_message
     from backend.app.sync import process_pending
-    from backend.app.extraction_adapter import reset_extractor, set_extractor
+    from backend.app.extraction import reset_model_client, set_model_client
 
 
 def _message(**overrides):
@@ -45,14 +46,22 @@ def _message(**overrides):
 
 
 def _draft(source_id, title="校园开放日", start_at="2026-12-20T09:00:00+08:00",
-           quote="2026年12月20日09:00至11:00", **overrides):
+           end_at="2026-12-20T11:00:00+08:00",
+           quote="2026年12月20日09:00至11:00",
+           venue_quote="在体育馆举行", **overrides):
     draft = {
         "kind": "activity", "relevance": "opportunity", "title": title,
         "summary": "校园开放日参观活动。", "category": "活动", "start_at": start_at,
-        "end_at": "2026-12-20T11:00:00+08:00", "due_at": None, "venue": "体育馆",
+        "end_at": end_at, "due_at": None, "venue": "体育馆",
         "eligibility_text": None, "action_url": None,
         "review_status": "needs_review", "review_reasons": [],
-        "evidence": [{"source_id": source_id, "field": "start_at", "quote": quote}],
+        # Anchor rule: every non-null date/venue field carries its own
+        # verbatim same-field quote (validated by extract_items).
+        "evidence": [
+            {"source_id": source_id, "field": "start_at", "quote": quote},
+            {"source_id": source_id, "field": "end_at", "quote": quote},
+            {"source_id": source_id, "field": "venue", "quote": venue_quote},
+        ],
         "change_info": None,
     }
     draft.update(overrides)
@@ -61,19 +70,18 @@ def _draft(source_id, title="校园开放日", start_at="2026-12-20T09:00:00+08:
 
 class ContentHashReextractGoldenTests(unittest.TestCase):
     def setUp(self):
-        reset_extractor()
+        reset_model_client()
         self.conn = connect(":memory:")
         init_db(self.conn, "fixture")
 
     def tearDown(self):
-        reset_extractor()
+        reset_model_client()
         self.conn.close()
 
-    def _extractor(self, draft):
-        return lambda mail: {
-            "schema_version": "0.2", "source_id": mail["source_id"],
-            "warnings": [], "items": [draft],
-        }
+    def _use_model(self, draft):
+        # Inject through C's extraction seam: extract_items normalizes and
+        # validates the draft for real (anchor rule included).
+        set_model_client(lambda _prompt: {"items": [draft], "warnings": []})
 
     def _item_id(self, source_id):
         row = self.conn.execute(
@@ -96,7 +104,7 @@ class ContentHashReextractGoldenTests(unittest.TestCase):
     def _ingest(self):
         row = upsert_source_message(self.conn, **_message())
         source_id = row["source_id"]
-        set_extractor(self._extractor(_draft(source_id)))
+        self._use_model(_draft(source_id))
         written, failed = process_pending(self.conn)
         self.assertEqual((written, failed), (1, 0))
         item_id = self._item_id(source_id)
@@ -123,10 +131,11 @@ class ContentHashReextractGoldenTests(unittest.TestCase):
             **_message(body_text="校园开放日改期：2026年12月21日09:00至11:00在体育馆举行。"),
         )
         self.assertEqual(changed["extract_status"], "pending")
-        set_extractor(self._extractor(
-            _draft(source_id, start_at="2026-12-21T09:00:00+08:00",
-                   quote="2026年12月21日09:00至11:00")
-        ))
+        self._use_model(_draft(
+            source_id, start_at="2026-12-21T09:00:00+08:00",
+            end_at="2026-12-21T11:00:00+08:00",
+            quote="2026年12月21日09:00至11:00")
+        )
         written, failed = process_pending(self.conn)
         self.assertEqual((written, failed), (1, 0))
         self.assertEqual(self._revision(item_id), 2)
@@ -134,8 +143,8 @@ class ContentHashReextractGoldenTests(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertEqual(notes[0]["item_id"], item_id)
         self.assertIn("开始时间：", notes[0]["body"])
-        self.assertIn("2026-12-20T09:00:00+08:00", notes[0]["body"])
-        self.assertIn("2026-12-21T09:00:00+08:00", notes[0]["body"])
+        self.assertIn("2026-12-20T09:00+08:00", notes[0]["body"])
+        self.assertIn("2026-12-21T09:00+08:00", notes[0]["body"])
 
     def test_content_hash_change_with_identical_extraction_keeps_revision(self):
         source_id, item_id = self._ingest()
@@ -148,7 +157,7 @@ class ContentHashReextractGoldenTests(unittest.TestCase):
             **_message(body_text="校园开放日于2026年12月20日09:00至11:00在体育馆举行（页面已更新）。"),
         )
         self.assertEqual(changed["extract_status"], "pending")
-        set_extractor(self._extractor(_draft(source_id)))
+        self._use_model(_draft(source_id))
         written, failed = process_pending(self.conn)
         self.assertEqual((written, failed), (1, 0))
         self.assertEqual(self._revision(item_id), 1)
@@ -157,17 +166,16 @@ class ContentHashReextractGoldenTests(unittest.TestCase):
     def test_internal_only_change_bumps_revision_without_notification(self):
         source_id, item_id = self._ingest()
 
-        # Body changes; the extractor returns the same visible fields but a
-        # different evidence quote (an internal field). evidence_json differs,
-        # so revision becomes 2, but no visible field changed -> no notification.
+        # Body changes; the extractor returns the same visible fields but
+        # longer verbatim quotes (same start/end fields, different quote text —
+        # an internal field). evidence_json differs, so revision becomes 2, but
+        # no visible field changed -> no notification.
         changed = upsert_source_message(
             self.conn,
             **_message(body_text="校园开放日于2026年12月20日09:00至11:00在体育馆举行，欢迎参加。"),
         )
         self.assertEqual(changed["extract_status"], "pending")
-        set_extractor(self._extractor(
-            _draft(source_id, quote="2026年12月20日09:00至11:00在体育馆举行")
-        ))
+        self._use_model(_draft(source_id, quote="2026年12月20日09:00至11:00在体育馆举行"))
         written, failed = process_pending(self.conn)
         self.assertEqual((written, failed), (1, 0))
         self.assertEqual(self._revision(item_id), 2)
