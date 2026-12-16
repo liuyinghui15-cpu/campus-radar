@@ -127,6 +127,21 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(ambiguous["citations"], [])
         self.assertIn("多个候选", ambiguous["answer"])
 
+    def test_natural_chinese_question_matches_item_text(self):
+        # Real-source observation: a natural question is one long Chinese run
+        # that is never a substring of the item text (the old whole-run term
+        # scored 0 and refused even with sufficient evidence). 2-gram terms let
+        # the deterministic gate find the unique candidate.
+        result = answer_question({"message": "AI交流讲座什么时候举行？"}, [ITEM], [SOURCE], CONTEXT)
+        self.assertIn("AI交流讲座", result["answer"])
+        self.assertEqual(result["citations"], [{"source_id": "source-a", "quote": "2026年12月9日19:00"}])
+
+    def test_natural_question_still_declines_when_genuinely_ambiguous(self):
+        items = [copy.deepcopy(ITEM), {**copy.deepcopy(ITEM), "id": "item-b"}]
+        result = answer_question({"message": "AI交流讲座什么时候举行？"}, items, [SOURCE], CONTEXT)
+        self.assertEqual(result["citations"], [])
+        self.assertIn("多个候选", result["answer"])
+
     def test_action_required_does_not_make_unrelated_question_match_or_break_ambiguity(self):
         action = {**copy.deepcopy(ITEM), "id": "task-action", "kind": "learning_task",
                   "title": "[合成] 物理作业提交", "summary": "实验报告截止", "category": "课程任务",
