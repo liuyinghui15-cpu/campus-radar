@@ -240,6 +240,25 @@ def test_extract_only_r_group_conversations_and_decodes_text(tmp_path):
     assert {message["folder"] for message in scoped} == {"R:group1"}
 
 
+def test_extract_respects_time_window_and_config_bounds(tmp_path):
+    account_dir, snapshot = _make_snapshot(tmp_path)
+    config = _config(account_dir)
+    messages, _, _, _ = extract_messages(snapshot, config, BASE_TS + 1, BASE_TS + 5)
+    assert {message["external_id"] for message in messages} == {
+        "message_table:m2", "s2005", "message_small_table:sm1"
+    }
+    base = {
+        "enabled": True, "groups_only": True, "account_dir": "C:/wecom/9000000001",
+        "expected_self_id": SELF_ID, "expected_corp_id": CORP_ID,
+        "expected_corp_name": CORP_NAME,
+    }
+    assert config_from_dict({**base, "lookback_hours": 72}).lookback_hours == 72
+    with pytest.raises(SourceInputError, match="lookback_hours"):
+        config_from_dict({**base, "lookback_hours": 0})
+    with pytest.raises(SourceInputError, match="lookback_hours"):
+        config_from_dict({**base, "lookback_hours": 721})
+
+
 def test_build_sources_and_ingest_contract(tmp_path):
     account_dir, snapshot = _make_snapshot(tmp_path)
     config = _config(account_dir)
@@ -358,6 +377,24 @@ def test_process_detection_prefers_tasklist_and_handles_none(monkeypatch):
     assert wecom_process_ids() == []
 
 
+def test_process_detection_handles_command_errors_and_missing_tools(monkeypatch):
+    from types import SimpleNamespace
+
+    def tasklist_fails(command, **kwargs):
+        if command[0] == "tasklist":
+            raise OSError("tasklist unavailable")
+        return SimpleNamespace(returncode=0, stdout="77\n")
+
+    monkeypatch.setattr("app.wecom_local.subprocess.run", tasklist_fails)
+    assert wecom_process_ids() == [77]
+
+    def everything_fails(command, **kwargs):
+        raise OSError("not available")
+
+    monkeypatch.setattr("app.wecom_local.subprocess.run", everything_fails)
+    assert wecom_process_ids() == []
+
+
 def test_config_rejects_private_chats_disabled_and_invalid_scope():
     base = {
         "enabled": True, "groups_only": True, "account_dir": "C:/wecom/9000000001",
@@ -413,3 +450,26 @@ def test_sync_local_uses_temporary_snapshot_and_requires_real_mode(tmp_path):
             replace(settings, mode="fixture", db_path=tmp_path / "fixture.db"),
             snapshot_fn=fake_snapshot,
         )
+
+
+def test_sync_identity_failure_does_not_create_or_write_database(tmp_path):
+    from dataclasses import replace
+    import shutil
+
+    from app.config import load_settings
+    from app.wecom_local import sync_local
+
+    account_dir, snapshot = _make_snapshot(tmp_path)
+    config = _config(account_dir, expected_corp_name="Other corporation")
+    settings = replace(
+        load_settings(tmp_path / "base.db"), mode="real", db_path=tmp_path / "real.db"
+    )
+
+    def fake_snapshot(account: Path, output: str):
+        for name in ("user", "company", "session", "message"):
+            shutil.copyfile(snapshot / f"{name}.db", Path(output) / f"{name}.db")
+        return {name: {"integrity": "ok"} for name in ("company", "user", "session", "message")}
+
+    with pytest.raises(WeComSourceError, match="corporation identity"):
+        sync_local(config, settings, snapshot_fn=fake_snapshot)
+    assert not settings.db_path.exists()
