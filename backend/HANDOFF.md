@@ -1,5 +1,19 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜B2 微信个人号本地只读 P1（代码 + 合成测试；真实读取未验）
+
+- 覃确认：个人微信全部群会话（`@chatroom`；不是白名单，私聊/其他账号排除）；群正文允许 DeepSeek extraction/assistant；真实环境由覃 Windows+微信登录+管理员 PowerShell 提供；图片沿用本机 Windows.Media.Ocr 并标「本机识别，需人工核对」，语音/文件/卡片占位；统一 SourceMessage→sources；先 CLI；`wechat` 能力/前端等真实验收后 A/C 定；P2 真实首轮等覃，不等 B1 剩余。
+- 新增 `app/wechat_local.py`（本地 CLI，仅 `CAMPUS_RADAR_MODE=real`，不后台扫描）：
+  - 读取 `wechat_dir` 的 `message/message_0.db`、`contact/contact.db`、`session/session.db`；读取 `SessionTable` 中全部 `@chatroom` 群，排除私聊；`self_wxid` 必须匹配账号目录；消息表 `Msg_<md5(username)>`，按 `create_time` 回看窗口（默认 72h，1–720）。
+  - SQLCipher4：`verify_enc_key`（PBKDF2-HMAC-SHA512 + HMAC）、逐页 AES-256-CBC、`integrity_check`；密钥从参考 `wcdb_key_tool_local.py` 的内存扫描 vendored 到 `app/wechat_keytool.py`（截取扫描核心，不执行 passphrase/保存路径；`_save_results` 在调用前替换为 no-op，不写 `all_keys.json`）；解密副本仅临时目录、结束删除；密钥不打印/不落盘/不入库。DSH Python 不可读进程内存，P2 需管理员 PowerShell，不添加 fallback。
+  - 正文：Node 22+ zstd 桥（`app/wechat_zstd_bridge.mjs`）解析压缩正文；文本类型 1、应用 49 解析描述；图片仅本机授权缓存命中并 OCR 时入库，标「本机识别，需人工核对」；语音/视频/文件/卡片/表情等占位并写 `coverage_note`；`sent_at` Asia/Shanghai ISO；`external_id=<群>:<local_id>`；统一 `upsert_source_message`，重复幂等、内容变化重置 pending。
+  - 配置模板 `backend/wechat_config.example.json`（无群白名单；默认全部群、OCR 所有群）；`.gitignore` 增加 `wechat_config.json`；README 增加 B2 P1 使用说明。
+- 参考/许可：`wechat_keytool.py` 来自团队审阅的脱敏 `weixin-todo/work/wcdb_key_tool_local.py`（上游 `TANGandXUE/wcdb-key-tool`）；`wechat_zstd_bridge.mjs` 来自同一参考项目；正式发布保留来源/署名。P2 真实首轮需覃提供管理员环境并实际验证微信版本/密钥扫描/Node 22+。
+- 测试：新增 `tests/test_wechat_local.py` 8 项（配置全部群范围/校验、SQLCipher4 页级密钥校验/加密回环、snapshot 临时快照、全部群提取并排除私聊/媒体占位、图片 OCR 候选与「本机识别，需人工核对」标注、SourceMessage 契约/幂等/内容变化/`source_as_mail`、真实模式 sync 注入密钥/账号校验、Node zstd 桥解码）；本机全量 `pytest -q`（fixture）→ **323 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+- **未验收/边界**：本机未执行真实微信数据库/密钥扫描/真实 OCR/真实 DeepSeek 提取；P2 真实首轮需覃管理员 PowerShell 配合。真实 SQLCipher 数据库兼容性、微信版本/密钥扫描、zstd、OCR 缓存、Node 依赖、原库未变/临时副本清理、密钥不落盘等需真实环境逐项验收；`wechat` 仍 `not_implemented`，未改连接/API/前端；B1 剩余项与 B2 独立。
+
+---
+
 ## 2026-12-16｜B1 进程检测：三条 fallback 在 DSH Python 下均无效（停止再加）
 
 - 首轮真实执行发现 `tasklist` 在非管理员 DSH Python 下只看到 `WXWorkWeb.exe`、看不到 `WXWork.exe` 主进程，导致 `find_key` 误报 `WXWork.exe is not running`；管理员 PowerShell 下可读。

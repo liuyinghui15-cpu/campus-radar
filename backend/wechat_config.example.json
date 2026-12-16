@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "wechat_dir": "C:\\Users\\<user>\\Documents\\xwechat_files\\wxid_<id>_<suffix>\\db_storage",
+  "self_wxid": "wxid_<id>",
+  "lookback_hours": 72,
+  "poster_ocr_conversations": [
+    "*"
+  ],
+  "node": "node",
+  "note": "Copy to a local gitignored path, fill real values, set enabled=true. Reads all group chats (@chatroom) of this authorized personal WeChat account; private chats and other accounts are excluded. Requires Weixin.exe, administrator PowerShell and Node 22+ for zstd bodies. Do not commit this config."
+}
