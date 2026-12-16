@@ -20,3 +20,4 @@ private/
 .DS_Store
 Thumbs.db
 wecom_config.json
+wechat_config.json
