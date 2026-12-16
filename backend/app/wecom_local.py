@@ -227,12 +227,15 @@ def _parse_powershell_pids(output: str) -> list[int]:
 
 
 def wecom_process_ids() -> list[int]:
-    """Find WXWork.exe PIDs, with a PowerShell fallback for restricted shells.
+    """Find WXWork.exe PIDs, trying tasklist then a PowerShell fallback.
 
     ``tasklist`` can hide an elevated WXWork.exe main process from a restricted
     Python shell while still showing WXWorkWeb.exe. The fallback is read-only
-    process discovery; it does not grant access to the process memory. If both
-    methods return no PIDs, callers should use an administrator PowerShell.
+    process discovery and does not grant access to process memory. C's DSH
+    field check found that a restricted *Python subprocess* could still see only
+    WXWorkWeb through both tasklist and powershell.exe, so this fallback does
+    not fix that case. If both methods return no PIDs, use an administrator
+    PowerShell; EnumProcesses/psutil remain future options.
     """
     attempts = (
         (
