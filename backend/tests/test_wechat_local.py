@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import sqlite3
 import struct
@@ -374,6 +375,18 @@ def test_sync_local_uses_injected_keys_and_requires_real_mode(tmp_path, monkeypa
             keys=keys,
             now=datetime.fromtimestamp(BASE_TS + 10, SHANGHAI),
         )
+
+
+def test_config_load_accepts_utf8_bom(tmp_path):
+    path = tmp_path / "wechat-bom.json"
+    path.write_text(json.dumps({
+        "enabled": True,
+        "wechat_dir": "C:/xwechat_files/wxid_self_abcd/db_storage",
+        "self_wxid": SELF_WXID,
+    }), encoding="utf-8-sig")
+    config = load_config(path)
+    assert config.self_wxid == SELF_WXID
+    assert config.lookback_hours == 72
 
 
 def test_zstd_bridge_decodes_local_blob(tmp_path):
