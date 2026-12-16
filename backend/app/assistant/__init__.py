@@ -128,6 +128,52 @@ def _in_window(item: dict[str, Any], lower: datetime | None, upper: datetime | N
     return False, "部分事项因时间未知无法确认是否落在所选时间范围内，已从本次范围推荐中略过。"
 
 
+def _answer_query_terms(value: Any) -> list[str]:
+    """Query terms for answer matching.
+
+    ASCII words are kept as-is; a Chinese run is split into overlapping
+    2-grams. A natural question (e.g. "数据科学前沿讲座取消了吗") is one long
+    run that would never be a substring of the item text, so the rule gate
+    used to score 0 and refuse even when the evidence was sufficient. The
+    gate stays deterministic; ``recommend_items`` keeps the original
+    ``_terms`` behaviour.
+    """
+    if not isinstance(value, str):
+        return []
+    terms: list[str] = []
+    for run in re.findall(r"[\u3400-\u9fff]+|[a-z0-9][a-z0-9+.#_-]*", value.casefold()):
+        if re.match(r"[\u3400-\u9fff]", run):
+            if len(run) < 2:
+                continue
+            terms.extend(run[i:i + 2] for i in range(len(run) - 1))
+        else:
+            terms.append(run)
+    return [term for term in dict.fromkeys(terms) if term not in _STOP_WORDS]
+
+
+def _answer_gram_score(item: dict[str, Any], message: str) -> int:
+    """2-gram coverage score for a natural Chinese question (fallback only).
+
+    The original phrase matcher keeps priority. When every candidate scores 0
+    (the whole question run never equals a substring), a question may still
+    clearly be about one item: require at least two distinct 2-grams and at
+    least half of them present in the item text. A single shared gram (e.g.
+    "数据" in both "数据中心开放日" and "数据库原理考前答疑") is never enough.
+    """
+    terms = list(dict.fromkeys(_answer_query_terms(message)))
+    if len(terms) < 2:
+        return 0
+    text = _item_text(item).casefold()
+    hits = [term for term in terms if term in text]
+    # At least two distinct 2-grams and at least one third of them: a natural
+    # question about the item (words may be reordered) can hit 3 of 9, while a
+    # single spurious shared gram ("数据中心开放日" vs "数据库…") is 1 of 6 and
+    # must stay 0.
+    if len(hits) < 2 or len(hits) * 3 < len(terms):
+        return 0
+    return len(hits)
+
+
 def _matched_terms(item: dict[str, Any], terms: list[str]) -> list[str]:
     text = _item_text(item).casefold()
     return list(dict.fromkeys(term for term in terms if term and term in text))
@@ -390,6 +436,15 @@ def answer_question(request: dict, items: list[dict], sources: list[dict], conte
     if not candidates:
         return {"answer": _UNKNOWN_ANSWER, "citations": [], "suggestions": [],
                 "warnings": ["没有找到同时存在于已提供来源正文中的事项引文；答案未作事实推断。"]}
+    # Natural Chinese questions are one long run that rarely equals a substring
+    # of the item text; when every candidate scores 0 under the original phrase
+    # matching, fall back to 2-gram coverage matching for the answer path only
+    # (recommend_items keeps the original terms).
+    if not any(score for _, _, score in candidates):
+        candidates = [
+            (item, evidence, _answer_gram_score(item, message))
+            for item, evidence, _ in candidates
+        ]
     candidates.sort(key=lambda row: -row[2])
     top_score = candidates[0][2]
     best = [row for row in candidates if row[2] == top_score]
