@@ -40,6 +40,9 @@ def build_prompt(source: dict[str, Any]) -> str:
         "Use Asia/Shanghai ISO8601 offsets. Include exact evidence quotes copied from body_text or subject. "
         "For evidence.field use supported item field names such as title, summary, start_at, venue; "
         "never use body_text or subject as the field value. "
+        "For every non-empty start_at, end_at, due_at, venue or eligibility_text field, include at least one "
+        "evidence entry whose field is that exact field name and whose quote is copied verbatim from the source "
+        "text; a date range can be quoted once for start_at and once again for end_at. "
         "For changes/cancellations set change_info only as an unlinked candidate with "
         "related_item_ids empty. Return JSON only matching this shape:\n"
         + json.dumps(_SCHEMA, ensure_ascii=False)
