@@ -69,10 +69,11 @@ CAMPUS_RADAR_MODE=fixture CAMPUS_RADAR_DB=data/manual.db python -m app.sources m
 ```
 
 - `website` 只读公开 http(s) 页面，不登录、不绕过验证；只提取可见文本与链接，脚本/样式/图片/附件不识别并写入 `coverage_note`；单页读取上限 5 MB，超出直接失败不截断。fixture 模式拒绝 website 抓取（避免真实内容冒充 fixture）。
+- **website 配置与同步**：在本地环境变量 `CAMPUS_RADAR_WEBSITE_URLS` 配置逗号/换行分隔的公开 URL（启动时解析并校验；修改需重启）；连接 ID 固定 `website-public`。`POST /api/sync` body 可为 `{"connection_id":"website-public"}`（省略 body 仍为邮箱 `email-primary`）；成功/部分/全部抓取失败分别记为 `succeeded`、`WEBSITE_PARTIAL_FAILED`、`WEBSITE_FETCH_FAILED`，提取失败沿用 `PARTIAL_EXTRACTION_FAILED`；运行记录 `sync_runs.connection_id`，旧库升级前备份 `.pre-sync-connections-v03.bak`。`GET /api/connections` 在 real 模式配置了 URL 时追加 `website-public`，其状态与 `last_success_at` 只统计该连接；`GET /api/sync/status` 支持可选 `connection_id` 查询（无查询保持最近一次运行的全局语义，并返回运行所属 `connection_id`）。website 同步目前只由显式 API 触发，未加定时调度；`manual` 只做本地导入、不参与 sync。
 - `manual` 输入为消息数组或 `{messages:[...]}`，字段 `subject/body_text/links/sent_at/received_at/external_id/channel_label/coverage_note`；未给 `external_id` 时按内容哈希生成稳定 ID；只写本地 DB。
 - 旧 `sources` 表首次升级自动重建（新列 `source_type/external_id/channel_label/synced_at/coverage_note/content_hash`，通用唯一键），迁移前备份 `.pre-multisource-v03.bak`；旧邮箱 `source_id` 公式不变，迁移后 `external_id="<uidvalidity>:<uid>"`。`upsert_source(...)` 继续作为邮箱封装；`upsert_source_message(...)` 写任意来源，内容哈希变化才把 `extract_status` 重置为 pending。
 - 传给 C 的 source 现在带 `source_type/data_mode/channel_label/external_id/synced_at/coverage_note`；`process_pending` 从数据库模式补 `data_mode`。
-- `capabilities` 新增 `website`（当前 `unavailable`，尚无已配置连接）与 `wecom`（`not_implemented`）；`wechat` 仍为 `not_implemented`。`/api/sources/{id}` 追加新字段并保留旧字段；`GET /api/connections` 本批仍只报告邮箱，website/manual 的同步选择/连接状态下一批接。
+- `capabilities.website` 在 real 模式配置了至少一个 URL 时为 `ready`，否则 `unavailable`（fixture 始终 `unavailable`）；`wecom`、`wechat` 仍为 `not_implemented`。`/api/sources/{id}` 追加新字段并保留旧字段。
 
 ## 真实只读读一封邮件（CLI）
 
@@ -118,10 +119,10 @@ python -m app.mail.cli --uid 42 --json   # 同样的信息，JSON 形式
 | `GET /api/events` | `q`（名称/地点不区分大小写子串）、`category`（精确）、`from`（含）、`to`（不含），返回 `{items,total,last_sync_at,mode,demo_reference_at}` |
 | `GET /api/events/{id}` | 单个活动，未找到 404 |
 | `GET /api/sources/{source_id}` | 来源：旧字段（主题、`sent_at`、`received_at`、**完整** `body_text`、`links`）保留，追加 `source_type/external_id/channel_label/synced_at/coverage_note/data_mode` |
-| `POST /api/sync` | 202 `{job_id,status}`；后台执行，同一实例不并发启动（本批仍仅邮箱） |
-| `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id}` |
-| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；`web_push` 在 VAPID 配置完整且 `pywebpush` 可用时为 `ready`，否则 `unavailable`；`website` 为 `unavailable`、`wecom` 为 `not_implemented`；recommend、chat、email_push、wechat 为 `not_implemented` |
-| `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；只报告当前本机邮箱，不虚构微信/网站接入 |
+| `POST /api/sync` | 202 `{job_id,status,connection_id}`；可选 body `{connection_id}`（默认 `email-primary`，website 为 `website-public`）；后台执行，同一实例不并发启动；fixture 返回 409 `SYNC_DISABLED`，未知连接 404 `CONNECTION_NOT_FOUND` |
+| `GET /api/sync/status` | `{status,last_success_at,pending_count,error,mode,demo_reference_at,job_id,connection_id}`；可选 `?connection_id=`（按连接过滤，未知 404），无查询返回最近一次运行 |
+| `GET /api/capabilities` | `{schema_version:"0.2",data_mode,features}`：`items`、手动 `schedule`、`notifications`、旧活动/来源为 `ready`；`web_push` 在 VAPID 配置完整且 `pywebpush` 可用时为 `ready`，否则 `unavailable`；`website` 在 real 模式配置了 `CAMPUS_RADAR_WEBSITE_URLS` 时为 `ready`，否则 `unavailable`；`wecom`、`wechat` 为 `not_implemented`；recommend、chat、email_push 为 `not_implemented` |
+| `GET /api/connections` | `{items:[{id,source_type,label,status,last_success_at,coverage_note}],data_mode}`；real 模式配置 website URL 时追加 `website-public`，不虚构未配置的微信/网站；fixture 仍只报邮箱合成状态 |
 | `POST /api/assistant/recommend` | `{query,window_start?,window_end?,max_results?}` → `{data_mode,suggestions,warnings}`；仅使用本地 `items` 候选，不写入任何表 |
 | `POST /api/assistant/chat` | `{message}` → `{data_mode,answer,citations,suggestions,warnings}`；引文需属于候选 `source_ids` 且逐字见于来源正文**或主题** |
 

@@ -398,19 +398,25 @@ def list_events(
     return [event_as_dict(conn, row) for row in rows]
 
 
-def last_success_at(conn: sqlite3.Connection) -> str | None:
-    row = conn.execute(
+def last_success_at(conn: sqlite3.Connection, connection_id: str | None = None) -> str | None:
+    sql = (
         "SELECT finished_at FROM sync_runs WHERE status = 'succeeded' AND mode = 'real' "
-        "ORDER BY finished_at DESC LIMIT 1"
-    ).fetchone()
+    )
+    params: tuple[object, ...] = ()
+    if connection_id is not None:
+        sql += "AND connection_id = ? "
+        params = (connection_id,)
+    sql += "ORDER BY finished_at DESC LIMIT 1"
+    row = conn.execute(sql, params).fetchone()
     return row["finished_at"] if row else None
 
 
-def create_run(conn: sqlite3.Connection, mode: str) -> str:
+def create_run(conn: sqlite3.Connection, mode: str, connection_id: str = "email-primary") -> str:
     run_id = f"job_{uuid.uuid4().hex[:12]}"
     conn.execute(
-        "INSERT INTO sync_runs (id, mode, status, started_at) VALUES (?, ?, 'running', ?)",
-        (run_id, mode, utc_now_iso()),
+        "INSERT INTO sync_runs (id, mode, connection_id, status, started_at) "
+        "VALUES (?, ?, ?, 'running', ?)",
+        (run_id, mode, connection_id, utc_now_iso()),
     )
     conn.commit()
     return run_id
@@ -455,13 +461,21 @@ def recover_interrupted_runs(conn: sqlite3.Connection) -> int:
     return cursor.rowcount
 
 
-def active_run(conn: sqlite3.Connection) -> sqlite3.Row | None:
-    return conn.execute(
-        "SELECT * FROM sync_runs WHERE status = 'running' ORDER BY rowid DESC LIMIT 1"
-    ).fetchone()
+def active_run(conn: sqlite3.Connection, connection_id: str | None = None) -> sqlite3.Row | None:
+    sql = "SELECT * FROM sync_runs WHERE status = 'running' "
+    params: tuple[object, ...] = ()
+    if connection_id is not None:
+        sql += "AND connection_id = ? "
+        params = (connection_id,)
+    sql += "ORDER BY rowid DESC LIMIT 1"
+    return conn.execute(sql, params).fetchone()
 
 
-def latest_run(conn: sqlite3.Connection) -> sqlite3.Row | None:
-    return conn.execute(
-        "SELECT * FROM sync_runs ORDER BY rowid DESC LIMIT 1"
-    ).fetchone()
+def latest_run(conn: sqlite3.Connection, connection_id: str | None = None) -> sqlite3.Row | None:
+    sql = "SELECT * FROM sync_runs "
+    params: tuple[object, ...] = ()
+    if connection_id is not None:
+        sql += "WHERE connection_id = ? "
+        params = (connection_id,)
+    sql += "ORDER BY rowid DESC LIMIT 1"
+    return conn.execute(sql, params).fetchone()

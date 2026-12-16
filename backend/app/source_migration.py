@@ -116,3 +116,35 @@ def _links(raw: str) -> list[str]:
     except ValueError:
         return []
     return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def backup_before_sync_connection_upgrade(conn: sqlite3.Connection) -> Path | None:
+    names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "sync_runs" not in names:
+        return None
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(sync_runs)")}
+    if "connection_id" in columns:
+        return None
+    db_file = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not db_file:
+        raise ValueError("cannot upgrade in-memory database without backup")
+    target = Path(db_file).with_name(Path(db_file).name + ".pre-sync-connections-v03.bak")
+    if target.exists():
+        raise ValueError(
+            f"sync connection migration backup already exists: {target}; inspect manually"
+        )
+    backup = sqlite3.connect(str(target))
+    try:
+        conn.backup(backup)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    finally:
+        backup.close()
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute(
+        "ALTER TABLE sync_runs ADD COLUMN connection_id TEXT NOT NULL DEFAULT 'email-primary'"
+    )
+    conn.commit()
+    return target

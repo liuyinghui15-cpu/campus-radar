@@ -31,9 +31,9 @@ def capabilities(settings: Settings) -> dict:
     from .web_push import push_ready
 
     features["web_push"] = "ready" if push_ready(settings) else "unavailable"
-    # The website adapter exists, but no website connection is configured in
-    # this increment; wecom/wechat still have no adapter. Never claim ready.
-    features["website"] = "unavailable"
+    # The website adapter is ready only when local public URLs are configured;
+    # wecom/wechat still have no adapter. Never claim readiness without config.
+    features["website"] = "ready" if settings.website_ready() else "unavailable"
     features["wecom"] = "not_implemented"
     if settings.assistant_enabled:
         from .assistant_adapter import available as assistant_available
@@ -49,15 +49,16 @@ def capabilities(settings: Settings) -> dict:
 
 
 def connections(conn: sqlite3.Connection, settings: Settings) -> dict:
-    """One locally configured email connection; no invented WeChat/site status."""
+    """Report only locally configured connections; no invented third-party status."""
+    items: list[dict[str, str | None]] = []
     if settings.fixture_mode:
         status = "disconnected"
         success = None
         coverage = "Synthetic fixture only; no real mailbox connection or sync."
     else:
-        run = latest_run(conn)
-        running = active_run(conn)
-        success = last_success_at(conn)
+        run = latest_run(conn, "email-primary")
+        running = active_run(conn, "email-primary")
+        success = last_success_at(conn, "email-primary")
         missing = not settings.mail_ready()
         if missing:
             status = "not_configured"
@@ -83,14 +84,43 @@ def connections(conn: sqlite3.Connection, settings: Settings) -> dict:
             )
         else:
             coverage += " Date/count scan bounds are not fully configured."
-    return {
-        "items": [{
-            "id": "email-primary",
-            "source_type": "email",
-            "label": "Campus mailbox",
-            "status": status,
-            "last_success_at": success,
+    items.append({
+        "id": "email-primary",
+        "source_type": "email",
+        "label": "Campus mailbox",
+        "status": status,
+        "last_success_at": success,
+        "coverage_note": coverage,
+    })
+    if not settings.fixture_mode and settings.website_urls:
+        website_run = latest_run(conn, "website-public")
+        website_running = active_run(conn, "website-public")
+        website_success = last_success_at(conn, "website-public")
+        coverage = "Read-only public pages; visible text and links only; images, audio and attachments are not recognised."
+        if website_running is not None:
+            website_status = "syncing"
+            coverage = "Read-only website sync is running; coverage is not yet confirmed. " + coverage
+        elif website_run is not None and website_run["status"] == "failed":
+            website_status = "error"
+            coverage = "Latest website sync failed; previous successful coverage may be incomplete. " + coverage
+        elif website_success is not None:
+            website_status = "connected"
+            coverage = "Read-only website sync completed for the configured pages. " + coverage
+            if website_run is not None and website_run["sources_seen"] == 0:
+                coverage += " No sources were found within the configured pages."
+        else:
+            website_status = "disconnected"
+            coverage = "Website URLs configured but no successful read has been verified. " + coverage
+        coverage += f" Configured pages: {len(settings.website_urls)}."
+        items.append({
+            "id": "website-public",
+            "source_type": "website",
+            "label": "Public websites",
+            "status": website_status,
+            "last_success_at": website_success,
             "coverage_note": coverage,
-        }],
+        })
+    return {
+        "items": items,
         "data_mode": settings.mode,
     }

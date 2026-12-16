@@ -30,6 +30,7 @@ from .reminders import (
     mark_read,
 )
 from .store import (
+    active_run,
     event_as_dict,
     get_event,
     get_source,
@@ -39,7 +40,13 @@ from .store import (
     pending_count,
     source_as_mail,
 )
-from .sync import SyncConflict, SyncDisabled, start_sync
+from .sync import (
+    CONNECTIONS,
+    SyncConflict,
+    SyncConnectionNotFound,
+    SyncDisabled,
+    start_sync,
+)
 from .web_push import (
     PushSubscriptionError,
     delete_subscription as delete_push_subscription,
@@ -64,14 +71,16 @@ def api_error(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"error": {"code": code, "message": message}})
 
 
-def _sync_status_payload(conn: sqlite3.Connection, request: Request) -> dict:
+def _sync_status_payload(
+    conn: sqlite3.Connection, request: Request, connection_id: str | None = None
+) -> dict:
     settings = request.app.state.settings
     # Derive both values from the same row. Reading the latest run and asking
     # separately whether anything is running lets the worker's final commit land
     # in between: the snapshot still says "running" while no active row exists,
     # which used to be reported as failed with no recorded error code
     # (synthesised as SYNC_FAILED).
-    run = latest_run(conn)
+    run = latest_run(conn) if connection_id is None else latest_run(conn, connection_id)
     running = run if run is not None and run["status"] == "running" else None
     if running is not None:
         status = "running"
@@ -87,14 +96,24 @@ def _sync_status_payload(conn: sqlite3.Connection, request: Request) -> dict:
             # A failed run must never be reported without a reason: clients use
             # the presence of `error` to tell "failed" from "no sync yet".
             error = {"code": "SYNC_FAILED", "message": "sync failed without a recorded reason"}
+    reason_connection = connection_id or "email-primary"
+    if run is not None:
+        try:
+            reason_connection = run["connection_id"]
+        except (KeyError, IndexError):
+            pass
     return {
         "status": status,
-        "last_success_at": last_success_at(conn),
+        "last_success_at": (
+            last_success_at(conn) if connection_id is None
+            else last_success_at(conn, connection_id)
+        ),
         "pending_count": pending_count(conn),
         "error": error,
         "mode": settings.mode,
         "demo_reference_at": settings.demo_reference_at,
         "job_id": running["id"] if running is not None else (run["id"] if run else None),
+        "connection_id": reason_connection,
     }
 
 
@@ -453,25 +472,45 @@ def _assistant_error(exc: AssistantInvalid | AssistantUnavailable | AssistantDis
 
 
 @router.post("/sync", status_code=202)
-def trigger_sync(request: Request) -> dict:
+def trigger_sync(request: Request, payload: dict | None = None) -> dict:
     settings = request.app.state.settings
+    if payload is None:
+        connection_id = "email-primary"
+    else:
+        if not isinstance(payload, dict) or set(payload) - {"connection_id"}:
+            raise api_error(422, "INVALID_SYNC_REQUEST", "sync body may only contain connection_id")
+        connection_id = payload.get("connection_id", "email-primary")
+        if not isinstance(connection_id, str) or not connection_id.strip():
+            raise api_error(422, "INVALID_SYNC_REQUEST", "connection_id must be a nonempty string")
     try:
-        job_id = start_sync(settings)
+        job_id = start_sync(settings, connection_id)
+    except SyncConnectionNotFound as exc:
+        raise api_error(404, exc.code, str(exc)) from exc
     except SyncDisabled as exc:
         raise api_error(409, SyncDisabled.code, str(exc)) from exc
     except SyncConflict as exc:
         conn = connect(settings.db_path)
         try:
             check_db_mode(conn, settings.mode)
-            status = _sync_status_payload(conn, request)
+            actual_connection = exc.connection_id
+            if actual_connection is None:
+                active = active_run(conn)
+                actual_connection = active["connection_id"] if active is not None else None
+            status = _sync_status_payload(conn, request, actual_connection)
         finally:
             conn.close()
         status["job_id"] = exc.job_id
         status["status"] = "running"
         return status
-    return {"job_id": job_id, "status": "running"}
+    return {"job_id": job_id, "status": "running", "connection_id": connection_id}
 
 
 @router.get("/sync/status")
-def sync_status(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-    return _sync_status_payload(conn, request)
+def sync_status(
+    request: Request,
+    connection_id: str | None = Query(default=None),
+    conn: sqlite3.Connection = Depends(get_conn),
+) -> dict:
+    if connection_id is not None and connection_id not in CONNECTIONS:
+        raise api_error(404, "CONNECTION_NOT_FOUND", f"unknown source connection: {connection_id}")
+    return _sync_status_payload(conn, request, connection_id)
