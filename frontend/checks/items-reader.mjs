@@ -15,7 +15,7 @@ const make = (id, kind, extra = {}) => ({
 // Deliberately nonchronological order proves that the browser preserves server order.
 const records = [
   make('notice', 'general_notice'),
-  make('task', 'learning_task', { due_at: '2026-12-11T17:00:00+08:00', source_ids: ['s1', 's2'], evidence: [{ source_id: 's2', field: 'due_at', quote: '材料须在12月11日17:00前提交' }] }),
+  make('task', 'learning_task', { due_at: '2026-12-11T17:00:00+08:00', source_ids: ['s1', 's2'], evidence: [{ source_id: 's2', field: 'due_at', quote: '材料须在12月11日17:00前提交' }, { source_id: 's2', field: 'title', quote: '第二条合成来源' }] }),
   make('lecture', 'activity', { start_at: '2026-12-09T19:00:00+08:00', end_at: '2026-12-09T20:00:00+08:00', due_at: '2026-12-08T18:00:00+08:00', review_status: 'ready', review_reasons: [], lifecycle_status: 'active' }),
   make('change', 'teaching_change', { start_at: '2026-12-10T14:00:00+08:00' }),
   make('affair', 'campus_affair', { due_at: '2026-12-12T18:00:00+08:00', match_info: { time_conflict: 'unknown', eligibility_status: 'ineligible', reasons: ['仅限指定课程学生'] } }),
@@ -71,6 +71,12 @@ try {
   assert.match(await page.locator('.source-panel h3').innerText(), /第二条/);
   assert.ok(paths.includes('/api/sources/s2'));
   results.push('Evidence opens its own source_id and highlights only the matching quote');
+  await page.locator('[data-source-close]').click();
+  await page.locator('[data-evidence="1"]').click(); await page.waitForSelector('.source-panel h3 mark');
+  assert.equal(await page.locator('.source-panel h3 mark').innerText(), '第二条合成来源');
+  assert.equal(await page.locator('.source-body mark').count(), 0);
+  assert.doesNotMatch(await page.locator('.source-info').innerText(), /未出现在/);
+  results.push('A title-only quote highlights the matching source title');
   await page.locator('[data-source-close]').click();
   await page.locator('[data-source-id="s1"]').click(); await page.waitForSelector('.source-body');
   assert.match(await page.locator('.source-body').innerText(), /<img/);
