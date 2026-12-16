@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import smtplib
 import ssl
 from dataclasses import replace
 
@@ -133,4 +134,67 @@ def test_email_failure_is_retried(tmp_path):
     reminder = list_reminders(conn)[0]
     assert reminder["status"] == "pending" and reminder["attempts"] == 1
     assert "SECRET" not in (reminder["last_error"] or "")
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "error, expected_type",
+    [
+        (smtplib.SMTPDataError(421, b"4.7.0 Too many messages"), "SMTPDataError"),
+        (smtplib.SMTPDataError(450, b"4.2.0 Try later"), "SMTPDataError"),
+        (smtplib.SMTPAuthenticationError(535, b"5.7.8 Authentication failed"), "SMTPAuthenticationError"),
+    ],
+)
+def test_smtp_rate_limit_and_auth_errors_are_sanitized(tmp_path, monkeypatch, error, expected_type):
+    class FailingSMTP:
+        def __init__(self, *args, **kwargs):
+            raise error
+
+    monkeypatch.setattr("smtplib.SMTP_SSL", FailingSMTP)
+    with pytest.raises(MailSendError) as excinfo:
+        smtp_send(_settings(tmp_path), "主题", "正文")
+    message = str(excinfo.value)
+    assert expected_type in message
+    assert "SECRET_SENTINEL" not in message
+    assert "Too many messages" not in message
+    assert "Try later" not in message
+    assert "Authentication failed" not in message
+
+
+def test_smtp_rate_limit_failure_backs_off_without_leaking_server_reply(tmp_path, monkeypatch):
+    class RateLimitedSMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def login(self, user, password):
+            pass
+
+        def send_message(self, message):
+            raise smtplib.SMTPDataError(421, b"4.7.0 Too many messages")
+
+    monkeypatch.setattr("smtplib.SMTP_SSL", RateLimitedSMTP)
+    conn, item_id = _fixture(tmp_path)
+    create_reminder(conn, {
+        "item_id": item_id, "item_revision": 1, "channel": "email",
+        "due_at": "2026-12-05T18:00:00+08:00",
+    })
+    handler = make_email_handler(make_transport(_settings(tmp_path)))
+
+    assert dispatch_due(conn, handlers={"email": handler}) == {
+        "claimed": 1, "delivered": 0, "failed": 1,
+    }
+    reminder = list_reminders(conn)[0]
+    assert reminder["status"] == "pending" and reminder["attempts"] == 1
+    assert "SMTPDataError" in (reminder["last_error"] or "")
+    assert "Too many messages" not in (reminder["last_error"] or "")
+    # The 421 failure enters the normal backoff window; no immediate retry.
+    assert dispatch_due(conn, handlers={"email": handler}) == {
+        "claimed": 0, "delivered": 0, "failed": 0,
+    }
     conn.close()

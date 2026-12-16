@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜SMTP 限流/认证错误受控测试（不接触真实邮箱）
+
+- 新增受控测试（`tests/test_email_dispatch.py`）：
+  - SMTP 421（"Too many messages"）/450（"Try later"）/535（"Authentication failed"）异常只保存异常类型、不泄露服务器回复/密码；
+  - 421 在派发路径进入正常退避：reminder 保持 pending、attempts=1、立即再次 dispatch 不领取。
+- 验证：`tests/test_email_dispatch.py` 9 passed；本机全量 `pytest -q`（fixture）→ **309 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
+- **边界**：仅模拟 SMTP 异常，不代表真实校园邮箱限流/锁定策略已验证；真实限流仍应使用独立测试邮箱/受控环境，不能用校园账号反复触发。已成功路径一小时观测仍是此前记录；不改变 capabilities/连接/API/前端。
+
+---
+
 ## 2026-12-16｜B1 企业微信真实首轮验收结果（C 配合覃执行，B 记录，共 4 轮）
 
 - 来源：C 配合覃在**管理员 PowerShell** 完成 B1 真实首轮；B 未直接读取真实企微数据，本节按执行方报告记录。
