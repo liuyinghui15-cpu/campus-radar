@@ -98,7 +98,8 @@ python -m app.wecom_local sync --config C:\path\to\wecom_config.json --extract
 - 配置固定 `account_dir`、`expected_self_id`、`expected_corp_id`、`expected_corp_name`；`groups_only` 必须为 `true`，`allowed_conversations` 为空表示该账号全部 `R:` 群，非空时只读列出的 `R:` 群；`lookback_hours` 默认 72，范围 1–720。`poster_ocr_conversations` 为空关闭图片 OCR，`["*"]` 表示允许的 `R:` 群；OCR 只调用本机 Windows.Media.Ocr（`app/wecom_ocr.ps1`），不联网取图。
 - 来源契约：`source_type=wecom`、`account=wecom-local`、`folder=群会话 ID`、`external_id=消息稳定 ID`（服务端 ID 或表名+消息 ID）、`channel_label=群名`、`subject=""`、`body_text=文本正文`；图片消息只有在本机 OCR 有文字时入库，正文带「本机识别，需人工核对」标注；图片/语音/文件/卡片等无法识别的消息跳过并在 CLI 的统计中计数，`coverage_note` 明示媒体限制、回看窗口和密钥不落盘。重复同步由统一存储幂等去重，内容变化才重置 pending。
 - 授权口径（2026-12-16 覃确认）：固定大湾区大学账号、全部 `R:` 群；私聊、智能助手、`O:` 应用不读；群聊原文可进入 DeepSeek 上下文用于提取/assistant。参考实现许可证沿用待办项目审阅结论；算法来源见 `app/wecom_local.py` 文档注释。
-- **未启动/未验收边界**：本机尚未执行真实企业微信账号读取、管理员取密钥或真实提取；`capabilities.wecom` 仍为 `not_implemented`，`wechat` 仍未实现。真实授权环境、企业微信版本/账号目录、管理员密钥读取和真实提取验收完成前，不能把 `wecom` 标成 ready，也不声称官方 API 自动接入。
+- **管理员终端注意**：进程检测当前通过 `tasklist` 查找 `WXWork.exe`；受限/非管理员 shell 下可能只看到 `WXWorkWeb` 而误报 `WXWork.exe is not running`。请保持企业微信登录并使用管理员 PowerShell 执行；进程检测改进待做（见 HANDOFF/协议）。
+- **真实首轮与未验收边界**：2026-12-16 C 配合覃在管理员 PowerShell 完成首轮真实读取（28 个 `R:` 群、3h 窗口 6 条消息、4 库 integrity ok、0 跳过/0 失败）和真实 DeepSeek 提取（6 源 → 1 general_notice/2 引文 bad=0 + 5 not_activity，0 失败、0 变更通知）；B 未直接读取真实数据。仍待重复同步幂等复核（覃再跑一次）、真实 OCR（首轮关闭）、版本/账号/群清单证据补全；长期轮转/重启/限流等未验收。`capabilities.wecom` 仍为 `not_implemented`，`wechat` 仍未实现；真实验收通过前不能把 `wecom` 标成 ready，也不声称官方 API 自动接入。
 
 ## 真实只读读一封邮件（CLI）
 

@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-16｜B1 企业微信真实首轮结果（C 配合覃执行，B 记录）
+
+- 来源：C 配合覃在**管理员 PowerShell** 完成 B1 真实首轮；B 未直接读取真实企微数据，本节按执行方报告记录。
+- 结果：**28 个 `R:` 群**、**3 小时窗口内 6 条消息**、**4 个数据库（company/user/session/message）integrity 全部 ok**、**0 跳过 / 0 失败**。
+- 真实 DeepSeek 提取：**6 个 source → 1 条 `general_notice`（2 条引文逐字核对 `bad=0`）+ 5 条 `not_activity`；0 失败、0 变更通知**。
+- **进程检测发现**：`app/wecom_local.py::find_key` 用 `tasklist` 判断 `WXWork.exe`；在 DSH shell 的非管理员 Python 下只能看到 `WXWorkWeb`、看不到 `WXWork.exe` 主进程，误报 `WXWork.exe is not running`；直接在 PowerShell 运行 `tasklist` 可见，管理员 PowerShell 下 sync 成功。建议后续改用更稳的进程检测/明确要求管理员终端；当前 README B1 节和协议已要求管理员 PowerShell，进程检测改进待做。
+- **仍待做/未验收**：覃再跑一次复核重复同步幂等；真实 OCR（首轮明确关闭）；Windows/企微版本、脱敏账号/企业标识与逐群清单/样本 ID 证据补全；长期轮转、重启/失败重试、真实限流等不在首轮范围。`capabilities.wechat/wecom` 在本记录中仍保持 `not_implemented`，不在本记录改能力/连接/API/前端。
+
+---
+
 ## 2026-12-16｜B1 企业微信本地只读适配器（CLI，首轮代码；真实读取未验）
 
 - 授权口径（覃已确认）：固定大湾区大学企微账号、全部 `R:` 群聊；私聊/智能助手/`O:` 应用不读；群聊原文可进入 DeepSeek 上下文（extraction/assistant）；参考实现许可证沿用待办项目审阅结论。实现没有读取真实企微数据库或取密钥。
