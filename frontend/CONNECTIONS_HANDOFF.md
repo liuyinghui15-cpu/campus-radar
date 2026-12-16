@@ -1,5 +1,14 @@
 # A 来源与连接状态交接
 
+## 2026-12-16｜多源连接逐项同步（待审）
+
+- 基于 main `584c901`（含 #58/#59/#60），只改前端。来源页继续沿用已确认的 BAYMUSE 设置布局；不增加新的来源接入或连接管理能力。
+- 逐连接展示服务端返回的来源标签、状态、最近成功读取时间与覆盖说明。现阶段仅真实模式下的邮箱和 website 开放手动同步；fixture、其他来源类型、读取失败/未知连接状态不开放写操作。
+- `disconnected` 且从未成功读取的已配置邮箱/website 显示“待首次同步”并允许用户启动；未配置、fixture、unknown 与不支持的来源类型仍不可触发同步。
+- 同步调用 `POST /api/sync {connection_id}`，冲突时按响应里的实际 `connection_id` 跟踪已有任务；用 `GET /api/sync/status?connection_id=` 核查状态与 job 身份。完成后刷新连接快照。
+- POST 结果不确定时只 GET 核查，不自动重发；读取失败或 job/连接身份不匹配时明确显示待核查。轮询只针对已确认的 job，离开来源页后停止。
+- `checks/connection-sync.mjs` 覆盖首次同步、跨连接冲突跟踪、不确定 POST 仅 GET 核查且不重发、重复核查互斥与离开页面停止轮询；已加入 `test:controlled` runner。真实 website 的模型提取及完整多源试用仍按后端 HANDOFF 标为未验收。
+
 ## 2026-12-11｜PR #10 的 C 侧阻塞修复
 
 `connections.data_mode` 现在是必需的 fixture/real，不再接受缺失值，也不从 capabilities 推断来源模式。首次读取缺模式时不显示来源行；刷新缺模式时已有快照标为待核查，用户可在有效响应恢复后重新确认状态。界面布局和样式不变。

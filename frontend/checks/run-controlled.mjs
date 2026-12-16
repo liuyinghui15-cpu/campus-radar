@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 const frontend=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const fixture=process.argv.includes('--fixture');
 if(process.argv.slice(2).some(arg=>arg!=='--fixture'))throw new Error('Only --fixture is supported');
-const suites=fixture?['preview']:['items-reader','source-provenance','source-response-identity','personal-time-errors','connections','muse','user-status','today','messages-schedule','schedule-mutations','reminder-settings'];
+const suites=fixture?['preview']:['items-reader','source-provenance','source-response-identity','personal-time-errors','connections','connection-sync','muse','user-status','today','messages-schedule','schedule-mutations','reminder-settings'];
 const probe=createServer();
 probe.listen(0,'127.0.0.1');
 await once(probe,'listening');
