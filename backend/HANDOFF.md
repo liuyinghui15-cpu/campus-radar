@@ -10,7 +10,7 @@
   - 配置模板 `backend/wechat_config.example.json`（无群白名单；默认全部群、OCR 所有群）；`.gitignore` 增加 `wechat_config.json`；README 增加 B2 P1 使用说明。
 - 参考/许可：`wechat_keytool.py` 来自团队审阅的脱敏 `weixin-todo/work/wcdb_key_tool_local.py`（上游 `TANGandXUE/wcdb-key-tool`）；`wechat_zstd_bridge.mjs` 来自同一参考项目；正式发布保留来源/署名。P2 真实首轮需覃提供管理员环境并实际验证微信版本/密钥扫描/Node 22+。
 - 测试：新增 `tests/test_wechat_local.py` 8 项（配置全部群范围/校验、SQLCipher4 页级密钥校验/加密回环、snapshot 临时快照、全部群提取并排除私聊/媒体占位、图片 OCR 候选与「本机识别，需人工核对」标注、SourceMessage 契约/幂等/内容变化/`source_as_mail`、真实模式 sync 注入密钥/账号校验、Node zstd 桥解码）；本机全量 `pytest -q`（fixture）→ **323 passed, 1 warning, 5 subtests passed**；`git diff --check` 通过；CI 见 PR。
-- **未验收/边界**：本机未执行真实微信数据库/密钥扫描/真实 OCR/真实 DeepSeek 提取；P2 真实首轮需覃管理员 PowerShell 配合。真实 SQLCipher 数据库兼容性、微信版本/密钥扫描、zstd、OCR 缓存、Node 依赖、原库未变/临时副本清理、密钥不落盘等需真实环境逐项验收；`wechat` 仍 `not_implemented`，未改连接/API/前端；B1 剩余项与 B2 独立。
+- **未验收/边界**：本机未执行真实微信数据库/密钥扫描/真实 OCR/真实 DeepSeek 提取；P2 真实首轮需覃管理员 PowerShell 配合。B2 P1 **未处理 WeChat WAL/最新事务**（参考 `wechat_lib` 也只读解密后的主库）；P2 需核实微信是否已 checkpoint、是否必须回放 WAL，否则可能漏掉最近消息。真实 SQLCipher 数据库兼容性、微信版本/密钥扫描、zstd、OCR 缓存、Node 依赖、原库未变/临时副本清理、密钥不落盘等需真实环境逐项验收；`wechat` 仍 `not_implemented`，未改连接/API/前端；B1 剩余项与 B2 独立。
 
 ---
 

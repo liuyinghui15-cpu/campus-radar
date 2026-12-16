@@ -119,7 +119,7 @@ python -m app.wechat_local sync --config C:\path\to\wechat_config.json --extract
 - SQLCipher4 解密：`verify_enc_key`、逐页 AES-256-CBC 解密、临时副本 SQLite `integrity_check`；原库不改；解密输出只在临时目录并在同步结束删除。密钥扫描失败时拒绝运行，不能再靠 DSH Python fallback。
 - 来源契约：`source_type=wechat`、`account=wechat-local`、`folder=群 @chatroom`、`external_id=<群>:<local_id>`、`channel_label=群名`、`subject=""`、`body_text=文本/占位/OCR`；文本类型 1 解析，`49` 应用消息解析为描述/占位，图片在本机授权缓存命中并通过 Windows.Media.Ocr 时写入「本机识别，需人工核对」，未命中/OCR 失败为占位；语音/视频/表情/文件/卡片等为明确占位并写入 `coverage_note`；`sent_at` 用 Asia/Shanghai ISO；重复同步幂等，正文变化才重置 pending。
 - 参考实现/许可：`wechat_keytool.py` 从团队审阅的脱敏 `weixin-todo` 的 `wcdb_key_tool_local.py` 截取（上游 `TANGandXUE/wcdb-key-tool`），只用于内存取密钥；`wechat_zstd_bridge.mjs` 来自同一参考项目；正式发布保留来源/署名。Node 22+ 与 Pillow 是运行/OCR 依赖；`wechat_config.json` 已加入 `.gitignore`。
-- **未验收**：本机未运行真实 WeChat 读取/真实取密钥/真实 DeepSeek 提取；只能合成测试。真实首轮需覃 Windows + 微信登录 + 管理员 PowerShell；`wechat` 能力、连接、前端仍待 A/C 决定。
+- **未验收**：本机未运行真实 WeChat 读取/真实取密钥/真实 DeepSeek 提取；只能合成测试。真实首轮需覃 Windows + 微信登录 + 管理员 PowerShell；B2 P1 暂未处理 WeChat WAL/最新事务，P2 需确认微信是否已 checkpoint 或补 WAL 回放。`wechat` 能力、连接、前端仍待 A/C 决定。
 
 ## 真实只读读一封邮件（CLI）
 
