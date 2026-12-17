@@ -250,3 +250,124 @@ def test_catalog_allows_group_selection_before_ingestion_or_model_calls(real_cli
     conn.close()
     real_client.post('/api/sync', json={'connection_id':'wechat-file'})
     assert wait_run(real_client)['sources_seen'] == 0
+
+
+def test_catalog_reports_window_duplicates_and_missing_dates_without_ingesting(real_client, tmp_path):
+    owner(real_client)
+    current = message()
+    old = message(2, sent_at=(datetime.now(SHANGHAI) - timedelta(hours=80)).isoformat())
+    future = message(3, sent_at=(datetime.now(SHANGHAI) + timedelta(hours=1)).isoformat())
+    undated = message(4, sent_at=None)
+    cfg = config(tmp_path, [current, old, future, undated, current])
+    save(real_client, cfg)
+    set_extractor(lambda mail: pytest.fail('Catalog must not invoke extraction'))
+    result = real_client.post('/api/local-sources/wechat/catalog').json()
+    assert result == {
+        'source_type': 'wechat', 'groups': 1, 'data_mode': 'real',
+        'messages_seen': 5, 'messages_in_window': 2, 'messages_outside_window': 2,
+        'messages_without_time': 1, 'messages_duplicate': 1,
+    }
+    conn = connect(real_client.app.state.settings.db_path)
+    assert conn.execute('SELECT COUNT(*) FROM sources').fetchone()[0] == 0
+    conn.close()
+
+
+@pytest.mark.parametrize('source_type', ['wechat', 'wecom'])
+def test_scheduled_incremental_sync_recovers_file_and_extraction_failures(real_client, tmp_path, source_type):
+    from app.extraction_adapter import ExtractionUnavailable
+
+    owner(real_client)
+    first, second, third = [message(index, source_type) for index in range(1, 4)]
+    cfg = config(tmp_path, [first], source_type)
+    save(real_client, cfg, source_type, automatic=True, interval_seconds=60)
+    settings = replace(real_client.app.state.settings, mail_address=None, mail_password=None, sync_seconds=0)
+    connection = source_type + '-file'
+    path = Path(cfg['import_path'])
+    calls = []
+    failing = False
+
+    def extract(mail):
+        calls.append(mail['body_text'])
+        if failing and mail['body_text'] == third['body_text']:
+            raise ExtractionUnavailable('synthetic transport failure')
+        return {'is_activity': False, 'events': []}
+
+    def scheduled_run():
+        conn = connect(settings.db_path)
+        conn.execute('UPDATE sync_runs SET started_at=? WHERE connection_id=?', (
+            (datetime.now(SHANGHAI) - timedelta(seconds=61)).isoformat(), connection,
+        ))
+        conn.commit()
+        conn.close()
+        assert sync_tick(settings, scheduled=True)['started'] is True
+        return wait_run(real_client, connection)
+
+    set_extractor(extract)
+    initial = scheduled_run()
+    assert initial['status'] == 'succeeded'
+    assert len(calls) == 1
+    path.write_text('{unfinished', encoding='utf-8')
+    broken = scheduled_run()
+    assert broken['error']['code'] == 'LOCAL_SOURCE_READ_FAILED'
+    assert broken['last_success_at'] == initial['last_success_at']
+    assert len(calls) == 1
+    replacement = path.with_suffix('.replacement')
+    replacement.write_text(json.dumps([first, second]), encoding='utf-8')
+    replacement.replace(path)
+    assert scheduled_run()['status'] == 'succeeded'
+    assert calls == [first['body_text'], second['body_text']]
+    path.write_text(json.dumps([first, second, third]), encoding='utf-8')
+    failing = True
+    assert scheduled_run()['error']['code'] == 'PARTIAL_EXTRACTION_FAILED'
+    failing = False
+    assert scheduled_run()['status'] == 'succeeded'
+    assert calls == [first['body_text'], second['body_text'], third['body_text'], third['body_text']]
+    conn = connect(settings.db_path)
+    assert conn.execute('SELECT COUNT(*) FROM sources').fetchone()[0] == 3
+    assert conn.execute("SELECT COUNT(*) FROM sources WHERE extract_status='not_activity'").fetchone()[0] == 3
+    assert conn.execute('PRAGMA quick_check').fetchone()[0] == 'ok'
+    conn.close()
+
+
+@pytest.mark.parametrize('source_type', ['wechat', 'wecom'])
+def test_coverage_only_ocr_update_reaches_real_validator(real_client, tmp_path, source_type):
+    from app.extraction import extract_items, reset_model_client, set_model_client
+
+    owner(real_client)
+    original = message(source_type=source_type, coverage_note='授权文本')
+    cfg = config(tmp_path, [original], source_type)
+    save(real_client, cfg, source_type)
+    calls = []
+
+    def extract(mail):
+        calls.append(mail['coverage_note'])
+        set_model_client(lambda _prompt: {'items': [{
+            'kind': 'general_notice', 'title': mail['body_text'], 'summary': '', 'category': '通知',
+            'review_status': 'ready', 'review_reasons': [],
+            'evidence': [{'source_id': mail['source_id'], 'field': 'title', 'quote': mail['body_text']}],
+        }], 'warnings': []})
+        return extract_items(mail)
+
+    set_extractor(extract)
+    connection = source_type + '-file'
+    try:
+        real_client.post('/api/sync', json={'connection_id': connection})
+        assert wait_run(real_client, connection)['status'] == 'succeeded'
+        conn = connect(real_client.app.state.settings.db_path)
+        item = conn.execute('SELECT id,review_status FROM items').fetchone()
+        assert item['review_status'] == 'ready'
+        conn.close()
+        updated = {**original, 'coverage_note': '本机 OCR 识别'}
+        Path(cfg['import_path']).write_text(json.dumps([updated]), encoding='utf-8')
+        real_client.post('/api/sync', json={'connection_id': connection})
+        assert wait_run(real_client, connection)['status'] == 'succeeded'
+        conn = connect(real_client.app.state.settings.db_path)
+        revised = conn.execute('SELECT id,review_status,review_reasons_json FROM items').fetchone()
+        assert revised['id'] == item['id'] and revised['review_status'] == 'needs_review'
+        assert '本机识别，需人工核对' in json.loads(revised['review_reasons_json'])
+        conn.close()
+        real_client.post('/api/sync', json={'connection_id': connection})
+        assert wait_run(real_client, connection)['status'] == 'succeeded'
+        assert len(calls) == 2
+    finally:
+        reset_model_client()

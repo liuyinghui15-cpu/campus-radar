@@ -9,6 +9,13 @@ async function request(path,method='GET',body,signal){
 }
 
 const labels={wechat:'微信',wecom:'企业微信'};
+function catalogSummary(value,type){
+ const fields=['groups','messages_seen','messages_in_window','messages_outside_window','messages_without_time','messages_duplicate'];
+ if(value?.source_type!==type||value.data_mode!=='real'||fields.some(key=>!Number.isInteger(value[key])||value[key]<0)||
+    value.messages_without_time>value.messages_in_window||
+    value.messages_in_window+value.messages_outside_window+value.messages_duplicate!==value.messages_seen)throw new Error('群目录读取范围响应无效');
+ return `已读取 ${value.groups} 个群，文件共 ${value.messages_seen} 条，回看范围内可导入 ${value.messages_in_window} 条，范围外 ${value.messages_outside_window} 条，重复 ${value.messages_duplicate} 条。范围内 ${value.messages_without_time} 条缺少发送时间，需核对原消息。可先进入「选择群聊」保存范围，再同步或开启自动检查。`;
+}
 function validRecord(value){
  if(!value||!Object.hasOwn(labels,value.source_type)||value.connection_id!==value.source_type+'-file'||
     typeof value.configured!=='boolean'||typeof value.automatic!=='boolean'||
@@ -30,13 +37,15 @@ export function createLocalSources({main,e,heading}){
  }
  function formHTML(value){
   const type=value.source_type,config=value.config,snapshot=snapshots.get(type);
-  return `<form class="account-section personal-time-form local-source-form" data-local-source="${type}"><h2>${labels[type]}导出文件</h2><div class="account-field-grid"><label class="pt-field">本机 JSON 导出文件绝对路径<input name="import_path" required value="${e(config.import_path||'')}" placeholder="例如 C:\\Users\\你的用户名\\Documents\\group-messages.json" /></label><label class="pt-field">账号别名<input name="account_alias" required maxlength="80" value="${e(config.account_alias||'')}" /></label><label class="pt-field">回看小时数<input name="lookback_hours" type="number" min="1" max="720" required value="${config.lookback_hours||72}" /></label><label class="pt-field">自动检查间隔秒数<input name="interval_seconds" type="number" min="60" max="86400" required value="${value.interval_seconds}" /></label></div><label class="local-source-choice"><input name="automatic" type="checkbox" ${value.automatic?'checked':''} /> 定时检查导出文件更新</label><label class="local-source-choice"><input name="consent" type="checkbox" required /> 我已获授权处理该账号群消息，并同意所选群正文发送给已配置的模型服务</label><p class="quiet-note">只读取用户提供的规范化 JSON。可先读取群目录并在「选择群聊」保存范围。首次未保存群范围时，同步包含文件中的全部群聊。账号别名用于隔离来源，切换账号时请填写不同别名。</p><p class="quiet-note" data-local-status="${type}">${e(statusText(snapshot,value))}</p><p role="status" data-local-feedback="${type}"></p><div class="account-actions"><button class="primary" type="submit">保存${labels[type]}配置</button><button class="secondary" type="button" data-local-catalog="${type}" ${value.configured?'':'disabled'}>读取群目录</button><button class="secondary" type="button" data-local-sync="${type}" ${value.configured?'':'disabled'}>同步一次</button><button class="secondary" type="button" data-local-stop="${type}" ${value.configured?'':'disabled'}>暂停自动同步并停止当前任务</button><button class="text-link" type="button" data-local-refresh="${type}">核查状态</button></div></form>`;
+  return `<form class="account-section personal-time-form local-source-form" data-local-source="${type}"><h2>${labels[type]}导出文件</h2><div class="account-field-grid"><label class="pt-field">本机 JSON 导出文件绝对路径<input name="import_path" required value="${e(config.import_path||'')}" placeholder="例如 C:\\Users\\你的用户名\\Documents\\group-messages.json" /></label><label class="pt-field">账号别名<input name="account_alias" required maxlength="80" value="${e(config.account_alias||'')}" /></label><label class="pt-field">回看小时数<input name="lookback_hours" type="number" min="1" max="720" required value="${config.lookback_hours||72}" /></label><label class="pt-field">自动检查间隔秒数<input name="interval_seconds" type="number" min="60" max="86400" required value="${value.interval_seconds}" /></label></div><label class="local-source-choice"><input name="automatic" type="checkbox" ${value.automatic?'checked':''} /> 定时检查导出文件更新</label><label class="local-source-choice"><input name="consent" type="checkbox" required /> 我已获授权处理该账号群消息，并同意所选群正文发送给已配置的模型服务</label><p class="quiet-note">只读取用户提供的规范化 JSON。可先读取群目录并在「选择群聊」保存范围。首次未保存群范围时，同步包含文件中的全部群聊。每种来源保存一个文件与账号别名。账号别名用于隔离来源，同一账号继续使用原别名，切换账号时请填写不同别名。</p><p class="quiet-note" data-local-status="${type}">${e(statusText(snapshot,value))}</p><p role="status" data-local-feedback="${type}"></p><div class="account-actions"><button class="primary" type="submit">保存${labels[type]}配置</button><button class="secondary" type="button" data-local-catalog="${type}" ${value.configured?'':'disabled'}>读取群目录</button><button class="secondary" type="button" data-local-sync="${type}" ${value.configured?'':'disabled'}>同步一次</button><button class="secondary" type="button" data-local-stop="${type}" ${value.configured?'':'disabled'}>暂停自动同步并停止当前任务</button><button class="text-link" type="button" data-local-refresh="${type}">核查状态</button></div></form>`;
  }
  function statusText(snapshot,value){
   const automatic=value.automatic?`自动检查已开启，间隔 ${value.interval_seconds} 秒。`:'自动检查已暂停。';
   if(!snapshot)return automatic+' 正在核查任务…';
   const state={idle:'尚未同步',running:'同步运行中',succeeded:'最近同步已完成',failed:'最近同步未完成'}[snapshot.status]||'任务状态待核查';
-  return `${automatic} ${state}，读取 ${snapshot.sources_seen||0} 条来源，写入 ${snapshot.items_written||0} 项。${snapshot.error?.message||''}`;
+  const success=snapshot.last_success_at?Date.parse(snapshot.last_success_at):NaN;
+  const last=Number.isFinite(success)?` 最近成功时间 ${new Date(success).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}（北京时间）。`:'';
+  return `${automatic} ${state}，读取 ${snapshot.sources_seen||0} 条来源，写入 ${snapshot.items_written||0} 项。${last}${snapshot.error?.message||''}`;
  }
  async function refresh(type){
   if(!active||controller.signal.aborted||checking.get(type)===controller.signal)return;
@@ -65,7 +74,7 @@ export function createLocalSources({main,e,heading}){
    if(!active||signal.aborted)return;
    if(result.data_mode!=='real'||!Array.isArray(result.items)||result.items.length!==2||!result.items.every(validRecord)||new Set(result.items.map(value=>value.source_type)).size!==2)throw new Error('本机来源配置响应格式无效');
    records.clear();for(const value of result.items)records.set(value.source_type,value);
-   main.querySelector('.settings-section').innerHTML=`<p class="quiet-note">本页定时读取你提供的导出文件，文件更新后导入并提取。覆盖范围由导出内容决定；电脑休眠或服务停止期间暂停。</p>${result.items.map(formHTML).join('')}<a class="text-link" href="#settings/groups">选择要提取的群聊 ↗</a><details class="local-export-example"><summary>查看导出 JSON 格式</summary><pre>${e(JSON.stringify({messages:[{container_id:'group@chatroom',external_id:'stable-message-1',channel_label:'通知群',body_text:'讲座将于明天下午举行。',sent_at:'2026-12-17T10:00:00+08:00',links:[]}]},null,2))}</pre><p class="quiet-note">微信 container_id 使用 @chatroom 群标识，企业微信使用 R: 群标识。external_id 在重复导出时保持稳定，sent_at 填原始发送时间。图片 OCR 文字须带「本机识别，需人工核对」标记。</p></details>`;
+   main.querySelector('.settings-section').innerHTML=`<p class="quiet-note">本页定时读取你提供的导出文件，文件更新后导入并提取。覆盖范围由导出内容决定；电脑休眠或服务停止期间暂停。</p>${result.items.map(formHTML).join('')}<a class="text-link" href="#settings/groups">选择要提取的群聊 ↗</a><details class="local-export-example"><summary>查看导出 JSON 格式</summary><pre>${e(JSON.stringify({messages:[{container_id:'group@chatroom',external_id:'stable-message-1',channel_label:'通知群',body_text:'讲座将于明天下午举行。',sent_at:'2026-12-17T10:00:00+08:00',links:[]}]},null,2))}</pre><p class="quiet-note">微信 container_id 使用 @chatroom 群标识，企业微信使用 R: 群标识。external_id 在重复导出时保持稳定，sent_at 填原始发送时间。导出者须在图片 OCR 文字中保留「本机识别，需人工核对」标记，或在 coverage_note 中标记「本机 OCR 识别」。系统按标记提示人工复核，导出文字与标记准确性由使用者核对。</p></details>`;
    await poll();
   }catch(error){if(active&&!signal.aborted)main.querySelector('.settings-section').innerHTML=`<p role="alert" class="pt-error">${e(error.message)}</p><button class="secondary" data-local-reload>重新读取</button>`;}
  }
@@ -86,7 +95,7 @@ export function createLocalSources({main,e,heading}){
    await request('local-sources/'+type,'PUT',payload,signal);
    if(!active||signal.aborted)return;
    // Reread after a write, including an uncertain response, before another save.
-   await render();feedback(type,'配置已保存。可同步一次建立群目录，再调整所选群范围。');
+   await render();feedback(type,'配置已保存。可先读取群目录并保存所选群范围，再同步消息。');
   }catch(error){if(active&&!signal.aborted){await render();feedback(type,'保存结果需核查：'+error.message+'；已重新读取配置，请确认当前状态后操作。',true);}}
   finally{if(active&&!signal.aborted)lock(false);}
  },{signal:life.signal});
@@ -100,7 +109,8 @@ export function createLocalSources({main,e,heading}){
   try{
    if(button.hasAttribute('data-local-catalog')){
     const result=await request('local-sources/'+type+'/catalog','POST',{},signal);
-    if(active&&!signal.aborted)feedback(type,`已读取 ${result.groups} 个群。可先进入「选择群聊」保存范围，再同步或开启自动检查。`);
+    const summary=catalogSummary(result,type);
+    if(active&&!signal.aborted)feedback(type,summary);
    }else if(button.hasAttribute('data-local-stop')){
     await request('local-sources/'+type+'/stop','POST',{job_id:snapshots.get(type)?.job_id||null},signal);
     if(!active||signal.aborted)return;await render();feedback(type,'自动检查已暂停。当前任务将在文件读取或单条提取结束后停止，已完成结果保留。');
