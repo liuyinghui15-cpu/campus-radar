@@ -20,4 +20,11 @@
 
 这些检查覆盖前端流程。HTTPS 真机、真实 VAPID 投递、锁屏/离线、多设备和失效订阅的真实行为须由 A/B 按 [联调与试用清单](DELIVERY_TRIAL.md) 记录。本批不访问实际推送服务。
 
+## 2026-12-17｜桌面浏览器首轮真实联调
+
+- Windows 桌面 Edge 在隔离 fixture 后端完成通知授权和订阅，服务端记录一个 `active` 订阅，VAPID 配置来自本机 `backend/.env`，私钥未进入仓库或日志。
+- 测试提醒经真实 Push 服务接受，后端记录 `submitted`、`delivery_status=unknown`、`attempts=1`、无 `last_error`。
+- 用户在 Windows 通知中心看到“事项提醒”，点击后成功打开对应 BAYMUSE 事项详情页。
+- 本轮已验证授权、订阅、投递显示和点击路由。撤销订阅、锁屏/离线、多设备和失效订阅仍待记录。
+
 
