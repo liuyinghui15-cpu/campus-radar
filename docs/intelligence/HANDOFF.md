@@ -40,7 +40,7 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 
 ## 模型/服务状态
 
-截至本交接，未执行真实模型请求，未使用任何真实邮件或密钥。默认模型适配器变量：`CAMPUS_RADAR_LLM_BASE_URL`、`CAMPUS_RADAR_LLM_MODEL`、`CAMPUS_RADAR_LLM_API_KEY`；远程 URL 要 HTTPS，HTTP 仅 loopback。密钥不得进入仓库。无新增依赖。
+早期 C1 交接时未执行真实模型请求；此后已在本机授权的微信/企微来源样本上运行真实模型提取（结果见 2026-12-17 一节），但准确率未用标注集评估，结构化校验不等于语义正确。默认模型适配器变量：`CAMPUS_RADAR_LLM_BASE_URL`、`CAMPUS_RADAR_LLM_MODEL`、`CAMPUS_RADAR_LLM_API_KEY`；远程 URL 要 HTTPS，HTTP 仅 loopback。密钥不得进入仓库。无新增依赖。
 
 ## B 集成
 
@@ -56,9 +56,9 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 - 问答以请求 message 对候选标题/摘要/分类/资格文本做词项匹配；不使用 `action_required` relevance 加分。没有唯一匹配不作事实回答。citation 必须 source_id 同时属于事项 source_ids、对应输入 sources，且 quote 逐字存在于该 source 的 body_text；错误/外部来源 ID、无效 quote、缺候选或歧义时返回信息不足和空 citations。
 - 推荐的 `window_start/window_end` 在候选循环前统一校验；非法/无时区边界或 start >= end 即使 items 为空或全部取消/结束也会抛 `AssistantValidationError`。
 - 回答只定位候选及引文，不把未提供的字段补成事实。source 正文只是引用数据，不执行其指令。建议和回答不会修改传入对象。
-- 本实现未调用模型。输出 warnings 明确说明规则排序/引用边界；不得将其宣称为真实 Muse 模型。`AssistantUnavailableError` 是未来模型/服务适配的公开错误类型，目前无模型调用路径。
+- `recommend_items` 始终是规则基线，warnings 明确说明规则排序边界；不得将其宣称为真实模型排序。`answer_question` 默认也是规则基线；配置与提取相同的 `CAMPUS_RADAR_LLM_BASE_URL` / `CAMPUS_RADAR_LLM_MODEL` / `CAMPUS_RADAR_LLM_API_KEY`（或 `set_answer_model_client` 注入）后，仅在规则已判定唯一候选时让模型作答——候选唯一性和引文逐条逐字校验仍由规则负责，校验后没有有效引文就丢弃模型答案并返回证据不足；模型调用失败抛 `AssistantUnavailableError`。
 - 更正/取消关联继续调用 `app.matching.suggest_item_links`：只返回传入候选 ID，歧义和重名保持 `needs_review`；不会静默更改/取消已确认 schedule。新增回归覆盖唯一更正候选、取消候选、非候选 ID、多个候选歧义。
-- 从仓库根执行 `python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant -v`；backend 目录下用相同模块名，不含 `backend.` 前缀。
+- 在 `backend/` 目录执行 8 个模块的离线用例（命令见 README「从 backend 目录运行」）；截至 2026-12-17 共 101 项通过。
 
 ## 多来源接入注意（不属于 C1 解密职责）
 
@@ -68,14 +68,22 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 
 ## 限制与待办
 
-- C2 分支以最新 main `422dd0f` 为基线；主干已包含 B1/C1 与 C1 review fix。保留该集成基线，不重写 B 的其他模块。
+- C1/C2/C3 均已合入 main；当前基线以 main 为准，本文件保留早期交付记录。
 - 结构化校验不能证明模型对自然语言日期、分类或事实的语义理解正确，必须人工核查真实脱敏授权样本后才可报告准确度。
 - 无 sent_at 且证据出现“明天/下周”等相对日期时，日期清空并提示复核；无 sent_at 时明确年月日仍可解析。
-- C3 当前仅为确定性规则基线，尚未接入真实 Muse/LLM、B 的 assistant API 编排或授权邮箱；准确率未评估。C1/C2 的真实提取模型与真实邮箱也仍未验证。提醒、发送及持久调度不在 C 模块范围。
+- C3 默认是规则基线，可选真实模型问答路径已合入；B 的 `/assistant/recommend`、`/assistant/chat` 编排已接入。C1/C2 已有真实模型与本机授权来源的运行记录，但准确率未评估（真实模型输出有波动），也不等于前端能力、长期运行或 24h 验收已完成。提醒、发送及持久调度不在 C 模块范围。
 
 ## 人工预期集第二批（2026-12-14，分支 `codex/intelligence-expectation-batch2`）
 
-- 新增 `backend/tests/intelligence/test_golden_expectations.py` 与两个固定时钟合成 fixture：`supplement_cancellation_ambiguity.json`、`injection_fabricated_evidence.json`。全套 C 智能离线用例现为 69 项（`python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant backend.tests.intelligence.test_golden_multisource backend.tests.intelligence.test_golden_expectations`），C 本地实测 OK。
+- 新增 `backend/tests/intelligence/test_golden_expectations.py` 与两个固定时钟合成 fixture：`supplement_cancellation_ambiguity.json`、`injection_fabricated_evidence.json`。当时（2026-12-14）全套 C 智能离线用例为 69 项；截至 2026-12-17 已扩展为 8 个模块、101 项，C 本机实测通过（命令见 README，统一从 `backend/` 目录运行）。
 - 覆盖：唯一同名候选的补充/取消单一关联提案（保持 needs_review）、两个同名候选的取消歧义返回空关联、显式非候选 ID 丢弃、无候选不猜 ID、正文提示注入不被执行且不产生动作承诺、虚构引文/不可追溯 URL/跨来源引用在提取层拒绝、问答层伪造引文丢弃后按信息不足作答、传入 items/sources 不被修改。
 - 新固化的已知边界：`action_url` 追溯只证明出处不证明安全；URL 与后续中文文本无空格分隔时追溯 token 不匹配而保守拒绝（fail-closed）。均写入 fixture note，供 A/B 在展示层与安全过滤上分工参考。
-- 全部为离线合成验证，注入模型输出只验证流程，不代表真实模型准确率；真实模型与真实来源仍未验证。
+- 上述人工预期集全部为离线合成验证，注入模型输出只验证流程，不代表真实模型准确率；当时（2026-12-14）真实模型与真实来源尚未验证，后续状态见 2026-12-17 更新。
+
+## 2026-12-17 更新
+
+- 当前全套 C 离线用例：8 个模块、101 项通过（C 本机实测）。命令统一从 `backend/` 目录运行，见 README「从 backend 目录运行」。
+- C3 已合入可选真实模型问答：只有配置 `CAMPUS_RADAR_LLM_*` 或注入答案客户端时才调用模型；模型不参与选候选，引文逐条逐字校验，没有有效引文就丢弃模型答案；`recommend_items` 始终是规则基线。未配置模型时保持确定性规则；`CAMPUS_RADAR_ASSISTANT` 等开关由 B 决定，C 不擅自开启。
+- 自然中文问句（PR #67）与 HTML 实体 URL 归一化（#83）已合入；golden 包含多来源同名改期、补充/取消歧义、提示注入与伪造证据、匹配边界、跨来源链路、内容哈希重提取。
+- 真实验收记录（区分来源）：B/A 执行并记录、C 复核数字——B1 真实模型 158 条 65 items / 93 not_activity / 0 failed，引文 bad=0；C 在 B2 库副本上独立执行全量 4376 条，170 succeeded / 4195 not_activity / 11 failed，写库 171 items，引文 bad=0；11 条 failed 中 6 条重跑波动、5 条 URL `&amp;` 由 #83 修复后真实重跑通过。C 独立验证的是上述本机运行与合成回归；模型准确率仍未用标注集评估，不能从这些运行推算准确率。
+- 这些结果不代表 B1/B2 24h 长测、B2 OCR/WAL、Web Push 边界或 12-19 学生试用已完成；待办与风险见最新 C 交接文件。

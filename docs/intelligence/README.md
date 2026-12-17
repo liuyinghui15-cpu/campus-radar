@@ -1,12 +1,12 @@
 # 智能模块（C1/C2/C3）
 
-C1 提供同步事项提取；C2 提供确定性时间/资格分析与关联候选；C3 提供候选限定的推荐和证据定位问答。均为纯输入输出，不访问数据库、不登录任何校园来源、不发送提醒。当前 C3 是透明的确定性本地规则基线，不调用模型，也不声称具备模型问答能力。
+C1 提供同步事项提取；C2 提供确定性时间/资格分析与关联候选；C3 提供候选限定的推荐和证据定位问答。均为纯输入输出，不访问数据库、不登录任何校园来源、不发送提醒。C3 默认是透明的确定性本地规则基线；只有配置 `CAMPUS_RADAR_LLM_*` 或注入答案客户端时，才会在规则已判定唯一候选后让模型作答（见「可选真实模型路径」）。`recommend_items` 始终只用规则基线。
 
 ## 环境与配置
 
 - Python 3.11+。
 - 代码与离线测试只使用 Python 标准库，不需新增依赖。
-- 未配置模型时，调用会明确抛 `ExtractionUnavailableError`，不会伪造空结果。
+- 提取未配置模型时，调用会明确抛 `ExtractionUnavailableError`，不会伪造空结果；问答未配置模型时按 C3 规则基线作答。
 - 可用 `set_model_client(callable)` 注入同步函数，接受 prompt 并返回 JSON 字符串或 Python dict，适合离线测试与后续统一模型服务适配。
 - 默认适配器支持 OpenAI-compatible Chat Completions，需由 B 在统一后端配置中管理：
   - `CAMPUS_RADAR_LLM_BASE_URL`：服务 base URL；远端必须 HTTPS，本机 loopback 可 HTTP。可填写服务 base URL 或完整 `/chat/completions` 地址。
@@ -50,7 +50,7 @@ answer = answer_question({"message": "讲座什么时候举办？"}, candidate_i
 
 ## 固定时钟多来源人工预期
 
-`backend/tests/intelligence/multisource_same_title_reschedule.json` 是全合成 golden case：同名事项分别来自 email 与 wecom、时间不同；一条更正把 12 月 16 日场次改到 12 月 18 日，12 月 23 日场次明确不变。`clock` 与 source `sent_at` 固定，人工预期记录唯一目标和未变事项。因当前 C 关联器仅凭唯一标准化标题自动提出关联，两个同名候选时预期必须返回空 `related_item_ids` + `needs_review`，不能猜错目标或改动任一候选；这不是存储测试，持久化/用户确认由 B 负责。运行 `python -m unittest backend.tests.intelligence.test_golden_multisource -v`。模型输出为注入夹具，只验证字段/证据/歧义处理，不代表模型识别准确率。
+`backend/tests/intelligence/multisource_same_title_reschedule.json` 是全合成 golden case：同名事项分别来自 email 与 wecom、时间不同；一条更正把 12 月 16 日场次改到 12 月 18 日，12 月 23 日场次明确不变。`clock` 与 source `sent_at` 固定，人工预期记录唯一目标和未变事项。因当前 C 关联器仅凭唯一标准化标题自动提出关联，两个同名候选时预期必须返回空 `related_item_ids` + `needs_review`，不能猜错目标或改动任一候选；这不是存储测试，持久化/用户确认由 B 负责。在 `backend/` 目录运行 `python -m unittest tests.intelligence.test_golden_multisource -v`。模型输出为注入夹具，只验证字段/证据/歧义处理，不代表模型识别准确率。
 
 这些函数不取代 B 的 capability/API 编排：由 B 负责限制传入候选数和来源范围，并在对外 API 返回中附加 `data_mode`。
 
@@ -59,7 +59,7 @@ answer = answer_question({"message": "讲座什么时候举办？"}, candidate_i
 - `backend/tests/intelligence/supplement_cancellation_ambiguity.json`：同名候选下的补充与取消。唯一同名候选时，补充（supplement）与取消（cancellation）草稿可提出单一候选关联提案，仍是 `needs_review`；两个同名候选的取消必须返回空 `related_item_ids` 并保持 `needs_review`，不得猜测目标；显式提供非候选 ID 会被丢弃；无候选时不猜测系统 ID。补充草稿的模型输出不得自行猜 `related_item_ids`（提取层强制为空），关联由 matching 阶段补充。C 不修改任何候选；持久化与用户确认后的应用由 B 负责。与 `multisource_same_title_reschedule.json` 的同名更正场景互为补充。
 - `backend/tests/intelligence/injection_fabricated_evidence.json`：提示注入与伪造证据。来源正文中的指令性文字只是待分析数据：问答把含指令措辞的消息当普通问题做词项匹配，因两个候选平局而拒答，不产生任何动作承诺，answer 不含"已完成/已报名/已取消"等执行性表述。虚构引文（quote 不在正文）、不可追溯 URL、跨来源引用在提取层抛 `ExtractionValidationError`；问答层只接受逐字存在于所提供来源正文、且 `source_id` 属于该事项 `source_ids` 的引文，伪造引文被丢弃后按信息不足作答，不落到错误候选；传入 items/sources 不被修改。
 - 已知边界（固化在 fixture note 中）：`action_url` 的 URL 追溯只验证出处（在正文或 `links` 中），不验证安全性；正文中的恶意 URL 若被模型选为 `action_url` 会通过追溯校验，安全过滤属于调用方与展示层。另外 URL 与后续文本无空格分隔时追溯 token 不匹配，`extract_items` 会保守拒绝（fail-closed，不误放行）。
-- 运行 `python -m unittest backend.tests.intelligence.test_golden_expectations -v`，或把该模块加入上方的全套命令。全部输入为合成数据，`clock` 与 `sent_at` 固定；注入模型输出只验证流程与校验路径，不代表真实模型准确率。
+- 在 `backend/` 目录运行 `python -m unittest tests.intelligence.test_golden_expectations -v`，或把该模块加入下方的 8 模块全套命令。全部输入为合成数据，`clock` 与 `sent_at` 固定；注入模型输出只验证流程与校验路径，不代表真实模型准确率。
 
 ## API
 
@@ -88,19 +88,14 @@ finally:
 
 ## 从 backend 目录运行
 
-从仓库根目录运行全套 C1/C2/C3 智能离线用例：
+C1/C2/C3 的离线用例统一从 `backend/` 目录运行（新增模块直接 `import app`，从仓库根目录运行会报 `No module named 'app'`）：
 
 ```powershell
-python -m unittest backend.tests.intelligence.test_extraction backend.tests.intelligence.test_matching backend.tests.intelligence.test_assistant backend.tests.intelligence.test_golden_multisource backend.tests.intelligence.test_golden_expectations -v
+cd backend
+python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant tests.intelligence.test_golden_multisource tests.intelligence.test_golden_expectations tests.intelligence.test_matching_edges tests.intelligence.test_cross_source tests.intelligence.test_content_hash_regolden -v
 ```
 
-也可进入 `backend/` 目录运行：
-
-```powershell
-python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant tests.intelligence.test_golden_multisource tests.intelligence.test_golden_expectations -v
-```
-
-再按 B 的开发依赖运行 `python -m pytest -q`。
+截至 2026-12-17，以上 8 个模块共 101 项离线用例通过，C 已在本机实测（只用 Python 标准库，不需要 pytest）。后端全量 pytest 按 B 的开发依赖运行，使用 `backend/.venv` 中的 Python。
 
 ## 数据与安全边界
 
@@ -109,4 +104,4 @@ python -m unittest tests.intelligence.test_extraction tests.intelligence.test_ma
 - URL 必须是 http(s)，并能在原文正文或 `links` 中找到。
 - 时间必须带时区，规范化到 Asia/Shanghai；start/end/due 独立。活动缺开始时间、变更候选未关联时强制 needs_review；end 早于 start 会拒绝。
 - 含相对日期且没有 `sent_at` 参照时，关联日期字段留空并要求复核。
-- 这是确定性的结构和溯源验证，不等于模型事实正确；真实模型准确度尚未实测。
+- 这是确定性的结构和溯源验证，不等于模型事实正确。真实模型可选路径已在本机授权的来源样本上运行过（抽样与全量结果见交接文档），但没有标注集准确率评估，也不代表前端能力或长期运行已验证。
