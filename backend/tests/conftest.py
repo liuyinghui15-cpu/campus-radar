@@ -27,6 +27,21 @@ def _clean_extractor():
 
 
 @pytest.fixture(autouse=True)
+def _clean_smtp_env(monkeypatch):
+    # Local mailbox configuration must not enable a real sender in tests.
+    for name in (
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_USER",
+        "SMTP_PASSWORD",
+        "SMTP_FROM",
+        "SMTP_TO",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clean_web_push_env(monkeypatch):
     # Local VAPID configuration must not make capability tests depend on .env.
     for name in (
