@@ -95,6 +95,7 @@ python -m app.wecom_local sync --config C:\path\to\wecom_config.json
 python -m app.wecom_local sync --config C:\path\to\wecom_config.json --extract
 ```
 
+- CLI 的 `--extract` 默认最多处理 100000 个 pending 来源（`--extract-limit` 可调；Python `process_pending` 默认仍是 200）。这是手动步骤，不会自动接入常驻同步；B1 的 158 条和 B2 的 4376 条都可一次覆盖。
 - 配置固定 `account_dir`、`expected_self_id`、`expected_corp_id`、`expected_corp_name`；`groups_only` 必须为 `true`，`allowed_conversations` 为空表示该账号全部 `R:` 群，非空时只读列出的 `R:` 群；`lookback_hours` 默认 72，范围 1–720。`poster_ocr_conversations` 为空关闭图片 OCR，`["*"]` 表示允许的 `R:` 群；OCR 只调用本机 Windows.Media.Ocr（`app/wecom_ocr.ps1`），不联网取图。
 - 来源契约：`source_type=wecom`、`account=wecom-local`、`folder=群会话 ID`、`external_id=消息稳定 ID`（服务端 ID 或表名+消息 ID）、`channel_label=群名`、`subject=""`、`body_text=文本正文`；图片消息只有在本机 OCR 有文字时入库，正文带「本机识别，需人工核对」标注；图片/语音/文件/卡片等无法识别的消息跳过并在 CLI 的统计中计数，`coverage_note` 明示媒体限制、回看窗口和密钥不落盘。重复同步由统一存储幂等去重，内容变化才重置 pending。
 - 授权口径（2026-12-16 覃确认）：固定大湾区大学账号、全部 `R:` 群；私聊、智能助手、`O:` 应用不读；群聊原文可进入 DeepSeek 上下文用于提取/assistant。参考实现许可证沿用待办项目审阅结论；算法来源见 `app/wecom_local.py` 文档注释。
@@ -115,6 +116,7 @@ python -m app.wechat_local sync --config C:\path\to\wechat_config.json
 python -m app.wechat_local sync --config C:\path\to\wechat_config.json --extract
 ```
 
+- CLI 的 `--extract` 默认最多处理 100000 个 pending 来源（`--extract-limit` 可调；Python `process_pending` 默认仍是 200）；B2 的 4376 条全量提取不会停在 200，但属于手动步骤，不会自动接入常驻同步。
 - 配置：`wechat_dir`（`xwechat_files/<wxid>/db_storage`）、`self_wxid`、`lookback_hours`（默认 72，1–720）、`poster_ocr_conversations`（默认 `["*"]` 所有群；空关闭）、`node`（Node 22+，用于解码 zstd 正文）。没有群白名单：按覃确认读取全部群；私聊/其他账号排除；`self_wxid` 必须匹配账号目录名。
 - SQLCipher4 解密：`verify_enc_key`、逐页 AES-256-CBC 解密、临时副本 SQLite `integrity_check`；原库不改；解密输出只在临时目录并在同步结束删除。密钥扫描失败时拒绝运行，不能再靠 DSH Python fallback。当前还读取稳定 DB + `-wal` 快照，校验标准 WAL 头/帧校验和，只合并已提交帧后再解密；合成测试覆盖提交前缀/坏校验和，真实 WeChat WAL（preallocated/stale 帧、与 P2 数据差）仍待覃环境验收，不能写成已完成。
 - 来源契约：`source_type=wechat`、`account=wechat-local`、`folder=群 @chatroom`、`external_id=<群>:<local_id>`、`channel_label=群名`、`subject=""`、`body_text=文本/占位/OCR`；文本类型 1 解析，`49` 应用消息解析为描述/占位，图片 XML 同时支持 `<md5>`/`<hdmd5>` 标签及 `md5="..."`/`hdmd5="..."` 属性；图片在本机授权缓存命中并通过 Windows.Media.Ocr 时写入「本机识别，需人工核对」，未命中/OCR 失败为占位；语音/视频/表情/文件/卡片等为明确占位并写入 `coverage_note`；`sent_at` 用 Asia/Shanghai ISO；重复同步幂等，正文变化才重置 pending。

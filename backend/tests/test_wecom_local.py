@@ -438,7 +438,7 @@ def test_config_rejects_private_chats_disabled_and_invalid_scope():
         config_from_dict({**base, "allowed_conversations": ["S:private"]})
 
 
-def test_sync_local_uses_temporary_snapshot_and_requires_real_mode(tmp_path):
+def test_sync_local_uses_temporary_snapshot_and_requires_real_mode(tmp_path, monkeypatch):
     from dataclasses import replace
     import shutil
 
@@ -471,6 +471,20 @@ def test_sync_local_uses_temporary_snapshot_and_requires_real_mode(tmp_path):
         assert all(row["extract_status"] == "pending" for row in rows)
     finally:
         connection.close()
+    calls: list[int] = []
+    monkeypatch.setattr(
+        "app.sync.process_pending",
+        lambda conn, limit=200: calls.append(limit) or (0, 0),
+    )
+    sync_local(
+        config,
+        settings,
+        snapshot_fn=fake_snapshot,
+        extract=True,
+        extract_limit=123,
+        now=datetime.fromtimestamp(BASE_TS + 10, SHANGHAI),
+    )
+    assert calls == [123]
     with pytest.raises(WeComSourceError, match="real"):
         sync_local(
             config,

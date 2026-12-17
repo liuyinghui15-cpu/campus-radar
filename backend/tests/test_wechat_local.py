@@ -366,6 +366,20 @@ def test_sync_local_uses_injected_keys_and_requires_real_mode(tmp_path, monkeypa
         assert {row["folder"] for row in rows} == {GROUP1, GROUP2}
     finally:
         connection.close()
+    calls: list[int] = []
+    monkeypatch.setattr(
+        "app.sync.process_pending",
+        lambda conn, limit=200: calls.append(limit) or (0, 0),
+    )
+    sync_local(
+        config,
+        settings,
+        keys=keys,
+        extract=True,
+        extract_limit=123,
+        now=datetime.fromtimestamp(BASE_TS + 10, SHANGHAI),
+    )
+    assert calls == [123]
     with pytest.raises(WeChatSourceError, match="real"):
         sync_local(
             config,
