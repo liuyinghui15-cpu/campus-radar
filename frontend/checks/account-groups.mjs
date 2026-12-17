@@ -37,9 +37,11 @@ try{
  assert.equal(await page.locator('input[name=MAIL_PASSWORD]').inputValue(),'');
  assert.match(await page.locator('input[name=MAIL_PASSWORD]').getAttribute('placeholder'),/已保存/);
  await page.locator('input[name=CAMPUS_RADAR_LLM_API_KEY]').fill('synthetic-new-key');
+ await page.locator('select[name=CAMPUS_RADAR_ASSISTANT]').selectOption('on');
  await page.getByRole('button',{name:'保存配置',exact:true}).click();
  await page.getByText('配置已保存，当前服务已加载。可继续验证连接。').waitFor();
  assert.equal(writes.find(write=>write.path==='/api/account/config').body.CAMPUS_RADAR_LLM_API_KEY,'synthetic-new-key');
+ assert.equal(writes.find(write=>write.path==='/api/account/config').body.CAMPUS_RADAR_ASSISTANT,'on');
  await page.getByRole('button',{name:'验证邮箱',exact:true}).click();
  await page.getByText('合成连接验证通过').waitFor();
  await page.locator('.settings-menu a[href="#settings/groups"]').click();

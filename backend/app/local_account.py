@@ -26,7 +26,7 @@ CONFIG_KEYS = {
     "MAIL_ADDRESS", "MAIL_PASSWORD", "MAIL_IMAP_HOST", "MAIL_IMAP_PORT", "MAIL_FOLDER",
     "MAIL_LOOKBACK_DAYS", "MAIL_MAX_MESSAGES", "SMTP_HOST", "SMTP_PORT", "SMTP_USER",
     "SMTP_PASSWORD", "SMTP_FROM", "SMTP_TO", "CAMPUS_RADAR_LLM_BASE_URL",
-    "CAMPUS_RADAR_LLM_MODEL", "CAMPUS_RADAR_LLM_API_KEY", "CAMPUS_RADAR_WEBSITE_URLS",
+    "CAMPUS_RADAR_LLM_MODEL", "CAMPUS_RADAR_LLM_API_KEY", "CAMPUS_RADAR_WEBSITE_URLS", "CAMPUS_RADAR_ASSISTANT",
 }
 
 
@@ -171,6 +171,8 @@ def save_config(request: Request, payload: dict):
         if key in SECRET_KEYS and not value:
             continue
         value = value.strip()
+        if key == "CAMPUS_RADAR_ASSISTANT" and value not in {"on", "off"}:
+            raise _error(422, "助理开关需要选择开启或关闭")
         if key.endswith("_PORT") or key in {"MAIL_LOOKBACK_DAYS", "MAIL_MAX_MESSAGES"}:
             upper = 65535 if key.endswith("_PORT") else 1000
             if not value.isdigit() or not 1 <= int(value) <= upper:
@@ -198,7 +200,7 @@ def save_config(request: Request, payload: dict):
         try:
             previous = request.app.state.settings
             settings = replace(load_settings(previous.db_path), mode=previous.mode, demo_reference_at=previous.demo_reference_at,
-                               assistant_enabled=previous.assistant_enabled, dispatch_seconds=previous.dispatch_seconds,
+                               assistant_enabled=values.get("CAMPUS_RADAR_ASSISTANT", "on" if previous.assistant_enabled else "off") == "on", dispatch_seconds=previous.dispatch_seconds,
                                sync_seconds=previous.sync_seconds, api_host=previous.api_host, api_port=previous.api_port)
             _atomic_write(target, content)
         except Exception:
