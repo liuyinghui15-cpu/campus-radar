@@ -30,6 +30,7 @@ def capabilities(settings: Settings) -> dict:
     features["source_details"] = "ready"
     from .web_push import push_ready
 
+    features["email_push"] = "ready" if settings.email_ready() else "unavailable"
     features["web_push"] = "ready" if push_ready(settings) else "unavailable"
     # The website adapter is ready only when local public URLs are configured;
     # wecom/wechat still have no adapter. Never claim readiness without config.
