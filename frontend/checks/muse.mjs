@@ -55,6 +55,31 @@ async function ask(page,text='活动几点开始？'){
 }
 async function settled(page){await page.waitForFunction(()=>document.querySelector('#muse-api-form button')?.disabled===false);}
 try{
+ await scenario({},async(page,state)=>{
+  await page.locator('[data-muse-prompt]').click();await settled(page);
+  assert.deepEqual(state.posts,[{path:'/api/assistant/recommend',body:{query:'查看值得关注的事项',window_start:null,window_end:null,max_results:5}}]);
+  assert.equal(await page.locator('[data-muse-mode=recommend]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('.candidate').count(),1);
+  assert.doesNotMatch(await page.locator('.conversation').innerText(),/本周/);
+ });results.push('The recommendation shortcut explicitly selects the recommendation endpoint and labels its actual scope');
+ await scenario({features:{items:'ready',schedule:'ready',chat:'unavailable',recommend:'ready'}},async(page,state)=>{
+  assert.equal(await page.locator('#chat-input').isDisabled(),true);
+  assert.equal(await page.locator('[data-muse-prompt]').isEnabled(),true);
+  await page.locator('[data-muse-prompt]').click();await settled(page);
+  assert.equal(state.posts[0].path,'/api/assistant/recommend');
+ });results.push('A ready recommendation shortcut works independently of unavailable chat');
+ await scenario({features:{items:'ready',schedule:'ready',chat:'ready',recommend:'unavailable'}},async(page,state)=>{
+  await page.waitForFunction(()=>document.querySelector('#chat-input')?.disabled===false);
+  assert.equal(await page.locator('[data-muse-prompt]').isDisabled(),true);
+  assert.equal(state.posts.length,0);
+ });results.push('Recommendation shortcuts obey recommendation capability even when chat is ready');
+ await scenario({citations:[],suggestions:[],answer:'UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE'},async(page,state)=>{
+  await ask(page,'看看本周值得关注的事项');await settled(page);
+  assert.doesNotMatch(await page.locator('.chat-message.assistant').innerText(),/UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE/);
+  await page.locator('[data-muse-prompt]').click();await settled(page);
+  assert.deepEqual(state.posts.map(post=>post.path),['/api/assistant/chat','/api/assistant/recommend']);
+  assert.equal(await page.locator('[data-muse-mode=recommend]').getAttribute('aria-pressed'),'true');
+ });results.push('An uncited broad chat reply offers an explicit recommendation recovery without exposing its answer');
  await scenario({features:{items:'not_implemented',chat:'not_implemented',recommend:'unavailable'}},async(page,state)=>{
   assert.equal(await page.locator('#chat-input').isDisabled(),true);
   assert.match(await page.locator('.composer').innerText(),/尚未开放/);
