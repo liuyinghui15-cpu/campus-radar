@@ -81,44 +81,44 @@ def upsert_source_message(
         subject=subject, sent_at=sent_at, received_at=received_at,
         body_text=body_text, links=data["links"], channel_label=channel_label,
     )
-    conn.execute(
-        """
-        INSERT INTO sources (source_id, account, folder, uidvalidity, uid, source_type,
-                             external_id, channel_label, subject, sent_at, received_at,
-                             synced_at, body_text, links_json, coverage_note, content_hash,
-                             imported_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (source_type, account, folder, external_id) DO UPDATE SET
-            channel_label = excluded.channel_label,
-            subject = excluded.subject,
-            sent_at = excluded.sent_at,
-            received_at = excluded.received_at,
-            synced_at = excluded.synced_at,
-            body_text = excluded.body_text,
-            links_json = excluded.links_json,
-            coverage_note = excluded.coverage_note,
-            extract_status = CASE WHEN sources.content_hash IS NOT excluded.content_hash
-                                  THEN 'pending' ELSE sources.extract_status END,
-            extract_error = CASE WHEN sources.content_hash IS NOT excluded.content_hash
-                                 THEN NULL ELSE sources.extract_error END,
-            extracted_at = CASE WHEN sources.content_hash IS NOT excluded.content_hash
-                                THEN NULL ELSE sources.extracted_at END,
-            content_hash = excluded.content_hash
-        """,
-        (
-            source_id, account, folder, uidvalidity, uid, source_type, external_id,
-            channel_label, subject, sent_at, received_at, synced_at, body_text,
-            json.dumps(data["links"], ensure_ascii=False), coverage_note, digest,
-            utc_now_iso(),
-        ),
-    )
-    if attachments is not None:
-        conn.execute("DELETE FROM mail_attachments WHERE source_id=?", (source_id,))
-        conn.executemany(
-            "INSERT INTO mail_attachments(source_id,attachment_id,metadata_json) VALUES (?,?,?)",
-            [(source_id, value["id"], json.dumps(value, ensure_ascii=False)) for value in attachments],
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO sources (source_id, account, folder, uidvalidity, uid, source_type,
+                                 external_id, channel_label, subject, sent_at, received_at,
+                                 synced_at, body_text, links_json, coverage_note, content_hash,
+                                 imported_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (source_type, account, folder, external_id) DO UPDATE SET
+                channel_label = excluded.channel_label,
+                subject = excluded.subject,
+                sent_at = excluded.sent_at,
+                received_at = excluded.received_at,
+                synced_at = excluded.synced_at,
+                body_text = excluded.body_text,
+                links_json = excluded.links_json,
+                coverage_note = excluded.coverage_note,
+                extract_status = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                      THEN 'pending' ELSE sources.extract_status END,
+                extract_error = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                     THEN NULL ELSE sources.extract_error END,
+                extracted_at = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                    THEN NULL ELSE sources.extracted_at END,
+                content_hash = excluded.content_hash
+            """,
+            (
+                source_id, account, folder, uidvalidity, uid, source_type, external_id,
+                channel_label, subject, sent_at, received_at, synced_at, body_text,
+                json.dumps(data["links"], ensure_ascii=False), coverage_note, digest,
+                utc_now_iso(),
+            ),
         )
-    conn.commit()
+        if attachments is not None:
+            conn.execute("DELETE FROM mail_attachments WHERE source_id=?", (source_id,))
+            conn.executemany(
+                "INSERT INTO mail_attachments(source_id,attachment_id,metadata_json) VALUES (?,?,?)",
+                [(source_id, value["id"], json.dumps(value, ensure_ascii=False)) for value in attachments],
+            )
     row = conn.execute("SELECT * FROM sources WHERE source_id = ?", (source_id,)).fetchone()
     assert row is not None
     return row

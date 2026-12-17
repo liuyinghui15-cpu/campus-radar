@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import sqlite3
 import zipfile
 from email.message import EmailMessage
 
@@ -168,6 +169,18 @@ def test_attachment_metadata_saved_with_source_and_exposed(real_client):
     assert response['attachments'][0]['status'] == 'parsed'
     assert '合成附件正文' in response['body_text']
     conn.close()
+
+
+def test_failed_attachment_write_rolls_back_source(db_conn):
+    args = dict(account='synthetic', folder='INBOX', uidvalidity=1, uid=1, subject='合成附件',
+                sent_at=None, received_at=None, links=[])
+    row = upsert_source(db_conn, **args, body_text='old body', attachments=[])
+    duplicate = {'id': 'same', 'name': 'synthetic.txt', 'segments': []}
+    with pytest.raises(sqlite3.IntegrityError):
+        upsert_source(db_conn, **args, body_text='new body', attachments=[duplicate, duplicate])
+    db_conn.commit()
+    assert db_conn.execute('SELECT body_text FROM sources WHERE source_id=?', (row['source_id'],)).fetchone()[0] == 'old body'
+    assert db_conn.execute('SELECT COUNT(*) FROM mail_attachments').fetchone()[0] == 0
 
 
 def test_group_selection_applies_to_pending_and_new_groups(db_conn):
