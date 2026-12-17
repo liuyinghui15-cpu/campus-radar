@@ -1,5 +1,13 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-17｜B2 WAL 标准帧合并（代码 + 合成测试；真实 WeChat WAL 仍未验收）
+
+- `app/wechat_local.py` 的 `decrypt_database` 现在读取稳定的 DB + `-wal` 快照，按标准 SQLite/ SQLCipher4 WAL 头与帧校验和解析，只合并已提交帧，再用相同 SQLCipher4 页密钥解密并做 SQLite `integrity_check`；原库不改、密钥不落盘、临时副本仍清理。新增 `wal_frames`/`wal_checksum`/`stable_encrypted_snapshot` 及 B2 测试。
+- 真实客户端曾观察到 message/session WAL 存在当前世代帧；用本分支在管理员 PowerShell 跑真实 B2 sync 成功、3 库 integrity ok。但同一时段 base-only 同步与 WAL 分支得到相同 3736 个来源，**尚未证明真实帧实际改变了数据**；真实 WeChat WAL 兼容性、preallocated/stale 帧语义和与 P2 4376 的差异仍待覃环境逐项验收，不能写成 WAL 已完成。
+- 测试：`tests/test_wechat_local.py` 新增 WAL 提交前缀/校验和测试；全量 `pytest -q`（fixture）→ **326 passed, 1 warning, 5 subtests passed**。
+
+---
+
 ## 2026-12-16｜B2 微信个人号真实 P2 首轮 + C 抽样提取（覃管理员 PowerShell，B 记录）
 
 - 执行：覃管理员 PowerShell 跑 B2 P2；B 未直接读取真实微信数据。密钥扫描找到 **5 个 Weixin PID、20/20 salt 匹配**。
