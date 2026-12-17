@@ -78,5 +78,5 @@ def test_notification_centre_round_trip(client):
 def test_capabilities_advertise_notifications_only(client):
     features = client.get("/api/capabilities").json()["features"]
     assert features["notifications"] == "ready"
-    assert features["email_push"] == "not_implemented"
+    assert features["email_push"] == "unavailable"
     assert features["web_push"] == "unavailable"
