@@ -82,6 +82,10 @@ def _sync_status_payload(
     # which used to be reported as failed with no recorded error code
     # (synthesised as SYNC_FAILED).
     run = latest_run(conn) if connection_id is None else latest_run(conn, connection_id)
+    if connection_id is not None and connection_id.endswith("-file"):
+        from .local_sources import current_run
+
+        run = current_run(conn, connection_id.removesuffix("-file"))
     running = run if run is not None and run["status"] == "running" else None
     if running is not None:
         status = "running"
@@ -103,18 +107,22 @@ def _sync_status_payload(
             reason_connection = run["connection_id"]
         except (KeyError, IndexError):
             pass
+    success = last_success_at(conn) if connection_id is None else last_success_at(conn, connection_id)
+    if connection_id is not None and connection_id.endswith("-file"):
+        from .local_sources import current_success
+
+        success = current_success(conn, connection_id.removesuffix("-file"))
     return {
         "status": status,
-        "last_success_at": (
-            last_success_at(conn) if connection_id is None
-            else last_success_at(conn, connection_id)
-        ),
+        "last_success_at": success,
         "pending_count": pending_count(conn),
         "error": error,
         "mode": settings.mode,
         "demo_reference_at": settings.demo_reference_at,
         "job_id": running["id"] if running is not None else (run["id"] if run else None),
         "connection_id": reason_connection,
+        "sources_seen": dict(run).get("sources_seen", 0) if run else 0,
+        "items_written": dict(run).get("events_written", 0) if run else 0,
     }
 
 
@@ -485,6 +493,11 @@ def trigger_sync(request: Request, payload: dict | None = None) -> dict:
         if not isinstance(connection_id, str) or not connection_id.strip():
             raise api_error(422, "INVALID_SYNC_REQUEST", "connection_id must be a nonempty string")
     try:
+        if connection_id.endswith("-file"):
+            from .local_account import check_local_request, require_owner
+
+            check_local_request(request)
+            require_owner(request)
         job_id = start_sync(settings, connection_id)
     except SyncConnectionNotFound as exc:
         raise api_error(404, exc.code, str(exc)) from exc

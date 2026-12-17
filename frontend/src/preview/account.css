@@ -2,6 +2,7 @@
 .account-entry{width:min(100%,420px);margin:11vh auto 40px;padding:28px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
 .account-entry h1{font-size:25px;letter-spacing:-.04em;margin:12px 0}.account-description{font-size:13px;color:var(--muted);line-height:1.9}
 .account-section{padding:12px 0 24px;border-bottom:1px solid var(--line)}.account-section h2{font-size:14px}
+.personal-time-form .local-source-choice{display:flex;flex-direction:row;align-items:flex-start;gap:10px;margin:14px 0;font-size:12px;line-height:1.8}.local-source-choice input{margin-top:5px;flex-shrink:0}.local-export-example{margin:24px 0;font-size:12px}.local-export-example summary{cursor:pointer}.local-export-example pre{max-width:100%;overflow:auto;font-size:11px;padding:16px;background:var(--paper);border:1px solid var(--line)}.local-source-form .account-actions{align-items:stretch}.local-source-form .account-actions button{white-space:normal}
 .account-field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}.account-field-grid .pt-field{margin:12px 0}
 .account-actions,.group-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:20px 0}
 .group-search{display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--muted)}.group-search input{padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink)}

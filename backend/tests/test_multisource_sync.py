@@ -180,7 +180,7 @@ def test_sync_request_validation_and_fixture_disabled(tmp_path, monkeypatch):
     settings = _real_settings(tmp_path, monkeypatch, [])
     with TestClient(create_app(settings)) as client:
         assert [item["id"] for item in client.get("/api/connections").json()["items"]] == [
-            "email-primary"
+            "email-primary", "wechat-file", "wecom-file"
         ]
         assert client.get("/api/capabilities").json()["features"]["website"] == "unavailable"
         response = client.post("/api/sync", json={"connection_id": "website-public"})

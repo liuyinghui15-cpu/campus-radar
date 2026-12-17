@@ -32,10 +32,14 @@ def capabilities(settings: Settings) -> dict:
 
     features["email_push"] = "ready" if settings.email_ready() else "unavailable"
     features["web_push"] = "ready" if push_ready(settings) else "unavailable"
-    # The website adapter is ready only when local public URLs are configured;
-    # wecom/wechat still have no adapter. Never claim readiness without config.
+    # Website readiness follows configuration. Local export imports have their
+    # own capability keys; direct client scheduling still has a separate status.
     features["website"] = "ready" if settings.website_ready() else "unavailable"
     features["wecom"] = "not_implemented"
+    from .local_sources import feature_state
+
+    features["wechat_import"] = feature_state(settings, "wechat")
+    features["wecom_import"] = feature_state(settings, "wecom")
     if settings.assistant_enabled:
         from .assistant_adapter import available as assistant_available
 
@@ -134,6 +138,10 @@ def connections(conn: sqlite3.Connection, settings: Settings) -> dict:
             "last_success_at": website_success,
             "coverage_note": coverage,
         })
+    if not settings.fixture_mode:
+        from .local_sources import SOURCE_TYPES, connection_snapshot
+
+        items.extend(connection_snapshot(conn, settings, kind) for kind in SOURCE_TYPES)
     return {
         "items": items,
         "data_mode": settings.mode,

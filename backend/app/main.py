@@ -112,7 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         sync_thread = None
         stop_sync = None
-        if settings.sync_seconds > 0:
+        if not settings.fixture_mode or settings.sync_seconds > 0:
             import threading
 
             from .periodic import sync_tick
@@ -120,16 +120,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             stop_sync = threading.Event()
 
             def loop() -> None:
-                while not stop_sync.wait(settings.sync_seconds):
+                while not stop_sync.wait(5):
                     try:
-                        sync_tick(app.state.settings)
+                        sync_tick(app.state.settings, scheduled=True)
                     except Exception as exc:
                         log_tick_failure("periodic sync", exc)
 
             sync_thread = threading.Thread(target=loop, name="periodic-sync", daemon=True)
             sync_thread.start()
             print(
-                f"[campus-radar] periodic sync every {settings.sync_seconds}s "
+                f"[campus-radar] scheduler checks every 5s; email/website interval={settings.sync_seconds}s "
                 f"(fixture_mode={settings.fixture_mode}, mail_ready={settings.mail_ready()})"
             )
 
@@ -175,6 +175,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     app.include_router(account_router)
+    from .local_sources import router as local_sources_router
+
+    app.include_router(local_sources_router)
 
     app.add_middleware(
         CORSMiddleware,
