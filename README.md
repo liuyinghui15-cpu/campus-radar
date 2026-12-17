@@ -44,6 +44,7 @@ pnpm dev
 
 助手默认关闭。演示 API 助手时，在启动后端前设置 `CAMPUS_RADAR_ASSISTANT=on`。在本机 `backend/.env` 配置 `CAMPUS_RADAR_LLM_BASE_URL`、`CAMPUS_RADAR_LLM_MODEL` 和 `CAMPUS_RADAR_LLM_API_KEY` 后，事项提取和问答会调用配置的真实模型；变量未配置时，提取不可用，问答使用规则基线。推荐始终使用规则基线。不要把真实密钥复制进提交目录。
 
+
 ## 检查
 
 ```powershell
@@ -60,7 +61,7 @@ pnpm test:controlled
 
 ## 当前边界
 
-- 当前主干：`2dcffb8`（2026-12-17）。
+- 当前主干以 GitHub 最新 main 为准。
 - Web Push 在隔离 fixture 实例完成过 Windows Edge 授权、订阅、通知显示、点击跳转和撤销。该记录不代表 B 的 real 后端或锁屏/离线、多设备、失效订阅场景已验收。
 - B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。B2 OCR 当前未支持 WeChat 4.1 V2 `.dat` 图片解码与数字文件名映射，样本缓存存在，不能将 0 次 OCR 命中只归因为缺少缓存。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
