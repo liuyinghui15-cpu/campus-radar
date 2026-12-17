@@ -9,6 +9,29 @@ async function request(path,method='GET',body,signal){
 }
 
 const labels={wechat:'微信',wecom:'企业微信'};
+function validTimestamp(value){
+ return typeof value==='string'&&(/[+-]\d{2}:\d{2}$|Z$/.test(value))&&Number.isFinite(Date.parse(value));
+}
+function validSnapshot(value,type){
+ if(!value||value.mode!=='real'||value.connection_id!==type+'-file')return false;
+ if(!['idle','running','succeeded','failed'].includes(value.status))return false;
+ if(!Number.isInteger(value.sources_seen)||value.sources_seen<0)return false;
+ if(!Number.isInteger(value.items_written)||value.items_written<0)return false;
+ if(value.last_success_at!==null&&!validTimestamp(value.last_success_at))return false;
+ const hasJobId=typeof value.job_id==='string'&&value.job_id.length>0;
+ if(value.status==='idle'&&value.job_id!==null)return false;
+ if(value.status!=='idle'&&!hasJobId)return false;
+ if(value.status==='failed'&&(!value.error||typeof value.error.code!=='string'||typeof value.error.message!=='string'))return false;
+ if(value.status!=='failed'&&value.error!==null)return false;
+ if(value.schedule!=null){
+  const s=value.schedule;
+  if(typeof s.automatic!=='boolean')return false;
+  if(!Number.isInteger(s.interval_seconds)||s.interval_seconds<60||s.interval_seconds>86400)return false;
+  if(!Number.isInteger(s.revision)||s.revision<1)return false;
+  if(s.next_check_at!==null&&!validTimestamp(s.next_check_at))return false;
+ }
+ return true;
+}
 function catalogSummary(value,type){
  const fields=['groups','messages_seen','messages_in_window','messages_outside_window','messages_without_time','messages_duplicate'];
  if(value?.source_type!==type||value.data_mode!=='real'||fields.some(key=>!Number.isInteger(value[key])||value[key]<0)||
@@ -40,12 +63,18 @@ export function createLocalSources({main,e,heading}){
   return `<form class="account-section personal-time-form local-source-form" data-local-source="${type}"><h2>${labels[type]}导出文件</h2><div class="account-field-grid"><label class="pt-field">本机 JSON 导出文件绝对路径<input name="import_path" required value="${e(config.import_path||'')}" placeholder="例如 C:\\Users\\你的用户名\\Documents\\group-messages.json" /></label><label class="pt-field">账号别名<input name="account_alias" required maxlength="80" value="${e(config.account_alias||'')}" /></label><label class="pt-field">回看小时数<input name="lookback_hours" type="number" min="1" max="720" required value="${config.lookback_hours||72}" /></label><label class="pt-field">自动检查间隔秒数<input name="interval_seconds" type="number" min="60" max="86400" required value="${value.interval_seconds}" /></label></div><label class="local-source-choice"><input name="automatic" type="checkbox" ${value.automatic?'checked':''} /> 定时检查导出文件更新</label><label class="local-source-choice"><input name="consent" type="checkbox" required /> 我已获授权处理该账号群消息，并同意所选群正文发送给已配置的模型服务</label><p class="quiet-note">只读取用户提供的规范化 JSON。可先读取群目录并在「选择群聊」保存范围。首次未保存群范围时，同步包含文件中的全部群聊。每种来源保存一个文件与账号别名。账号别名用于隔离来源，同一账号继续使用原别名，切换账号时请填写不同别名。</p><p class="quiet-note" data-local-status="${type}">${e(statusText(snapshot,value))}</p><p role="status" data-local-feedback="${type}"></p><div class="account-actions"><button class="primary" type="submit">保存${labels[type]}配置</button><button class="secondary" type="button" data-local-catalog="${type}" ${value.configured?'':'disabled'}>读取群目录</button><button class="secondary" type="button" data-local-sync="${type}" ${value.configured?'':'disabled'}>同步一次</button><button class="secondary" type="button" data-local-stop="${type}" ${value.configured?'':'disabled'}>暂停自动同步并停止当前任务</button><button class="text-link" type="button" data-local-refresh="${type}">核查状态</button></div></form>`;
  }
  function statusText(snapshot,value){
-  const automatic=value.automatic?`自动检查已开启，间隔 ${value.interval_seconds} 秒。`:'自动检查已暂停。';
+  const schedule=snapshot?.schedule||value;
+  const automatic=schedule.automatic?`自动检查已开启，间隔 ${schedule.interval_seconds} 秒。`:'自动检查已暂停。';
   if(!snapshot)return automatic+' 正在核查任务…';
   const state={idle:'尚未同步',running:'同步运行中',succeeded:'最近同步已完成',failed:'最近同步未完成'}[snapshot.status]||'任务状态待核查';
   const success=snapshot.last_success_at?Date.parse(snapshot.last_success_at):NaN;
   const last=Number.isFinite(success)?` 最近成功时间 ${new Date(success).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}（北京时间）。`:'';
-  return `${automatic} ${state}，读取 ${snapshot.sources_seen||0} 条来源，写入 ${snapshot.items_written||0} 项。${last}${snapshot.error?.message||''}`;
+  const next=snapshot.schedule?.next_check_at;
+  const retry=next?` 最早检查时间 ${new Date(next).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}（北京时间），等待服务调度与其他来源任务结束。`:'';
+  const help={LOCAL_SOURCE_READ_FAILED:'请核对文件路径、格式与权限，修好后可同步一次。',PARTIAL_EXTRACTION_FAILED:'请核对模型配置和网络后重试，已完成结果保留。',SYNC_INTERRUPTED:'服务已恢复，可同步一次继续处理。',SYNC_CANCELLED:'任务已停止，可同步一次或重新保存自动检查配置。'}[snapshot.error?.code]||'';
+  const error=snapshot.error?.message?` ${snapshot.error.message}。`:'';
+  const guidance=help?` ${help}`:'';
+  return `${automatic} ${state}，读取 ${snapshot.sources_seen} 条来源，写入 ${snapshot.items_written} 项。${last}${error}${guidance}${retry}`;
  }
  async function refresh(type){
   if(!active||controller.signal.aborted||checking.get(type)===controller.signal)return;
@@ -54,11 +83,16 @@ export function createLocalSources({main,e,heading}){
   try{
    const snapshot=await request('sync/status?'+new URLSearchParams({connection_id:type+'-file'}),'GET',undefined,signal);
    if(!active||signal.aborted)return;
-   if(snapshot.mode!=='real'||snapshot.connection_id!==type+'-file')throw new Error('任务状态与来源不一致');
+   if(!validSnapshot(snapshot,type)||snapshot.schedule&&snapshot.schedule.revision<records.get(type).revision)throw new Error('任务状态响应无效，请重新核查');
    snapshots.set(type,snapshot);
    const node=main.querySelector(`[data-local-status="${type}"]`);
    if(node)node.textContent=statusText(snapshot,records.get(type));
-  }catch(error){if(active&&!signal.aborted)feedback(type,'状态核查失败：'+error.message,true);}
+  }catch(error){if(active&&!signal.aborted){
+   snapshots.delete(type);
+   const node=main.querySelector(`[data-local-status="${type}"]`);
+   if(node)node.textContent='当前状态未核实，请核查状态后操作。';
+   feedback(type,'状态核查失败：'+error.message,true);
+  }}
   finally{if(checking.get(type)===signal)checking.delete(type);}
  }
  async function poll(signal=controller.signal){
@@ -68,6 +102,7 @@ export function createLocalSources({main,e,heading}){
  }
  async function render(){
   leave();active=true;controller=new AbortController();const signal=controller.signal;
+  snapshots.clear();
   main.innerHTML=`<section class="page account-settings">${heading('群聊文件同步')}<div class="settings-grid">${settingsMenu('imports')}<div class="settings-section"><p role="status">正在读取本机来源配置…</p></div></div></section>`;
   try{
    const result=await request('local-sources','GET',undefined,signal);

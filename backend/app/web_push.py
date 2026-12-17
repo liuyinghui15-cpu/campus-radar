@@ -172,6 +172,7 @@ def upsert_subscription(
 
 
 def list_subscriptions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    expire_subscriptions(conn)
     rows = conn.execute(
         "SELECT * FROM web_push_subscriptions ORDER BY created_at, id"
     ).fetchall()
@@ -185,6 +186,7 @@ def delete_subscription(conn: sqlite3.Connection, subscription_id: str) -> None:
 
 
 def active_subscription_count(conn: sqlite3.Connection) -> int:
+    expire_subscriptions(conn)
     return int(
         conn.execute(
             "SELECT count(*) FROM web_push_subscriptions WHERE status = 'active'"
@@ -194,6 +196,17 @@ def active_subscription_count(conn: sqlite3.Connection) -> int:
 
 def has_active_subscription(conn: sqlite3.Connection) -> bool:
     return active_subscription_count(conn) > 0
+
+
+def expire_subscriptions(conn: sqlite3.Connection) -> None:
+    """Expire browser-reported deadlines without counting a delivery attempt."""
+    conn.execute(
+        "UPDATE web_push_subscriptions SET status='invalid', updated_at=? "
+        "WHERE status='active' AND expiration_time IS NOT NULL "
+        "AND julianday(expiration_time)<=julianday(?)",
+        (utc_now_iso(), utc_now_iso()),
+    )
+    conn.commit()
 
 
 def reminder_payload(conn: sqlite3.Connection, reminder: dict[str, Any]) -> dict[str, Any]:
@@ -276,6 +289,7 @@ def make_web_push_handler(
     def handler(conn: sqlite3.Connection, reminder: dict[str, Any]) -> None:
         if reminder["channel"] != "web_push":
             raise WebPushError("channel has no web push deliverer")
+        expire_subscriptions(conn)
         subscriptions = conn.execute(
             "SELECT * FROM web_push_subscriptions WHERE status = 'active' ORDER BY id"
         ).fetchall()
@@ -286,8 +300,17 @@ def make_web_push_handler(
         accepted = 0
         failures: list[str] = []
         for row in subscriptions:
+            # A different device may have been revoked while an earlier send
+            # was in flight. Recheck before starting each external request.
+            current = conn.execute(
+                "SELECT * FROM web_push_subscriptions WHERE id=? AND status='active' "
+                "AND (expiration_time IS NULL OR julianday(expiration_time)>julianday(?))",
+                (row["id"], utc_now_iso()),
+            ).fetchone()
+            if current is None:
+                continue
             try:
-                sender(dict(row), payload, settings)
+                sender(dict(current), payload, settings)
             except SubscriptionGone:
                 failures.append("SubscriptionGone")
                 conn.execute(

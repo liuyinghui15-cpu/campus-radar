@@ -263,3 +263,84 @@ def test_subscription_validation_direct():
         upsert_subscription(None, _subscription(endpoint="http://example.invalid/sub"))
     with pytest.raises(PushSubscriptionError, match="exactly"):
         upsert_subscription(None, {"endpoint": ENDPOINT_A, "keys": {"p256dh": "p", "auth": "a"}})
+
+
+def test_expired_subscription_does_not_enable_dispatch_or_consume_attempts(push_settings):
+    from app.web_push import list_subscriptions
+
+    conn = _conn(push_settings)
+    subscription, _ = upsert_subscription(conn, _subscription(expires=1))
+    reminder = _reminder(conn)
+    assert has_active_subscription(conn) is False
+    expired = list_subscriptions(conn)[0]
+    assert expired['id'] == subscription['id'] and expired['status'] == 'invalid'
+    assert expired['failure_count'] == 0 and expired['last_failure_at'] is None
+    result = dispatch_due(conn, now='2099-01-01T00:00:00+08:00', handlers={})
+    assert result['claimed'] == 0
+    row = list_reminders(conn)[0]
+    assert row['id'] == reminder['id'] and row['attempts'] == 0 and row['status'] == 'pending'
+    conn.close()
+
+
+def test_revoked_subscription_is_rechecked_between_device_sends(push_settings):
+    conn = _conn(push_settings)
+    upsert_subscription(conn, _subscription(ENDPOINT_A))
+    upsert_subscription(conn, _subscription(ENDPOINT_B))
+    reminder = _reminder(conn)
+    devices = conn.execute('SELECT id FROM web_push_subscriptions ORDER BY id').fetchall()
+    other = connect(push_settings.db_path)
+    calls = []
+
+    def send(sub, _payload, _settings):
+        calls.append(sub['id'])
+        delete_subscription(other, devices[1]['id'])
+
+    handler = make_web_push_handler(push_settings, send=send)
+    result = dispatch_due(conn, now='2099-01-01T00:00:00+08:00', handlers={'web_push': handler})
+    assert result == {'claimed': 1, 'delivered': 1, 'failed': 0}
+    assert calls == [devices[0]['id']]
+    assert dispatch_due(conn, now='2099-01-01T00:00:00+08:00', handlers={'web_push': handler})['claimed'] == 0
+    assert calls == [devices[0]['id']]
+    row = list_reminders(conn)[0]
+    assert row['id'] == reminder['id'] and row['status'] == 'submitted'
+    assert row['attempts'] == 1 and row['delivery_status'] == 'unknown'
+    other.close()
+    conn.close()
+
+
+@pytest.mark.parametrize('status', [404, 410, 429, 500])
+def test_push_service_error_translation_and_privacy(push_settings, monkeypatch, status):
+    import pywebpush
+    from app.web_push import _default_sender
+
+    class Response:
+        status_code = status
+
+    def send(**_kwargs):
+        raise pywebpush.WebPushException('SECRET-ENDPOINT-AND-KEYS', response=Response())
+
+    monkeypatch.setattr(pywebpush, 'webpush', send)
+    expected = SubscriptionGone if status in (404, 410) else WebPushError
+    with pytest.raises(expected) as caught:
+        _default_sender(push_settings)({'endpoint': ENDPOINT_A, 'p256dh': 'SECRET-KEY', 'auth': 'SECRET-AUTH'}, '{}', push_settings)
+    assert 'SECRET' not in str(caught.value)
+
+
+def test_all_gone_stops_claiming_until_new_subscription(push_settings):
+    conn = _conn(push_settings)
+    upsert_subscription(conn, _subscription())
+    _reminder(conn)
+
+    def gone(*_args):
+        raise SubscriptionGone('synthetic gone')
+
+    dispatch_due(conn, now='2099-01-01T00:00:00+08:00', handlers={'web_push': make_web_push_handler(push_settings, gone)})
+    assert not has_active_subscription(conn)
+    assert list_reminders(conn)[0]['attempts'] == 1
+    assert dispatch_due(conn, now='2099-01-01T00:00:00+08:00', handlers={})['claimed'] == 0
+    upsert_subscription(conn, _subscription(ENDPOINT_B))
+    calls = []
+    handler = make_web_push_handler(push_settings, lambda *_args: calls.append(1))
+    assert dispatch_due(conn, now='2099-01-01T00:00:00+08:00', handlers={'web_push': handler})['delivered'] == 1
+    assert calls == [1] and list_reminders(conn)[0]['attempts'] == 2
+    conn.close()

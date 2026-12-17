@@ -6,7 +6,7 @@ const base=process.env.BAYMUSE_APP_URL||'http://127.0.0.1:5173/';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 const errors=[],writes=[];
-const state={items:['wechat','wecom'].map(source_type=>({source_type,connection_id:source_type+'-file',config:{},configured:false,automatic:false,interval_seconds:300,revision:0,supported:true})),running:false,lost:false,reads:0,delay:null,catalogSource:'wechat'};
+const state={items:['wechat','wecom'].map(source_type=>({source_type,connection_id:source_type+'-file',config:{},configured:false,automatic:false,interval_seconds:300,revision:0,supported:true})),running:false,lost:false,reads:0,delay:null,catalogSource:'wechat',failure:null,invalid:false,staleSchedule:false};
 page.on('pageerror',error=>errors.push(error.message));
 await page.route('**/api/**',async route=>{
  const request=route.request(),url=new URL(request.url()),path=url.pathname,method=request.method();
@@ -23,7 +23,8 @@ await page.route('**/api/**',async route=>{
  else if(path==='/api/sync'&&method==='POST'){state.running=true;status=202;json={status:'running',job_id:'synthetic-job',connection_id:request.postDataJSON().connection_id};}
  else if(path==='/api/sync/status'){
   state.reads++;if(state.delay)await state.delay;
-  json={status:state.running?'running':'idle',job_id:state.running?'synthetic-job':null,connection_id:url.searchParams.get('connection_id')||'email-primary',mode:'real',last_success_at:'2026-12-17T10:00:00+08:00',demo_reference_at:null,error:null,sources_seen:state.running?12:0,items_written:state.running?3:0};
+  const current=state.items.find(item=>item.connection_id===url.searchParams.get('connection_id'));
+  json={status:state.running?'running':state.failure?'failed':'idle',job_id:state.running||state.failure?'synthetic-job':null,connection_id:url.searchParams.get('connection_id')||'email-primary',mode:'real',last_success_at:'2026-12-17T10:00:00+08:00',demo_reference_at:null,error:state.failure,sources_seen:state.invalid?-1:state.running?12:0,items_written:state.running?3:0,schedule:current?.configured?{automatic:current.automatic,interval_seconds:current.interval_seconds,revision:state.staleSchedule?0:current.revision,next_check_at:current.automatic&&!state.running?'2026-12-17T10:05:00+08:00':null}:null};
  }else if(path==='/api/capabilities')json={data_mode:'real',features:{items:'ready',schedule:'ready'}};
  else if(path==='/api/items')json={items:[],total:0,data_mode:'real'};
  else if(path==='/api/source-groups')json={items:[]};
@@ -44,6 +45,7 @@ try{
  assert.deepEqual(writes[0].body,{config:{import_path:'C:\\synthetic\\groups.json',account_alias:'synthetic-owner',lookback_hours:72},automatic:true,interval_seconds:300,consent:true,revision:0});
  assert.equal(await form.locator('[data-local-sync]').isEnabled(),true);
  assert.equal(await form.locator('[name=consent]').isChecked(),false);
+ await page.waitForFunction(()=>document.querySelector('[data-local-status=wechat]')?.textContent.includes('最早检查时间'));
  await form.locator('[data-local-catalog]').click();
  await page.getByText('已读取 2 个群，文件共 5 条，回看范围内可导入 2 条，范围外 2 条，重复 1 条。范围内 1 条缺少发送时间，需核对原消息。可先进入「选择群聊」保存范围，再同步或开启自动检查。').waitFor();
  assert.equal(writes.filter(write=>write.path==='/api/sync').length,0);
@@ -65,6 +67,20 @@ try{
  await page.getByText(/保存结果需核查/).waitFor();
  assert.equal(writes.filter(write=>write.method==='PUT').length,2);
  assert.equal(await form.locator('[name=import_path]').inputValue(),'C:\\synthetic\\groups.json');
+ const writesBeforeRecovery=writes.length;
+ state.failure={code:'PARTIAL_EXTRACTION_FAILED',message:'合成提取失败'};
+ await form.locator('[data-local-refresh]').click();
+ await page.getByText(/请核对模型配置和网络后重试，已完成结果保留/).first().waitFor();
+ state.invalid=true;
+ await form.locator('[data-local-refresh]').click();
+ await page.getByText('当前状态未核实，请核查状态后操作。').first().waitFor();
+ state.invalid=false;state.staleSchedule=true;
+ await form.locator('[data-local-refresh]').click();
+ await page.getByText('当前状态未核实，请核查状态后操作。').first().waitFor();
+ state.staleSchedule=false;state.failure=null;
+ await form.locator('[data-local-refresh]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-local-status=wechat]')?.textContent.includes('尚未同步'));
+ assert.equal(writes.length,writesBeforeRecovery,'Status recovery must only issue GET requests');
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.locator('.local-export-example summary').click();
@@ -83,6 +99,6 @@ try{
  assert.equal(await page.locator('.local-source-form').count(),0);
  assert.equal(await page.locator('.settings-section img').count(),0);
  assert.deepEqual(errors,[]);
- await writeFile('checks/artifacts/local-sources-results.json',JSON.stringify({passed:true,checks:['configuration and explicit consent','saved revision reload','single explicit sync','stop with actual job identity','uncertain configuration write reconciles by GET','mobile and light theme','polling stops outside page'],scope:'Synthetic normalized exports only'},null,2));
+ await writeFile('checks/artifacts/local-sources-results.json',JSON.stringify({passed:true,checks:['configuration and explicit consent','saved revision reload','single explicit sync','stop with actual job identity','uncertain configuration write reconciles by GET','persisted schedule and retry-time display','stale and malformed status invalidation','mobile and light theme','polling stops outside page'],scope:'Synthetic normalized exports only'},null,2));
  console.log('PASS local export configuration, sync, stop, uncertain write, mobile and lifecycle');
 }finally{await browser.close();}

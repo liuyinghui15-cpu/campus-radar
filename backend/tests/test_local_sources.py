@@ -272,6 +272,60 @@ def test_catalog_reports_window_duplicates_and_missing_dates_without_ingesting(r
     conn.close()
 
 
+def test_sync_status_reports_persistent_schedule_and_retry_time(real_client, tmp_path):
+    owner(real_client)
+    cfg = config(tmp_path)
+    save(real_client, cfg, automatic=True, interval_seconds=60)
+    idle = real_client.get('/api/sync/status?connection_id=wechat-file').json()
+    assert idle['schedule']['automatic'] is True
+    assert idle['schedule']['interval_seconds'] == 60
+    assert idle['schedule']['revision'] == 1
+    assert datetime.fromisoformat(idle['schedule']['next_check_at']).tzinfo is not None
+    Path(cfg['import_path']).unlink()
+    real_client.post('/api/sync', json={'connection_id': 'wechat-file'})
+    failed = wait_run(real_client)
+    conn = connect(real_client.app.state.settings.db_path)
+    started = conn.execute('SELECT started_at FROM sync_runs WHERE id=?', (failed['job_id'],)).fetchone()[0]
+    assert datetime.fromisoformat(failed['schedule']['next_check_at']) == datetime.fromisoformat(started) + timedelta(seconds=60)
+    assert failed['schedule']['automatic'] is True
+    real_client.post('/api/local-sources/wechat/stop', json={'job_id': None})
+    paused = real_client.get('/api/sync/status?connection_id=wechat-file').json()['schedule']
+    assert paused['automatic'] is False and paused['next_check_at'] is None
+    assert paused['revision'] == 2
+    conn.close()
+
+
+@pytest.mark.parametrize('source_type', ['wechat', 'wecom'])
+def test_new_group_requires_selection_after_scope_saved(real_client, tmp_path, source_type):
+    owner(real_client)
+    first = message(1, source_type)
+    second = message(2, source_type, container_id='new@chatroom' if source_type == 'wechat' else 'R:new', channel_label='合成新群')
+    cfg = config(tmp_path, [first], source_type)
+    save(real_client, cfg, source_type)
+    real_client.post('/api/local-sources/' + source_type + '/catalog')
+    conn = connect(real_client.app.state.settings.db_path)
+    first_group = list_groups(conn)[0]['id']
+    save_groups(conn, [first_group])
+    calls = []
+    set_extractor(lambda mail: calls.append(mail['body_text']) or {'items': [], 'warnings': []})
+    connection = source_type + '-file'
+    real_client.post('/api/sync', json={'connection_id': connection})
+    assert wait_run(real_client, connection)['sources_seen'] == 1
+    Path(cfg['import_path']).write_text(json.dumps([first, second]), encoding='utf-8')
+    real_client.post('/api/sync', json={'connection_id': connection})
+    assert wait_run(real_client, connection)['sources_seen'] == 1
+    assert calls == [first['body_text']]
+    groups = list_groups(conn)
+    assert len(groups) == 2
+    new_group = next(group for group in groups if group['id'] != first_group)
+    assert new_group['selected'] == 0 and new_group['message_count'] == 0
+    save_groups(conn, [first_group, new_group['id']])
+    real_client.post('/api/sync', json={'connection_id': connection})
+    assert wait_run(real_client, connection)['sources_seen'] == 2
+    assert calls == [first['body_text'], second['body_text']]
+    conn.close()
+
+
 @pytest.mark.parametrize('source_type', ['wechat', 'wecom'])
 def test_scheduled_incremental_sync_recovers_file_and_extraction_failures(real_client, tmp_path, source_type):
     from app.extraction_adapter import ExtractionUnavailable

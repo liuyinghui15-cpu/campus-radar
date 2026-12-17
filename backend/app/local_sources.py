@@ -47,6 +47,27 @@ def current_success(conn, source_type):
     return row[0] if row else None
 
 
+def schedule_snapshot(conn, source_type, run):
+    row = configured(conn, source_type)
+    if row is None:
+        return None
+    automatic = bool(row["automatic"])
+    next_at = None
+    if automatic and (run is None or run["status"] != "running"):
+        next_at = row["updated_at"]
+        if run is not None:
+            next_at = (
+                datetime.fromisoformat(run["started_at"])
+                + timedelta(seconds=row["interval_seconds"])
+            ).isoformat()
+    return {
+        "automatic": automatic,
+        "interval_seconds": row["interval_seconds"],
+        "revision": row["revision"],
+        "next_check_at": next_at,
+    }
+
+
 def account_id(source_type, config):
     identity = config["account_alias"]
     return source_type + "-file-" + hashlib.sha256(identity.encode()).hexdigest()[:20]

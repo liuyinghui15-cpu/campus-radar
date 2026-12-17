@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 
 MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
 MAX_TEXT_CHARS = 180_000
+MAX_MAIL_ATTACHMENT_CHARS = 180_000
 MAX_PAGES = 30
 
 
@@ -82,7 +83,7 @@ def _docx_segments(data: bytes) -> list[dict]:
     return segments
 
 
-def extract_attachment(part, index: int) -> dict:
+def extract_attachment(part, index: int, *, max_chars: int | None = None) -> dict:
     name = str(part.get_filename() or f"附件 {index}")
     name = re.sub(r"[\r\n\x00]", " ", name)[:240]
     data = part.get_payload(decode=True) or b""
@@ -91,6 +92,9 @@ def extract_attachment(part, index: int) -> dict:
         "name": name, "mime": part.get_content_type(), "size": len(data),
         "status": "unsupported", "segments": [], "unreadable_locations": [],
     }
+    if max_chars is not None and max_chars <= 0:
+        result["status"] = "mail_text_limit"
+        return result
     if len(data) > MAX_ATTACHMENT_BYTES:
         result["status"] = "too_large"
         return result
@@ -116,6 +120,10 @@ def extract_attachment(part, index: int) -> dict:
             return result
         result["segments"] = [segment for segment in segments if segment["text"].strip()]
         result["unreadable_locations"] = [segment["location"] for segment in segments if not segment["text"].strip()]
+        if max_chars is not None and len(attachment_body([result])) > max_chars:
+            result["segments"] = []
+            result["status"] = "mail_text_limit"
+            return result
         result["status"] = ("parsed_partial" if result["unreadable_locations"] else "parsed") if result["segments"] else "no_readable_text"
     except ImportError:
         result["status"] = "dependency_unavailable"

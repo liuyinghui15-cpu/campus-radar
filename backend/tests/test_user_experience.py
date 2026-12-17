@@ -185,6 +185,50 @@ def test_failed_attachment_write_rolls_back_source(db_conn):
     assert db_conn.execute('SELECT COUNT(*) FROM mail_attachments').fetchone()[0] == 0
 
 
+def test_mail_attachment_budget_counts_labels_separators_and_keeps_whole_files(monkeypatch):
+    message = EmailMessage()
+    message.set_content('保留邮件正文')
+    for name, text in [('first.txt', b'A' * 30), ('large.txt', b'B' * 70), ('small.txt', b'C' * 5)]:
+        message.add_attachment(text, maintype='text', subtype='plain', filename=name)
+    monkeypatch.setattr(attachments, 'MAX_MAIL_ATTACHMENT_CHARS', 100)
+    parsed = parse_message(message.as_bytes(), 1, 1, None)
+    assert [file['status'] for file in parsed.attachments] == ['parsed', 'mail_text_limit', 'parsed']
+    supplement = attachments.attachment_body(parsed.attachments)
+    assert len(supplement) <= 100
+    assert 'A' * 30 in parsed.body_text and 'C' * 5 in parsed.body_text
+    assert 'B' * 70 not in parsed.body_text
+    assert parsed.body_text.startswith('保留邮件正文')
+    assert parsed.attachments[1]['segments'] == []
+
+
+def test_exhausted_mail_attachment_budget_skips_later_ocr(monkeypatch):
+    first = _mail(b'A' * 10, 'first.txt', 'text/plain').attachments[0]
+    budget = len(attachments.attachment_body([first]))
+    monkeypatch.setattr(attachments, 'MAX_MAIL_ATTACHMENT_CHARS', budget)
+    monkeypatch.setattr(attachments, '_ocr_image', lambda *_args: pytest.fail('No remaining OCR budget'))
+    message = EmailMessage()
+    message.set_content('正文')
+    message.add_attachment(b'A' * 10, maintype='text', subtype='plain', filename='first.txt')
+    message.add_attachment(b'image', maintype='image', subtype='png', filename='poster.png')
+    parsed = parse_message(message.as_bytes(), 1, 1, None)
+    assert [file['status'] for file in parsed.attachments] == ['parsed', 'mail_text_limit']
+    assert len(attachments.attachment_body(parsed.attachments)) == budget
+
+
+def test_mail_attachment_budget_metadata_survives_storage(real_client, monkeypatch):
+    monkeypatch.setattr(attachments, 'MAX_MAIL_ATTACHMENT_CHARS', 5)
+    message = _mail(b'notification text', 'notice.txt', 'text/plain')
+    conn = connect(real_client.app.state.settings.db_path)
+    stored = upsert_source(conn, account='synthetic@example.invalid', folder='INBOX', uidvalidity=1, uid=1,
+                           subject='预算回归', sent_at=None, received_at=None,
+                           body_text=message.body_text, links=[], attachments=message.attachments)
+    response = real_client.get('/api/sources/' + stored['source_id']).json()
+    assert response['attachments'][0]['status'] == 'mail_text_limit'
+    assert response['attachments'][0]['segments'] == []
+    assert 'notification text' not in response['body_text']
+    conn.close()
+
+
 def test_group_selection_applies_to_pending_and_new_groups(db_conn):
     _group(db_conn)
     _group(db_conn, 'two@chatroom')

@@ -1,4 +1,4 @@
-const statuses={parsed:'已读取',parsed_partial:'部分页面有文字，仍需核对原附件',unsupported:'暂不支持此格式',too_large:'超过 15 MB，未读取',text_limit:'文本过长，未读取',no_readable_text:'未识别出可读文字',dependency_unavailable:'缺少解析或 OCR 依赖',parse_failed:'解析未完成',attachment_limit:'超过每封 12 个附件的上限'};
+const statuses={parsed:'已读取',parsed_partial:'部分页面有文字，仍需核对原附件',unsupported:'暂不支持此格式',too_large:'超过 15 MB，未读取',text_limit:'文本过长，未读取',mail_text_limit:'超过整封邮件附件文字预算，未纳入提取',no_readable_text:'未识别出可读文字',dependency_unavailable:'缺少解析或 OCR 依赖',parse_failed:'解析未完成',attachment_limit:'超过每封 12 个附件的上限'};
 
 export function attachmentHTML(source,e){
  if(!source.attachments?.length)return '';

@@ -257,11 +257,12 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.screenshot({path:'checks/artifacts/muse-bounded-mobile.png',fullPage:true});
  });results.push('Long conversations and five long candidates scroll independently with a visible composer and mobile stacking');
- await scenario({attachments:[{id:'att-1',name:'合成通知.pdf',mime:'application/pdf',size:1024,status:'parsed_partial',segments:[{location:'第 1 页',method:'ocr',text:quote}],unreadable_locations:['第 2 页']}]},async page=>{
+ await scenario({attachments:[{id:'att-1',name:'合成通知.pdf',mime:'application/pdf',size:1024,status:'parsed_partial',segments:[{location:'第 1 页',method:'ocr',text:quote}],unreadable_locations:['第 2 页']},{id:'att-2',name:'预算外.txt',mime:'text/plain',size:1024,status:'mail_text_limit',segments:[]}]},async page=>{
   await ask(page);await settled(page);await page.locator('[data-muse-citation]').click();
   await page.waitForSelector('.source-attachments');
   assert.match(await page.locator('.source-attachments').innerText(),/部分页面/);
-  await page.locator('.source-attachments summary').click();
+  assert.match(await page.locator('.source-attachments').innerText(),/超过整封邮件附件文字预算，未纳入提取/);
+  await page.locator('.source-attachments summary').first().click();
   assert.match(await page.locator('.source-attachments').innerText(),/第 2 页.*未识别/);
   assert.match(await page.locator('.source-attachments').innerText(),/本机识别/);
  });results.push('Attachment page/OCR metadata and unreadable-page status remain visible beside citations');
