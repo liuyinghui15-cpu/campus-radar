@@ -198,6 +198,11 @@ def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
             if "尚未关联原事项，需人工核对" not in reasons:
                 reasons.append("尚未关联原事项，需人工核对")
 
+        if "本机识别，需人工核对" in body or "本机 OCR 识别" in source.get("coverage_note", ""):
+            review_status = "needs_review"
+            if "本机识别，需人工核对" not in reasons:
+                reasons.append("本机识别，需人工核对")
+
         clean_items.append({
             "kind": kind,
             "relevance": relevance,

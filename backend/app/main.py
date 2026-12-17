@@ -87,12 +87,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     worker = connect(settings.db_path)
                     try:
                         init_db(worker)
-                        tick_handlers = dict(handlers)
+                        current_settings = app.state.settings
+                        tick_handlers = {"in_app": deliver_in_app}
+                        if current_settings.email_ready():
+                            from .mail.sender import make_transport
+                            tick_handlers["email"] = make_email_handler(make_transport(current_settings))
                         # A web_push reminder is claimed only while at least one
                         # active browser subscription exists; otherwise it stays
                         # pending without consuming attempts.
-                        if web_push_ready and has_active_subscription(worker):
-                            tick_handlers["web_push"] = make_web_push_handler(settings)
+                        if push_ready(current_settings) and has_active_subscription(worker):
+                            tick_handlers["web_push"] = make_web_push_handler(current_settings)
                         dispatch_due(worker, handlers=tick_handlers)
                     except Exception as exc:
                         log_tick_failure("reminder dispatch", exc)
@@ -118,7 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             def loop() -> None:
                 while not stop_sync.wait(settings.sync_seconds):
                     try:
-                        sync_tick(settings)
+                        sync_tick(app.state.settings)
                     except Exception as exc:
                         log_tick_failure("periodic sync", exc)
 
@@ -148,6 +152,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         default_response_class=UTF8JSONResponse,
     )
     app.state.settings = settings
+    app.state.local_sessions = {}
+    app.state.local_login_attempts = (0, 0)
+
+    from .local_account import router as account_router, read_profile, session_valid, check_local_request
+
+    @app.middleware("http")
+    async def local_account_guard(request: Request, call_next):
+        if request.url.path.startswith("/api/") and request.url.path not in {
+            "/api/healthz", "/api/account/status", "/api/account/login", "/api/account/register"
+        } and read_profile(app.state.settings):
+            if not session_valid(request):
+                return UTF8JSONResponse(status_code=401, content={"error": {"code": "LOGIN_REQUIRED", "message": "请先登录本机个人空间"}})
+            if request.method not in {"GET", "HEAD", "OPTIONS"}:
+                try:
+                    check_local_request(request)
+                except StarletteHTTPException:
+                    return UTF8JSONResponse(status_code=403, content={"error": {"code": "ORIGIN_REJECTED", "message": "请从本机页面执行操作"}})
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    app.include_router(account_router)
 
     app.add_middleware(
         CORSMiddleware,

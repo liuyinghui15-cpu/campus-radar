@@ -81,3 +81,7 @@ pnpm test:controlled
 - 前端交付与受控检查：`frontend/DELIVERY_HANDOFF.md`
 - Web Push 实测与限制：`frontend/WEB_PUSH_HANDOFF.md`
 - 用户试用清单：`frontend/DELIVERY_TRIAL.md`
+
+### 试用反馈改进
+
+本机首次创建与登录、邮箱和模型配置、群聊选择、邮件附件读取及界面优化的用法与验证记录见 [BAYMUSE 用户试用反馈改进](docs/BAYMUSE_USER_EXPERIENCE.md)。

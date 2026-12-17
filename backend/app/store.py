@@ -66,6 +66,7 @@ def upsert_source_message(
     synced_at: str | None = None,
     uidvalidity: int = 0,
     uid: int = 0,
+    attachments: list[dict] | None = None,
 ) -> sqlite3.Row:
     """Insert/update one normalised source; content changes reset extraction."""
     data = validate_message(
@@ -111,6 +112,12 @@ def upsert_source_message(
             utc_now_iso(),
         ),
     )
+    if attachments is not None:
+        conn.execute("DELETE FROM mail_attachments WHERE source_id=?", (source_id,))
+        conn.executemany(
+            "INSERT INTO mail_attachments(source_id,attachment_id,metadata_json) VALUES (?,?,?)",
+            [(source_id, value["id"], json.dumps(value, ensure_ascii=False)) for value in attachments],
+        )
     conn.commit()
     row = conn.execute("SELECT * FROM sources WHERE source_id = ?", (source_id,)).fetchone()
     assert row is not None
@@ -129,6 +136,7 @@ def upsert_source(
     received_at: str | None,
     body_text: str,
     links: Sequence[str],
+    attachments: list[dict] | None = None,
 ) -> sqlite3.Row:
     """Insert/update one source mail; mail IDs and old fields stay compatible."""
     return upsert_source_message(
@@ -146,14 +154,17 @@ def upsert_source(
         body_text=body_text,
         links=links,
         coverage_note="",
+        attachments=attachments,
         synced_at=utc_now_iso() if database_mode(conn) == "real" else None,
     )
 
 
 def pending_sources(conn: sqlite3.Connection, limit: int = 50) -> list[sqlite3.Row]:
     rows = conn.execute(
-        "SELECT * FROM sources WHERE extract_status IN ('pending', 'failed') "
-        "ORDER BY imported_at, uid LIMIT ?",
+        "SELECT s.* FROM sources s WHERE s.extract_status IN ('pending', 'failed') "
+        "AND (NOT EXISTS (SELECT 1 FROM group_scopes q WHERE q.source_type=s.source_type AND q.account=s.account) "
+        "OR EXISTS (SELECT 1 FROM source_groups g WHERE g.source_type=s.source_type AND g.account=s.account "
+        "AND g.folder=s.folder AND g.selected=1)) ORDER BY s.imported_at, s.uid LIMIT ?",
         (limit,),
     ).fetchall()
     return list(rows)
@@ -161,7 +172,10 @@ def pending_sources(conn: sqlite3.Connection, limit: int = 50) -> list[sqlite3.R
 
 def pending_count(conn: sqlite3.Connection) -> int:
     row = conn.execute(
-        "SELECT COUNT(*) AS n FROM sources WHERE extract_status IN ('pending', 'failed')"
+        "SELECT COUNT(*) AS n FROM sources s WHERE s.extract_status IN ('pending', 'failed') "
+        "AND (NOT EXISTS (SELECT 1 FROM group_scopes q WHERE q.source_type=s.source_type AND q.account=s.account) "
+        "OR EXISTS (SELECT 1 FROM source_groups g WHERE g.source_type=s.source_type AND g.account=s.account "
+        "AND g.folder=s.folder AND g.selected=1))"
     ).fetchone()
     return int(row["n"])
 

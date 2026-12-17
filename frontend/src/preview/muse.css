@@ -13,3 +13,23 @@
 .api-muse .muse-source-view .source-date{overflow-wrap:anywhere}
 .api-muse .muse-source-view mark{background:#f0d57655;color:inherit;border-bottom:1px solid #c8a752;padding:2px 0}
 @media(max-width:760px){.api-muse .muse-source-view{scroll-margin-top:20px}}
+
+/* Keep each reading column within the viewport while preserving the BAYMUSE grid. */
+.muse-layout{height:calc(100svh - 188px);min-height:420px;overflow:hidden}
+.muse-layout .conversation{min-height:0;overflow:hidden}
+.muse-layout .conversation-content{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-bottom:18px}
+.muse-layout .composer{flex-shrink:0;margin-top:0;padding-top:16px;border-top:1px solid var(--line);background:var(--bg)}
+.muse-layout .candidates{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.muse-layout .candidates>.section-label{position:sticky;top:-23px;z-index:1;padding:12px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+.muse-layout .candidate{padding-bottom:22px;border-bottom:1px solid var(--line)}
+.muse-layout .candidate h3{overflow-wrap:anywhere}
+.muse-layout .candidate-warning p{margin:0}
+.muse-layout .candidate-warning{max-height:150px;overflow-y:auto}
+@media(max-width:760px){
+ .muse-layout{height:auto;min-height:0;overflow:visible;grid-template-columns:minmax(0,1fr)}
+ .muse-layout .conversation{height:calc(100svh - 170px);min-height:390px;border-right:0;padding:0 4px 20px}
+ .muse-layout .candidates{max-height:55svh;border-top:1px solid var(--line);padding:16px 4px}
+ .muse-layout .candidates>.section-label{top:-16px}
+}
+
+.candidate-context{margin:12px 0;color:var(--muted);font-size:11px}.candidate-context summary{cursor:pointer;line-height:1.9}.candidate-context[open] summary{color:var(--ink)}

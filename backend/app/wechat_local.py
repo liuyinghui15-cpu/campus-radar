@@ -698,9 +698,17 @@ def ingest_source_rows(
     synced_at: str | None = None,
 ) -> int:
     timestamp = synced_at or utc_now_iso()
+    from .source_groups import register_group, group_allowed
+
+    ingested = 0
     for row in rows:
+        register_group(connection, row["source_type"], row["account"], row["folder"], row["channel_label"])
+        if not group_allowed(connection, row["source_type"], row["account"], row["folder"]):
+            continue
+        ingested += 1
         upsert_source_message(connection, **row, synced_at=timestamp)
-    return len(rows)
+    connection.commit()
+    return ingested
 
 
 def sync_local(

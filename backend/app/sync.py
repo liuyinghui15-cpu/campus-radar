@@ -156,6 +156,7 @@ def _worker(settings: Settings, job_id: str) -> None:
                 received_at=message.received_at,
                 body_text=message.body_text,
                 links=message.links,
+                attachments=getattr(message, "attachments", []),
             )
             sources_seen += 1
         written, failed = process_pending(conn)
@@ -212,8 +213,12 @@ def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, in
     """Extract every pending source. Returns (items_written, failed_sources)."""
     written = 0
     failed = 0
+    from .source_groups import group_allowed
+
     data_mode = database_mode(conn)
     for row in pending_sources(conn, limit=limit):
+        if not group_allowed(conn, row["source_type"], row["account"], row["folder"]):
+            continue
         mail = source_as_mail(row, data_mode=data_mode)
         try:
             extractor = get_extractor()
@@ -229,6 +234,9 @@ def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, in
         except Exception:  # model exception text may contain private mail or secrets
             mark_source_failed(conn, row["source_id"], "extraction failed; retry later")
             failed += 1
+            continue
+
+        if not group_allowed(conn, row["source_type"], row["account"], row["folder"]):
             continue
 
         if kind == "items":

@@ -13,7 +13,7 @@ from pathlib import Path
 try:  # optional: only needed if a local .env file is used
     from dotenv import load_dotenv
 
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env", interpolate=False)
 except Exception:  # pragma: no cover - dotenv is optional
     pass
 

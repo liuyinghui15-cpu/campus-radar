@@ -45,6 +45,7 @@ export interface ChangeDecisionResult {
 }
 export interface PreviewSource {
   label: string; type: string; subject: string; sent: string; body: string
+  attachments?: { id: string; name: string; mime: string; size: number; status: string; segments: { location: string; method: string; text: string }[]; unreadable_locations?: string[] }[]
 }
 export interface SyncSnapshot {
   status: string; mode: string; demo_reference_at: string | null
@@ -62,6 +63,7 @@ interface LegacyEvent {
 interface SourcePayload {
   source_id: string; subject: string; sent_at: string | null; body_text: string
   source_type?: string; channel_label?: string
+  attachments?: PreviewSource['attachments']
 }
 
 export interface ItemPayload {
@@ -85,6 +87,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, { ...init, headers: { Accept: 'application/json', ...init?.headers } })
   const payload = await response.json().catch(() => null)
+  if (response.status === 401) window.dispatchEvent(new Event('baymuse-login-required'))
   if (!response.ok) throw new ApiError(payload?.error?.message || payload?.detail?.error?.message || `请求失败（${response.status}）`, response.status, payload)
   if (payload === null) throw new ApiError('后端未返回有效 JSON', response.status)
   return payload as T
@@ -100,7 +103,8 @@ function sourceView(source: SourcePayload): PreviewSource {
   if (typeof source.body_text !== 'string' || typeof source.subject !== 'string') throw new ApiError('来源正文响应格式无效', 502)
   const sourceTypes: Record<string, string> = { email: '邮箱', wechat: '微信', wecom: '企业微信', website: '网站', manual: '手动录入' }
   return { label: source.channel_label || '来源通知', type: sourceTypes[source.source_type || 'email'] || '未知来源', subject: source.subject,
-    sent: source.sent_at ? `${date(source.sent_at)} ${clock(source.sent_at)}` : '发送时间未知', body: source.body_text }
+    sent: source.sent_at ? `${date(source.sent_at)} ${clock(source.sent_at)}` : '发送时间未知', body: source.body_text,
+    attachments: Array.isArray(source.attachments) ? source.attachments : [] }
 }
 function itemView(event: LegacyEvent): PreviewItem {
   if (!event.id || !Array.isArray(event.source_ids) || !Array.isArray(event.review_reasons) || !Array.isArray(event.evidence)) {

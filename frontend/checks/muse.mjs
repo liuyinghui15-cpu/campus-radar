@@ -26,7 +26,7 @@ async function scenario(options,run){
   }else if(path.startsWith('/api/sources/')){
    const id=decodeURIComponent(path.split('/').at(-1));
    if(state.sourceFailure){status=503;json={error:{message:'SOURCE_FAILURE'}};}
-   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':state.quoteInSubject?quote:'[合成] 指定来源 '+id,body_text:state.quoteMissing||state.quoteInSubject?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null};
+   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':state.quoteInSubject?quote:'[合成] 指定来源 '+id,body_text:state.quoteMissing||state.quoteInSubject?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null,attachments:state.attachments||[]};
   }else if(path.startsWith('/api/assistant/')){
    state.posts.push({path,body:route.request().postDataJSON()});
    if(state.delay)await new Promise(resolve=>setTimeout(resolve,state.delay));
@@ -227,6 +227,27 @@ try{
   await page.locator('[data-muse-citation]').focus();await page.keyboard.press('Enter');await page.waitForSelector('.muse-source-view mark');
   await page.screenshot({path:'checks/artifacts/muse-light-mobile.png',fullPage:true});
  });results.push('Approved Muse layout supports both themes, 390px source reading and keyboard citation actions');
+ await scenario({suggestions:Array.from({length:5},(_,i)=>suggestion('activity-'+i,{reason:'较长的建议说明'.repeat(45)})),itemRepaired:true},async page=>{
+  await page.locator('[data-muse-prompt]').click();await settled(page);
+  assert.equal(await page.locator('.candidate').count(),5);
+  assert.ok(await page.locator('.candidates').evaluate(node=>node.scrollHeight>node.clientHeight));
+  for(let index=0;index<4;index++){await ask(page,'合成活动几点开始？');await settled(page);}
+  assert.ok(await page.locator('.conversation-content').evaluate(node=>node.scrollHeight>node.clientHeight));
+  const box=await page.locator('.composer').boundingBox();assert.ok(box.y+box.height<=1000);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:'checks/artifacts/muse-bounded-desktop.png'});
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:'checks/artifacts/muse-bounded-mobile.png',fullPage:true});
+ });results.push('Long conversations and five long candidates scroll independently with a visible composer and mobile stacking');
+ await scenario({attachments:[{id:'att-1',name:'合成通知.pdf',mime:'application/pdf',size:1024,status:'parsed_partial',segments:[{location:'第 1 页',method:'ocr',text:quote}],unreadable_locations:['第 2 页']}]},async page=>{
+  await ask(page);await settled(page);await page.locator('[data-muse-citation]').click();
+  await page.waitForSelector('.source-attachments');
+  assert.match(await page.locator('.source-attachments').innerText(),/部分页面/);
+  await page.locator('.source-attachments summary').click();
+  assert.match(await page.locator('.source-attachments').innerText(),/第 2 页.*未识别/);
+  assert.match(await page.locator('.source-attachments').innerText(),/本机识别/);
+ });results.push('Attachment page/OCR metadata and unreadable-page status remain visible beside citations');
  await writeFile('checks/artifacts/muse-results.json',JSON.stringify({result:'passed',groups:results.length,checks:results,scope:'Controlled synthetic assistant/source/schedule responses; no real model or mailbox'},null,2));
  console.log(JSON.stringify({result:'passed',groups:results.length,checks:results},null,2));
 }finally{await browser.close();}

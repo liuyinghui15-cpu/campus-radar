@@ -1,9 +1,11 @@
 import {items,sources,course,findItem,escapeHTML as e} from './data.js';
 import {initGallery} from './gallery.js';
+import {attachmentHTML} from './source-attachments.js';
 import {api,apiMode,currentReadEndpoint} from '../api';
 import {resolveSourceId} from '../source-selection';
 import {sourceQuoteField,highlightQuote} from './source-quote.js';
 import {createPersonalTime} from './personal-time.js';
+import {createAccountSettings} from './account-settings.js';
 import {createConnectionSettings} from './connection-settings.js';
 import {createPushSettings} from './push-settings.js';
 import {createMuse} from './muse.js';
@@ -117,7 +119,7 @@ async function openApiSource(selection,force=false){
 function apiSourceHTML(){
  const source=sources[activeSource];
  const field=source?sourceQuoteField(source,state.quote):null;
- const body=sourceLoading?'<div class="empty" role="status">正在读取来源…</div>':sourceError?`<div class="empty" role="alert"><p>${e(sourceError)}</p>${activeSource?'<button class="text-link" data-source-retry>重试来源 ↗</button>':''}</div>`:source?`<div class="source-kind">${e(source.type)} <span>· ${snapshot?.mode==='fixture'?'API 合成资料':'API 来源'}</span></div><h3>${highlightQuote(source.subject,field==='subject'?state.quote:'',e)}</h3><p class="source-date">${e(source.label)}<br>${e(source.sent)}</p><div class="source-body">${highlightQuote(source.body,field==='body'?state.quote:'',e)}</div><p class="source-info">${e(sourceWarning||'引文按对应来源核查')}</p>`:'';
+ const body=sourceLoading?'<div class="empty" role="status">正在读取来源…</div>':sourceError?`<div class="empty" role="alert"><p>${e(sourceError)}</p>${activeSource?'<button class="text-link" data-source-retry>重试来源 ↗</button>':''}</div>`:source?`<div class="source-kind">${e(source.type)} <span>· ${snapshot?.mode==='fixture'?'API 合成资料':'API 来源'}</span></div><h3>${highlightQuote(source.subject,field==='subject'?state.quote:'',e)}</h3><p class="source-date">${e(source.label)}<br>${e(source.sent)}</p>${attachmentHTML(source,e)}<div class="source-body">${highlightQuote(source.body,field==='body'?state.quote:'',e)}</div><p class="source-info">${e(sourceWarning||'引文按对应来源核查')}</p>`:'';
  return `<aside class="source-panel" aria-label="来源原文"><div class="source-panel-top"><span>${icon('document')} 来源原文</span><button class="close-source" data-source-close aria-label="关闭原文">×</button></div><div class="source-content">${body}</div></aside>`;
 }
 function changeDecisionHTML(item){
@@ -221,7 +223,7 @@ const badge=()=>apiMode?`<div class="demo-badge" title="${e(apiError||('最近�
 const pageHeading=(label,title,english)=>`<div class="page-heading"><h1>${title}</h1>${badge()}</div>`;
 const glyphs={inbox:'<path d="M4 5h16v14H4Z"/><path d="m4 7 8 6 8-6"/>',star:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',check:'<path d="m5 12 4 4 10-10"/>',circle:'<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',calendar:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16"/>',document:'<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v5h4M9 12h6m-6 4h6"/>',arrow:'<path d="M6 12h12m-5-5 5 5-5 5"/>',book:'<path d="M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1Z"/><path d="M12 6v14"/>',spark:'<path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4Z"/>',link:'<path d="m10 7 2-2a5 5 0 0 1 7 7l-2 2M14 17l-2 2a5 5 0 0 1-7-7l2-2m1 6 8-8"/>'};
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${glyphs[name]||glyphs.document}</svg>`;
-function sidebarHTML(){const count=status=>items.filter(item=>state.statuses[item.id]===status).length;return `<aside class="workspace-sidebar" aria-label="来信视图"><div class="account-row"><span class="avatar">Y</span><span>颖辉的校园<span class="account-caption">个人空间</span></span><span class="account-chevron">⌄</span></div><div class="rail-label">资料库</div><button class="rail-link ${state.statusFilter==='全部状态'?'active':''}" data-rail-status="全部状态">${icon('inbox')}<span>全部来信</span><small>${items.length}</small></button><button class="rail-link ${state.statusFilter==='已关注'?'active':''}" data-rail-status="已关注">${icon('star')}<span>已关注</span><small>${count('已关注')}</small></button><button class="rail-link ${state.statusFilter==='已完成'?'active':''}" data-rail-status="已完成">${icon('check')}<span>已完成</span><small>${count('已完成')}</small></button><div class="rail-label category-label">分类</div>${[['活动','calendar',items.filter(i=>i.kind==='活动').length],['任务','document',items.filter(i=>i.kind==='任务').length],['通知','book',items.filter(i=>i.kind==='通知').length]].map(([kind,symbol,total])=>`<button class="rail-link ${state.filter===kind?'kind-active':''}" data-rail-kind="${kind}">${icon(symbol)}<span>${kind}</span><small>${total}</small></button>`).join('')}<div class="rail-bottom"><span class="connection-dot"></span><div>${apiMode?'API 资料库':'合成资料库'}<span>${apiMode?'来源与同步状态按后端返回展示':'3 个演示来源 · 未连接真实邮箱'}</span></div></div></aside>`;}
+function sidebarHTML(){const count=status=>items.filter(item=>state.statuses[item.id]===status).length;return `<aside class="workspace-sidebar" aria-label="来信视图"><div class="account-row"><span class="avatar">Y</span><span>${apiMode?e(document.documentElement.dataset.baymuseOwner||'我的校园'):'颖辉的校园'}<span class="account-caption">个人空间</span></span><span class="account-chevron">⌄</span></div><div class="rail-label">资料库</div><button class="rail-link ${state.statusFilter==='全部状态'?'active':''}" data-rail-status="全部状态">${icon('inbox')}<span>全部来信</span><small>${items.length}</small></button><button class="rail-link ${state.statusFilter==='已关注'?'active':''}" data-rail-status="已关注">${icon('star')}<span>已关注</span><small>${count('已关注')}</small></button><button class="rail-link ${state.statusFilter==='已完成'?'active':''}" data-rail-status="已完成">${icon('check')}<span>已完成</span><small>${count('已完成')}</small></button><div class="rail-label category-label">分类</div>${[['活动','calendar',items.filter(i=>i.kind==='活动').length],['任务','document',items.filter(i=>i.kind==='任务').length],['通知','book',items.filter(i=>i.kind==='通知').length]].map(([kind,symbol,total])=>`<button class="rail-link ${state.filter===kind?'kind-active':''}" data-rail-kind="${kind}">${icon(symbol)}<span>${kind}</span><small>${total}</small></button>`).join('')}<div class="rail-bottom"><span class="connection-dot"></span><div>${apiMode?'API 资料库':'合成资料库'}<span>${apiMode?'来源与同步状态按后端返回展示':'3 个演示来源 · 未连接真实邮箱'}</span></div></div></aside>`;}
 function toast(message){const box=document.querySelector('.toast');box.textContent=message;box.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.remove('visible'),3000);}
 function setTheme(theme){document.documentElement.dataset.theme=theme;document.querySelectorAll('[data-theme-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===theme)));try{localStorage.setItem('baymuse-product-theme-v2',theme);}catch{}}
 let initialTheme='dark';try{initialTheme=localStorage.getItem('baymuse-product-theme-v2')||'dark';}catch{}setTheme(initialTheme==='light'?'light':'dark');
@@ -230,13 +232,17 @@ function navigate(hash){if(location.hash===hash)route();else location.hash=hash;
 function route(){
  destroyGallery?.();destroyGallery=null;state.sourceOpen=false;
  const [page,id]=location.hash.slice(1).split('/');state.page=['home','today','inbox','calendar','muse','settings'].includes(page)?page:'home';
- state.settingsSection=state.page==='settings'&&['sources','appearance','notifications','push'].includes(id)?id:'preferences';
+ state.settingsSection=state.page==='settings'&&['sources','appearance','notifications','push','account','groups'].includes(id)?id:'preferences';
  if(state.page==='inbox'&&id){state.selected=apiMode?decodeURIComponent(id):findItem(id).id;state.mobileDetail=true;}else state.mobileDetail=false;
  document.body.dataset.page=state.page;
  document.querySelectorAll('[data-page]').forEach(link=>{if(link.dataset.page===state.page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
  render();window.scrollTo(0,0);if(apiMode&&state.page==='inbox'&&!apiLoading&&!apiError){const candidate=id?decodeURIComponent(id):filteredItems()[0]?.id;if(candidate)void loadDetail(candidate);}
 }
 function render(){
+ if(apiMode&&state.page==='settings'&&['account','groups'].includes(state.settingsSection)){
+  connectionSettings.leave();muse.leave();today.leave();messageCenter.leave();pushSettings.leave();accountSettings.render(state.settingsSection);return;
+ }
+ accountSettings.leave();
  if(apiMode&&state.page==='settings'&&state.settingsSection==='push'){
   connectionSettings.leave();muse.leave();today.leave();messageCenter.leave();pushSettings.render();return;
  }
@@ -312,10 +318,12 @@ function openLetter(button,index,face){
  document.querySelector('#letter-title').textContent=item.title;
  document.querySelector('.letter-keywords').textContent=[item.date,item.time,item.venue].filter(Boolean).join(' · ');
  document.querySelector('.letter-line').textContent=item.review[0];
- flight.className=`flight ${face==='back'?'front-reverse':''}`;flight.style.left=`${rect.left}px`;flight.style.top=`${rect.top}px`;flight.style.width=`${rect.width}px`;flight.style.transform='rotateZ(-3deg)';dialog.showModal();
+ const width=Math.min(460,innerWidth-50),height=width/1.675,left=(innerWidth-width)/2,top=innerHeight*.61-height*.3;
+ flight.className=`flight preparing ${face==='back'?'front-reverse':''}`;flight.style.left=`${left}px`;flight.style.top=`${top}px`;flight.style.width=`${width}px`;flight.style.transform=`translate(${rect.left-left}px,${rect.top-top}px) scale(${rect.width/width}) rotateZ(-3deg)`;dialog.showModal();
+ flight.getBoundingClientRect();
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const later=(callback,ms)=>letterTimers.push(setTimeout(()=>{if(dialog.open)callback();},reduced?ms===0?0:30:ms));
- later(()=>{const width=Math.min(460,innerWidth-50),height=width/1.675;flight.style.left=`${(innerWidth-width)/2}px`;flight.style.top=`${innerHeight*.61-height*.3}px`;flight.style.width=`${width}px`;flight.style.transform='rotateZ(0deg)';if(face==='back')flight.classList.add('turning');},0);
+ later(()=>{flight.classList.remove('preparing');flight.style.transform='translate(0,0) scale(1) rotateZ(0deg)';if(face==='back')flight.classList.add('turning');},16);
  later(()=>flight.classList.add('unsealed'),face==='back'?700:580);
  later(()=>{flight.classList.add('opened');document.querySelector('.letter-detail').focus({preventScroll:true});},face==='back'?1040:900);
 }
@@ -324,6 +332,7 @@ const scheduleReview=createScheduleReview({api,dialog:planDialog,e,navigate,onCh
 const personalTime=createPersonalTime({api,main,dialog:planDialog,inspectSaved:id=>scheduleReview.open(id),getCapabilities:()=>capabilities,getReference:()=>snapshot?.demo_reference_at||new Date().toISOString(),getPage:()=>state.page==='settings'&&state.settingsSection!=='preferences'?state.settingsSection:state.page,heading:title=>pageHeading('',title,''),notify:toast,navigate,e,icon,isFixture:()=>snapshot?.mode==='fixture',isChecking:()=>apiLoading,getApiError:()=>apiError});
 const reminderControls=apiMode?createReminderControls({api,e,onChanged:()=>messageCenter.refresh(),openItem:id=>openTodayInbox(id),configurePush:()=>navigate('#settings/push')}):null;
 const messageCenter=createMessageCenter({api,main,e,heading:title=>pageHeading('',title,''),openItem:id=>openTodayInbox(id),openReminders:id=>reminderControls?.open(id)});
+const accountSettings=createAccountSettings({main,e,heading:title=>pageHeading('',title,'')});
 const connectionSettings=createConnectionSettings({api,main,e,heading:title=>pageHeading('',title,''),getSection:()=>state.settingsSection});
 const pushSettings=createPushSettings({api,main,e,heading:title=>pageHeading('',title,'')});
 const muse=createMuse({api,main,e,icon,heading:title=>pageHeading('',title,''),canPreview:item=>personalTime.canPreview(item),preview:id=>personalTime.preview(id),navigate});
@@ -371,5 +380,5 @@ main.addEventListener('change',event=>{
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.sourceOpen&&!document.querySelector('dialog[open]')){sourceVersion++;state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}}, {signal: lifecycle.signal});
 window.addEventListener('hashchange',route, {signal: lifecycle.signal});route();if(apiMode)void loadApi().then(pollSync);
-return () => { reminderControls?.dispose();scheduleReview.dispose();messageCenter.dispose();today.dispose();userStatuses.dispose();muse.dispose();connectionSettings.dispose();personalTime.dispose();pushSettings.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
+return () => { reminderControls?.dispose();scheduleReview.dispose();messageCenter.dispose();today.dispose();userStatuses.dispose();muse.dispose();accountSettings.dispose();connectionSettings.dispose();personalTime.dispose();pushSettings.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
 }

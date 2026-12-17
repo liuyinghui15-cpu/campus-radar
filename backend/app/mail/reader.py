@@ -34,6 +34,7 @@ class MailMessage:
     received_at: str | None
     body_text: str
     links: list[str] = field(default_factory=list)
+    attachments: list[dict] = field(default_factory=list)
 
 
 class _LinkCollector(HTMLParser):
@@ -91,7 +92,7 @@ def _payload_text(message: Message) -> str:
                 continue
             ctype = part.get_content_type()
             disposition = (part.get("Content-Disposition") or "").lower()
-            if "attachment" in disposition:
+            if "attachment" in disposition or part.get_filename():
                 continue
             if ctype == "text/plain":
                 plain_parts.append(_part_body(part))
@@ -140,7 +141,7 @@ def _collect_links(body_text: str, html: str | None) -> list[str]:
 
 def _html_of(message: Message) -> str | None:
     for part in message.walk():
-        if part.get_content_type() == "text/html":
+        if part.get_content_type() == "text/html" and not part.get_filename() and part.get_content_disposition() != "attachment":
             return _part_body(part)
     return None
 
@@ -170,7 +171,19 @@ def parse_message(raw: bytes, uid: int, uidvalidity: int, internaldate: bytes | 
         except (TypeError, ValueError):
             received_at = None
 
+    from .attachments import extract_attachment, attachment_body
+
+    attachments = []
+    for part in message.walk():
+        if part.get_filename() or part.get_content_disposition() == "attachment":
+            if len(attachments) >= 12:
+                attachments.append({"id": "attachment_limit", "name": "其余附件", "mime": "", "size": 0, "status": "attachment_limit", "segments": []})
+                break
+            attachments.append(extract_attachment(part, len(attachments) + 1))
     body_text = _payload_text(message).strip()
+    supplement = attachment_body(attachments)
+    if supplement:
+        body_text = "\n\n".join(value for value in (body_text, supplement) if value)
     links = _collect_links(body_text, _html_of(message))
     return MailMessage(
         uid=uid,
@@ -180,6 +193,7 @@ def parse_message(raw: bytes, uid: int, uidvalidity: int, internaldate: bytes | 
         received_at=received_at,
         body_text=body_text,
         links=links,
+        attachments=attachments,
     )
 
 

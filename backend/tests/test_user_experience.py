@@ -1,0 +1,228 @@
+"""Synthetic regression coverage for local onboarding, attachments and group scope."""
+
+import io
+import json
+import os
+import zipfile
+from email.message import EmailMessage
+
+import pytest
+from dotenv import dotenv_values
+
+from app.db import connect
+from app.extraction import extract_items, reset_model_client, set_model_client
+from app.extraction.errors import ExtractionValidationError
+from app.extraction.normalize import normalize_source
+from app.extraction.prompt import build_prompt
+from app.mail import attachments
+from app.mail.reader import parse_message
+from app.source_groups import group_allowed, list_groups, register_group, save_groups
+from app.store import pending_count, pending_sources, upsert_source, upsert_source_message
+
+
+def _register(client):
+    return client.post('/api/account/register', json={'display_name': '试用用户', 'password': 'synthetic-password'})
+
+
+def _mail(data, filename, mime='application/octet-stream', disposition='attachment'):
+    message = EmailMessage()
+    message.set_content('合成邮件正文')
+    major, minor = mime.split('/')
+    message.add_attachment(data, maintype=major, subtype=minor, filename=filename, disposition=disposition)
+    return parse_message(message.as_bytes(), 1, 1, None)
+
+
+def _group(conn, folder='one@chatroom', body='合成讲座通知', source_type='wechat', account='synthetic'):
+    return upsert_source_message(conn, source_type=source_type, account=account, folder=folder,
+                                 external_id=body, channel_label=folder, subject='',
+                                 sent_at='2026-12-17T10:00:00+08:00', received_at=None,
+                                 body_text=body, links=[])
+
+
+def test_single_owner_login_logout_and_api_gate(real_client):
+    assert real_client.get('/api/account/status').json()['registered'] is False
+    assert _register(real_client).status_code == 200
+    assert real_client.get('/api/items').status_code == 200
+    assert _register(real_client).status_code == 409
+    assert real_client.post('/api/account/logout').status_code == 200
+    assert real_client.get('/api/items').status_code == 401
+    assert real_client.get('/api/account/config').status_code == 401
+    assert real_client.post('/api/account/login', json={'password': 'wrong'}).status_code == 401
+    assert real_client.post('/api/account/login', json={'password': 'synthetic-password'}).status_code == 200
+    assert real_client.get('/api/items').status_code == 200
+    profile = next(real_client.app.state.settings.db_path.parent.glob('.baymuse-owner-*.json')).read_text()
+    assert 'synthetic-password' not in profile
+    assert 'password_hash' in profile
+
+
+def test_login_rate_limit(real_client):
+    _register(real_client)
+    real_client.post('/api/account/logout')
+    for _ in range(8):
+        assert real_client.post('/api/account/login', json={'password': 'wrong'}).status_code == 401
+    assert real_client.post('/api/account/login', json={'password': 'wrong'}).status_code == 429
+
+
+def test_registration_origin_and_password_boundaries(real_client):
+    assert real_client.post('/api/account/register', json={'display_name': 'x', 'password': '12345678'},
+                            headers={'Origin': 'https://external.invalid'}).status_code == 403
+    assert real_client.post('/api/account/register', json={'display_name': 'x', 'password': 'short'}).status_code == 422
+
+
+def test_fixture_does_not_create_owner(client):
+    assert _register(client).status_code == 409
+
+
+def test_configuration_write_only_literal_secrets_and_live_reload(real_client, tmp_path, monkeypatch):
+    from app.local_account import CONFIG_KEYS
+
+    for key in CONFIG_KEYS:
+        monkeypatch.setenv(key, os.getenv(key, ''))
+    target = tmp_path / 'local.env'
+    monkeypatch.setenv('CAMPUS_RADAR_LOCAL_ENV', str(target))
+    _register(real_client)
+    payload = {'MAIL_ADDRESS': 'demo@example.invalid', 'MAIL_PASSWORD': 'test-${HOME}-value',
+               'MAIL_IMAP_PORT': '993', 'CAMPUS_RADAR_LLM_API_KEY': 'synthetic-key'}
+    assert real_client.put('/api/account/config', json=payload).status_code == 200
+    values = real_client.get('/api/account/config').json()
+    assert 'MAIL_PASSWORD' not in values['values']
+    assert 'synthetic-key' not in json.dumps(values)
+    assert values['secrets_configured']['MAIL_PASSWORD'] is True
+    assert dotenv_values(target, interpolate=False)['MAIL_PASSWORD'] == payload['MAIL_PASSWORD']
+    assert real_client.app.state.settings.mail_address == payload['MAIL_ADDRESS']
+    assert real_client.app.state.settings.mode == 'real'
+    assert real_client.put('/api/account/config', json={'MAIL_PASSWORD': ''}).status_code == 200
+    assert os.environ['MAIL_PASSWORD'] == payload['MAIL_PASSWORD']
+    before = target.read_bytes()
+    assert real_client.put('/api/account/config', json={'MAIL_IMAP_PORT': '0'}).status_code == 422
+    assert real_client.put('/api/account/config', json={'UNKNOWN': 'x'}).status_code == 422
+    assert real_client.put('/api/account/config', json={'CAMPUS_RADAR_LLM_BASE_URL': 'http://public.invalid'}).status_code == 422
+    assert target.read_bytes() == before
+
+
+def test_config_write_failure_rolls_back_environment(real_client, monkeypatch, tmp_path):
+    import app.local_account as account
+
+    _register(real_client)
+    monkeypatch.setenv('MAIL_ADDRESS', 'before@example.invalid')
+    monkeypatch.setenv('CAMPUS_RADAR_LOCAL_ENV', str(tmp_path / 'local.env'))
+    monkeypatch.setattr(account, '_atomic_write', lambda *args: (_ for _ in ()).throw(OSError('synthetic')))
+    assert real_client.put('/api/account/config', json={'MAIL_ADDRESS': 'after@example.invalid'}).status_code == 422
+    assert os.environ['MAIL_ADDRESS'] == 'before@example.invalid'
+
+
+def test_inline_text_attachment_is_labeled_once_and_links_traceable():
+    message = _mail('附件通知：校园讲座 A101 https://example.invalid/notice'.encode(), '通知.txt', 'text/plain', 'inline')
+    assert message.body_text.count('附件通知') == 1
+    assert '【附件 通知.txt · 全文】' in message.body_text
+    assert message.attachments[0]['status'] == 'parsed'
+    assert 'https://example.invalid/notice' in message.links
+
+
+def test_docx_paragraph_evidence():
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, 'w') as document:
+        document.writestr('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>合成讲座报名</w:t></w:r></w:p></w:body></w:document>')
+    message = _mail(data.getvalue(), '通知.docx')
+    assert message.attachments[0]['status'] == 'parsed'
+    assert '第 1 段' in message.body_text
+    assert '合成讲座报名' in message.body_text
+
+
+def test_attachment_errors_are_visible_and_body_survives(monkeypatch):
+    assert _mail(b'unsupported', 'archive.zip').attachments[0]['status'] == 'unsupported'
+    assert _mail(b'invalid', 'notice.pdf').attachments[0]['status'] == 'parse_failed'
+    monkeypatch.setattr(attachments, 'MAX_ATTACHMENT_BYTES', 5)
+    message = _mail(b'too large', 'notice.txt')
+    assert message.attachments[0]['status'] == 'too_large'
+    assert '合成邮件正文' in message.body_text
+
+
+def test_image_ocr_label_and_failure(monkeypatch):
+    monkeypatch.setattr(attachments, '_ocr_image', lambda data, suffix: '海报合成讲座')
+    message = _mail(b'synthetic-image', 'poster.png', 'image/png')
+    assert '本机识别，需人工核对' in message.body_text
+    assert message.attachments[0]['segments'][0]['method'] == 'ocr'
+    monkeypatch.setattr(attachments, '_ocr_image', lambda *args: '')
+    assert _mail(b'synthetic-image', 'poster.png').attachments[0]['status'] == 'no_readable_text'
+
+
+def test_partial_pdf_records_unreadable_page(monkeypatch):
+    monkeypatch.setattr(attachments, '_pdf_segments', lambda data: [
+        {'location': '第 1 页', 'text': '合成附件通知', 'method': 'text'},
+        {'location': '第 2 页', 'text': '', 'method': 'ocr'},
+    ])
+    message = _mail(b'synthetic-pdf', 'notice.pdf', 'application/pdf')
+    assert message.attachments[0]['status'] == 'parsed_partial'
+    assert message.attachments[0]['unreadable_locations'] == ['第 2 页']
+
+
+def test_attachment_metadata_saved_with_source_and_exposed(real_client):
+    message = _mail('合成附件正文'.encode(), 'notice.txt', 'text/plain')
+    conn = connect(real_client.app.state.settings.db_path)
+    row = upsert_source(conn, account='synthetic', folder='INBOX', uidvalidity=1, uid=1,
+                        subject='合成附件', sent_at=None, received_at=None,
+                        body_text=message.body_text, links=[], attachments=message.attachments)
+    response = real_client.get('/api/sources/' + row['source_id']).json()
+    assert response['attachments'][0]['status'] == 'parsed'
+    assert '合成附件正文' in response['body_text']
+    conn.close()
+
+
+def test_group_selection_applies_to_pending_and_new_groups(db_conn):
+    _group(db_conn)
+    _group(db_conn, 'two@chatroom')
+    groups = list_groups(db_conn)
+    assert len(groups) == 2 and all(row['selected'] for row in groups)
+    keep = groups[0]['id']
+    save_groups(db_conn, [keep])
+    assert pending_count(db_conn) == 1
+    assert len(pending_sources(db_conn)) == 1
+    assert pending_sources(db_conn)[0]['folder'] == groups[0]['label']
+    register_group(db_conn, 'wechat', 'synthetic', 'new@chatroom', '新群')
+    assert group_allowed(db_conn, 'wechat', 'synthetic', 'new@chatroom') is False
+    with pytest.raises(ValueError):
+        save_groups(db_conn, ['unknown'])
+    assert pending_count(db_conn) == 1
+    save_groups(db_conn, [])
+    assert pending_count(db_conn) == 0
+
+
+def test_group_accounts_do_not_share_scope(db_conn):
+    _group(db_conn)
+    save_groups(db_conn, [])
+    _group(db_conn, account='second')
+    assert group_allowed(db_conn, 'wechat', 'second', 'one@chatroom') is True
+    assert pending_count(db_conn) == 1
+
+
+def test_placeholder_skips_model_but_substantive_text_calls_it():
+    calls = []
+    set_model_client(lambda prompt: calls.append(prompt) or {'items': []})
+    try:
+        source = {'source_id': 'synthetic', 'source_type': 'wechat', 'body_text': '[微信图片消息]'}
+        assert extract_items(source)['items'] == []
+        assert calls == []
+        source['body_text'] = '明天下午三点在A101举行数学讲座'
+        assert extract_items(source)['items'] == []
+        assert len(calls) == 1
+        assert 'not an announcement' in calls[0]
+    finally:
+        reset_model_client()
+
+
+def test_group_context_is_metadata_and_not_evidence():
+    from app.extraction.validation import validate_payload
+
+    source = normalize_source({'source_id': 'synthetic', 'source_type': 'wechat',
+                               'body_text': '请查看通知', 'channel_label': '校园讲座群', 'coverage_note': '本机 OCR 识别'})
+    assert '校园讲座群' in build_prompt(source)
+    item = {'kind': 'general_notice', 'relevance': 'informational', 'title': '通知',
+            'summary': '', 'category': '', 'start_at': None, 'end_at': None, 'due_at': None,
+            'venue': None, 'eligibility_text': None, 'action_url': None, 'review_status': 'ready',
+            'review_reasons': [], 'evidence': [{'source_id': 'synthetic', 'field': 'title', 'quote': '请查看通知'}], 'change_info': None}
+    result = validate_payload({'items': [item]}, source)
+    assert result['items'][0]['review_status'] == 'needs_review'
+    item['evidence'][0]['quote'] = '校园讲座群'
+    with pytest.raises(ExtractionValidationError):
+        validate_payload({'items': [item]}, source)
