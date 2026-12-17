@@ -96,7 +96,7 @@ finally:
 - **OCR 标记强制复核**：若 `body_text` 含「本机识别，需人工核对」，或 `coverage_note` 含「本机 OCR 识别」，验证层会把每条事项强制为 `review_status=needs_review` 并补充理由。该判断是**标记驱动**的保守规则，不代表非 OCR 文本已语义正确；OCR 内容仍须人工核对。
 - **`review_reasons` 的附件/页码上下文**：提示词要求模型保留附件/页码上下文，但验证层只强制 OCR 标记、必填字段、逐字引文和 URL 等结构化规则，**不检查 `review_reasons` 文案**。因此“位置已写入 `review_reasons`”属于 prompt 级要求，不是硬验证；报告时不要把 `review_reasons` 当作来源证据。
 - **当前图片/媒体边界**：C 不提供图片 OCR、语音转写或视频理解。当前 B2 的 WeChat 4.1 V2 `.dat` 图片解码与 OCR 仍未支持（见仓库 `README.md` 与 `backend/README.md`）；这类消息只能按上游提供的占位/文本进入 C。为空时按上一条返回空事项，不能当作“没有校园活动”的证据。邮件图片/扫描 PDF 的 OCR 属于 B 的邮件层（依赖本机 Windows OCR）。
-- **真实群消息抽样/标注**：C 的抽样与漏提/误提核查表见 [GROUP_MESSAGE_SAMPLING.md](GROUP_MESSAGE_SAMPLING.md)。真实运行结论必须与合成回归分开报告；当前未收到授权脱敏的真实群样本，C 尚未执行真实群抽样。
+- **真实群消息抽样/标注**：C 的抽样与漏提/误提核查表见 [GROUP_MESSAGE_SAMPLING.md](GROUP_MESSAGE_SAMPLING.md)。真实运行结论必须与合成回归分开报告。B 已私发 C 同帧 241 条样本（B2-P2 90、B2-current 90、B1-current 61）及 source-only 快照；C 已完成同帧真实模型提取和首轮人工初筛，B 已确认 5 条 prompt 边界；完整真值标注仍需二轮，不能据此报准确率。原始正文/群名不写入仓库。
 
 ## 从 backend 目录运行
 
