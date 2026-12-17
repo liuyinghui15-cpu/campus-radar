@@ -66,6 +66,7 @@ def upsert_source_message(
     synced_at: str | None = None,
     uidvalidity: int = 0,
     uid: int = 0,
+    attachments: list[dict] | None = None,
 ) -> sqlite3.Row:
     """Insert/update one normalised source; content changes reset extraction."""
     data = validate_message(
@@ -80,38 +81,44 @@ def upsert_source_message(
         subject=subject, sent_at=sent_at, received_at=received_at,
         body_text=body_text, links=data["links"], channel_label=channel_label,
     )
-    conn.execute(
-        """
-        INSERT INTO sources (source_id, account, folder, uidvalidity, uid, source_type,
-                             external_id, channel_label, subject, sent_at, received_at,
-                             synced_at, body_text, links_json, coverage_note, content_hash,
-                             imported_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (source_type, account, folder, external_id) DO UPDATE SET
-            channel_label = excluded.channel_label,
-            subject = excluded.subject,
-            sent_at = excluded.sent_at,
-            received_at = excluded.received_at,
-            synced_at = excluded.synced_at,
-            body_text = excluded.body_text,
-            links_json = excluded.links_json,
-            coverage_note = excluded.coverage_note,
-            extract_status = CASE WHEN sources.content_hash IS NOT excluded.content_hash
-                                  THEN 'pending' ELSE sources.extract_status END,
-            extract_error = CASE WHEN sources.content_hash IS NOT excluded.content_hash
-                                 THEN NULL ELSE sources.extract_error END,
-            extracted_at = CASE WHEN sources.content_hash IS NOT excluded.content_hash
-                                THEN NULL ELSE sources.extracted_at END,
-            content_hash = excluded.content_hash
-        """,
-        (
-            source_id, account, folder, uidvalidity, uid, source_type, external_id,
-            channel_label, subject, sent_at, received_at, synced_at, body_text,
-            json.dumps(data["links"], ensure_ascii=False), coverage_note, digest,
-            utc_now_iso(),
-        ),
-    )
-    conn.commit()
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO sources (source_id, account, folder, uidvalidity, uid, source_type,
+                                 external_id, channel_label, subject, sent_at, received_at,
+                                 synced_at, body_text, links_json, coverage_note, content_hash,
+                                 imported_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (source_type, account, folder, external_id) DO UPDATE SET
+                channel_label = excluded.channel_label,
+                subject = excluded.subject,
+                sent_at = excluded.sent_at,
+                received_at = excluded.received_at,
+                synced_at = excluded.synced_at,
+                body_text = excluded.body_text,
+                links_json = excluded.links_json,
+                coverage_note = excluded.coverage_note,
+                extract_status = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                      THEN 'pending' ELSE sources.extract_status END,
+                extract_error = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                     THEN NULL ELSE sources.extract_error END,
+                extracted_at = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                                    THEN NULL ELSE sources.extracted_at END,
+                content_hash = excluded.content_hash
+            """,
+            (
+                source_id, account, folder, uidvalidity, uid, source_type, external_id,
+                channel_label, subject, sent_at, received_at, synced_at, body_text,
+                json.dumps(data["links"], ensure_ascii=False), coverage_note, digest,
+                utc_now_iso(),
+            ),
+        )
+        if attachments is not None:
+            conn.execute("DELETE FROM mail_attachments WHERE source_id=?", (source_id,))
+            conn.executemany(
+                "INSERT INTO mail_attachments(source_id,attachment_id,metadata_json) VALUES (?,?,?)",
+                [(source_id, value["id"], json.dumps(value, ensure_ascii=False)) for value in attachments],
+            )
     row = conn.execute("SELECT * FROM sources WHERE source_id = ?", (source_id,)).fetchone()
     assert row is not None
     return row
@@ -129,6 +136,7 @@ def upsert_source(
     received_at: str | None,
     body_text: str,
     links: Sequence[str],
+    attachments: list[dict] | None = None,
 ) -> sqlite3.Row:
     """Insert/update one source mail; mail IDs and old fields stay compatible."""
     return upsert_source_message(
@@ -146,22 +154,37 @@ def upsert_source(
         body_text=body_text,
         links=links,
         coverage_note="",
+        attachments=attachments,
         synced_at=utc_now_iso() if database_mode(conn) == "real" else None,
     )
 
 
-def pending_sources(conn: sqlite3.Connection, limit: int = 50) -> list[sqlite3.Row]:
-    rows = conn.execute(
-        "SELECT * FROM sources WHERE extract_status IN ('pending', 'failed') "
-        "ORDER BY imported_at, uid LIMIT ?",
-        (limit,),
-    ).fetchall()
-    return list(rows)
+def pending_sources(
+    conn: sqlite3.Connection, limit: int = 50, *, source_ids: Sequence[str] | None = None,
+) -> list[sqlite3.Row]:
+    if source_ids is not None and not source_ids:
+        return []
+    sql = (
+        "SELECT s.* FROM sources s WHERE s.extract_status IN ('pending', 'failed') "
+        "AND (NOT EXISTS (SELECT 1 FROM group_scopes q WHERE q.source_type=s.source_type AND q.account=s.account) "
+        "OR EXISTS (SELECT 1 FROM source_groups g WHERE g.source_type=s.source_type AND g.account=s.account "
+        "AND g.folder=s.folder AND g.selected=1))"
+    )
+    params: list[Any] = []
+    if source_ids is not None:
+        sql += " AND s.source_id IN (" + ",".join("?" for _ in source_ids) + ")"
+        params.extend(source_ids)
+    sql += " ORDER BY s.imported_at, s.uid LIMIT ?"
+    params.append(limit)
+    return list(conn.execute(sql, params))
 
 
 def pending_count(conn: sqlite3.Connection) -> int:
     row = conn.execute(
-        "SELECT COUNT(*) AS n FROM sources WHERE extract_status IN ('pending', 'failed')"
+        "SELECT COUNT(*) AS n FROM sources s WHERE s.extract_status IN ('pending', 'failed') "
+        "AND (NOT EXISTS (SELECT 1 FROM group_scopes q WHERE q.source_type=s.source_type AND q.account=s.account) "
+        "OR EXISTS (SELECT 1 FROM source_groups g WHERE g.source_type=s.source_type AND g.account=s.account "
+        "AND g.folder=s.folder AND g.selected=1))"
     ).fetchone()
     return int(row["n"])
 

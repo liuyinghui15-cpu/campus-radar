@@ -8,6 +8,7 @@ can never reach the client.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime
 from typing import Any
@@ -23,6 +24,8 @@ INSUFFICIENT_EVIDENCE_ANSWER = (
     "现有来源证据未能通过服务端核对，无法给出可核查的答案；请打开相关原文核对。"
 )
 UNVERIFIED_CITATION_WARNING = "回答中的引文均未通过服务端核对，已改为证据不足回复，且未展示任何操作建议。"
+GREETING_ANSWER = "你好，我是 Muse。你可以告诉我事项名称和想了解的问题，例如「校园创意讲座在哪举行」；也可以点击「查看推荐事项」寻找相关来信。"
+_GREETINGS = {"你好", "您好", "嗨", "哈喽", "早上好", "下午好", "晚上好", "hello", "hi", "hey"}
 
 _ITEM_FIELDS = (
     "id", "kind", "relevance", "title", "summary", "category", "start_at", "end_at",
@@ -253,6 +256,16 @@ def recommend(
 def chat(
     conn: sqlite3.Connection, settings: Settings, request: dict[str, Any]
 ) -> dict[str, Any]:
+    greeting = re.sub(r"[\s，。！？、,.!?~～]+", "", request.get("message", "")).casefold()
+    if greeting in _GREETINGS:
+        return {
+            "data_mode": settings.mode,
+            "response_kind": "greeting",
+            "answer": GREETING_ANSWER,
+            "citations": [],
+            "suggestions": [],
+            "warnings": [],
+        }
     candidates = load_candidates(conn)
     context = load_context(conn, settings)
     source_ids = {sid for item in candidates for sid in item["source_ids"]}

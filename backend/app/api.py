@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Iterator
 
@@ -397,6 +398,7 @@ def source_detail(
             "folder": row["folder"],
             "uidvalidity": row["uidvalidity"],
             "uid": row["uid"],
+            "attachments": [json.loads(value[0]) for value in conn.execute("SELECT metadata_json FROM mail_attachments WHERE source_id=? ORDER BY attachment_id", (source_id,))],
             "source_type": row["source_type"],
             "external_id": row["external_id"],
             "channel_label": row["channel_label"],
@@ -514,3 +516,21 @@ def sync_status(
     if connection_id is not None and connection_id not in CONNECTIONS:
         raise api_error(404, "CONNECTION_NOT_FOUND", f"unknown source connection: {connection_id}")
     return _sync_status_payload(conn, request, connection_id)
+
+
+@router.get("/source-groups")
+def source_groups(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    from .source_groups import list_groups
+    return {"items": list_groups(conn), "scope": "imported_group_catalog"}
+
+
+@router.put("/source-groups")
+def update_source_groups(payload: dict, conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+    from .source_groups import save_groups
+    ids = payload.get("selected_ids")
+    if set(payload) != {"selected_ids"} or not isinstance(ids, list) or len(ids) > 5000 or any(not isinstance(value, str) for value in ids):
+        raise api_error(422, "INVALID_GROUP_SELECTION", "群聊选择格式无效")
+    try:
+        return {"items": save_groups(conn, ids), "saved": True}
+    except ValueError as exc:
+        raise api_error(409, "GROUPS_CHANGED", str(exc)) from None

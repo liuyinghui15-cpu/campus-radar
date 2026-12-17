@@ -12,9 +12,32 @@ from app.config import load_settings
 from app.db import connect
 from app.fixtures import seed
 from app.main import create_app
+from app.assistant_service import GREETING_ANSWER
 
 ITEM_ID = "item_legacy_fixture-event-001"
 SOURCE_ID = "fixture-mail-001"
+
+
+@pytest.mark.parametrize("message", ["你好", " 你好！ ", "您好", "Hi!", "hello", "晚上好～"])
+def test_greeting_is_fixed_and_does_not_call_model(assistant_client, message):
+    def unexpected(*args):
+        raise AssertionError("Greetings must not call the answer model")
+
+    set_assistant(unexpected, unexpected)
+    payload = assistant_client.post("/api/assistant/chat", json={"message": message}).json()
+    assert payload == {
+        "data_mode": "fixture", "response_kind": "greeting", "answer": GREETING_ANSWER,
+        "citations": [], "suggestions": [], "warnings": [],
+    }
+
+
+def test_greeting_followed_by_question_keeps_evidence_checks(assistant_client):
+    set_assistant(_recommend, _answer)
+    hello = assistant_client.post("/api/assistant/chat", json={"message": "你好"}).json()
+    assert hello["response_kind"] == "greeting"
+    reply = assistant_client.post("/api/assistant/chat", json={"message": "你好，讲座在哪"}).json()
+    assert "response_kind" not in reply
+    assert reply["citations"] == [{"source_id": SOURCE_ID, "quote": "合成开发数据"}]
 
 
 @pytest.fixture(autouse=True)

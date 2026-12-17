@@ -14,6 +14,26 @@ CREATE TABLE IF NOT EXISTS database_mode (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     mode TEXT NOT NULL CHECK (mode IN ('fixture', 'real'))
 );
+CREATE TABLE IF NOT EXISTS mail_attachments (
+    source_id TEXT NOT NULL REFERENCES sources(source_id) ON DELETE CASCADE,
+    attachment_id TEXT NOT NULL,
+    metadata_json TEXT NOT NULL,
+    PRIMARY KEY(source_id, attachment_id)
+);
+CREATE TABLE IF NOT EXISTS group_scopes (
+    source_type TEXT NOT NULL,
+    account TEXT NOT NULL,
+    PRIMARY KEY(source_type,account)
+);
+CREATE TABLE IF NOT EXISTS source_groups (
+    id TEXT PRIMARY KEY,
+    source_type TEXT NOT NULL,
+    account TEXT NOT NULL,
+    folder TEXT NOT NULL,
+    label TEXT NOT NULL,
+    selected INTEGER NOT NULL DEFAULT 1,
+    UNIQUE(source_type,account,folder)
+);
 CREATE TABLE IF NOT EXISTS sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_id TEXT NOT NULL UNIQUE,

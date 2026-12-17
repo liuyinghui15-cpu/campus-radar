@@ -89,6 +89,7 @@ def _website_worker(settings: Settings, job_id: str) -> None:
     sources_seen = 0
     events_written = 0
     failed_pages = 0
+    source_ids = []
     try:
         urls = settings.website_urls
         for url in urls:
@@ -97,7 +98,8 @@ def _website_worker(settings: Settings, job_id: str) -> None:
             except WebsiteFetchError:
                 failed_pages += 1
                 continue
-            upsert_source_message(conn, **message, synced_at=utc_now_iso())
+            stored = upsert_source_message(conn, **message, synced_at=utc_now_iso())
+            source_ids.append(stored["source_id"])
             sources_seen += 1
         if failed_pages == len(urls):
             finish_run(
@@ -106,7 +108,7 @@ def _website_worker(settings: Settings, job_id: str) -> None:
                 sources_seen=0,
             )
             return
-        written, failed = process_pending(conn)
+        written, failed = process_pending(conn, limit=max(200, len(source_ids)), source_ids=source_ids)
         events_written = written
         if failed_pages:
             finish_run(
@@ -144,8 +146,9 @@ def _worker(settings: Settings, job_id: str) -> None:
         settings.require_mail_settings()
         with ImapReader(settings) as reader:
             messages = reader.fetch_recent()
+        source_ids = []
         for message in messages:
-            upsert_source(
+            stored = upsert_source(
                 conn,
                 account=settings.mail_address or "",
                 folder=settings.mail_folder,
@@ -156,9 +159,11 @@ def _worker(settings: Settings, job_id: str) -> None:
                 received_at=message.received_at,
                 body_text=message.body_text,
                 links=message.links,
+                attachments=getattr(message, "attachments", []),
             )
+            source_ids.append(stored["source_id"])
             sources_seen += 1
-        written, failed = process_pending(conn)
+        written, failed = process_pending(conn, limit=max(200, len(source_ids)), source_ids=source_ids)
         events_written = written
         if failed:
             finish_run(
@@ -208,12 +213,18 @@ def _worker(settings: Settings, job_id: str) -> None:
         conn.close()
 
 
-def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, int]:
-    """Extract every pending source. Returns (items_written, failed_sources)."""
+def process_pending(
+    conn: sqlite3.Connection, limit: int = 200, *, source_ids: list[str] | None = None,
+) -> tuple[int, int]:
+    """Extract a batch, optionally restricted to the current connector run."""
     written = 0
     failed = 0
+    from .source_groups import group_allowed
+
     data_mode = database_mode(conn)
-    for row in pending_sources(conn, limit=limit):
+    for row in pending_sources(conn, limit=limit, source_ids=source_ids):
+        if not group_allowed(conn, row["source_type"], row["account"], row["folder"]):
+            continue
         mail = source_as_mail(row, data_mode=data_mode)
         try:
             extractor = get_extractor()
@@ -229,6 +240,9 @@ def process_pending(conn: sqlite3.Connection, limit: int = 200) -> tuple[int, in
         except Exception:  # model exception text may contain private mail or secrets
             mark_source_failed(conn, row["source_id"], "extraction failed; retry later")
             failed += 1
+            continue
+
+        if not group_allowed(conn, row["source_type"], row["account"], row["folder"]):
             continue
 
         if kind == "items":

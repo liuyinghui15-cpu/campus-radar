@@ -37,6 +37,13 @@ def _get_client() -> ModelClient:
 def extract_items(source: dict[str, Any]) -> dict[str, Any]:
     """Extract v0.2 item drafts from one Source-shaped input."""
     normalized = normalize_source(source)
+    # These exact adapter placeholders contain no recoverable announcement text.
+    # Substantive messages, even short ones, still go through model + validation.
+    if normalized["source_type"] in {"wechat", "wecom"} and normalized["body_text"].strip() in {
+        "[微信图片消息]", "[图片]", "[语音]", "[视频]", "[动画表情]", "[表情]",
+    }:
+        return {"schema_version": "0.2", "source_id": normalized["source_id"], "items": [],
+                "warnings": ["媒体占位没有可提取正文，需人工核查原消息"]}
     try:
         raw = _get_client()(build_prompt(normalized))
     except ExtractionUnavailableError:

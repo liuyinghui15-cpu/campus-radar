@@ -9,6 +9,8 @@ from app.extraction_adapter import (
     set_extractor,
 )
 from app.mail.reader import MailMessage, MailReadError
+from app.db import connect
+from app.store import upsert_source_message
 
 from .conftest import EVENT_ONE, EVENT_TWO, SAMPLE_MAIL, wait_for_sync
 
@@ -54,6 +56,57 @@ def _install_reader(monkeypatch):
     import app.sync as sync_module
 
     monkeypatch.setattr(sync_module, "ImapReader", FakeReader)
+
+
+def test_email_sync_finishes_its_batch_ahead_of_other_source_backlog(real_client, monkeypatch):
+    _install_reader(monkeypatch)
+    conn = connect(real_client.app.state.settings.db_path)
+    for index in range(205):
+        upsert_source_message(
+            conn, source_type="wechat", account="synthetic", folder="test@chatroom",
+            external_id=str(index), channel_label="合成群", subject="", sent_at=None,
+            received_at=None, body_text="合成待处理群消息", links=[],
+        )
+    conn.close()
+    FakeReader.messages = [_message(uid=1000 + index) for index in range(205)]
+    FakeReader.error = None
+    seen = []
+
+    def extract(mail):
+        seen.append(mail["source_type"])
+        return {"schema_version": "0.2", "source_id": mail["source_id"], "items": [], "warnings": []}
+
+    set_extractor(extract)
+    real_client.post("/api/sync")
+    status = wait_for_sync(real_client)
+    assert status["status"] == "succeeded"
+    assert seen == ["email"] * 205
+    conn = connect(real_client.app.state.settings.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM sources WHERE source_type='email' AND extract_status='pending'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM sources WHERE source_type='wechat' AND extract_status='pending'").fetchone()[0] == 205
+    conn.close()
+    coverage = real_client.get("/api/connections").json()["items"][0]["coverage_note"]
+    assert "已保存 205 封" in coverage
+    assert "205 封未提取出事项" in coverage
+
+
+def test_empty_email_read_does_not_claim_other_source_extraction(real_client, monkeypatch):
+    _install_reader(monkeypatch)
+    FakeReader.messages = []
+    FakeReader.error = None
+    conn = connect(real_client.app.state.settings.db_path)
+    upsert_source_message(
+        conn, source_type="website", account="synthetic", folder="example.invalid",
+        external_id="https://example.invalid/notice", channel_label="合成网站", subject="通知",
+        sent_at=None, received_at=None, body_text="合成来源", links=[],
+    )
+    conn.close()
+    set_extractor(lambda mail: (_ for _ in ()).throw(AssertionError("Unexpected model call")))
+    real_client.post("/api/sync")
+    assert wait_for_sync(real_client)["status"] == "succeeded"
+    conn = connect(real_client.app.state.settings.db_path)
+    assert conn.execute("SELECT extract_status FROM sources").fetchone()[0] == "pending"
+    conn.close()
 
 
 def _one_event(mail):

@@ -6,6 +6,7 @@ const base=process.env.BAYMUSE_MUSE_APP_URL||'http://127.0.0.1:5175/';
 await mkdir('checks/artifacts',{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const results=[],quote='合成活动明确在19:00开始',answer='依据指定的合成通知，这项活动19:00开始。';
+const greeting='你好，我是 Muse。你可以告诉我事项名称和想了解的问题，例如「校园创意讲座在哪举行」；也可以点击「查看推荐事项」寻找相关来信。';
 const item=(id='activity',extra={})=>({id,revision:1,updated_at:'2026-12-07T08:00:00+08:00',kind:'activity',relevance:'opportunity',title:'[合成] 可核查活动',summary:'合成联调',category:'讲座',start_at:'2026-12-09T19:00:00+08:00',end_at:'2026-12-09T20:00:00+08:00',due_at:null,venue:'示例教室',eligibility_text:null,action_url:null,lifecycle_status:'active',review_status:'needs_review',review_reasons:['需核对条件'],user_status:'undecided',source_ids:['s1','s2'],evidence:[{source_id:'s2',field:'start_at',quote}],match_info:{time_conflict:'unknown',eligibility_status:'unknown',reasons:[]},...extra});
 const suggestion=(id='activity',extra={})=>({item_id:id,reason:'与查询相关，请自行核对条件。',proposed_start_at:null,proposed_end_at:null,review_reasons:[],...extra});
 async function scenario(options,run){
@@ -26,7 +27,7 @@ async function scenario(options,run){
   }else if(path.startsWith('/api/sources/')){
    const id=decodeURIComponent(path.split('/').at(-1));
    if(state.sourceFailure){status=503;json={error:{message:'SOURCE_FAILURE'}};}
-   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':state.quoteInSubject?quote:'[合成] 指定来源 '+id,body_text:state.quoteMissing||state.quoteInSubject?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null};
+   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':state.quoteInSubject?quote:'[合成] 指定来源 '+id,body_text:state.quoteMissing||state.quoteInSubject?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null,attachments:state.attachments||[]};
   }else if(path.startsWith('/api/assistant/')){
    state.posts.push({path,body:route.request().postDataJSON()});
    if(state.delay)await new Promise(resolve=>setTimeout(resolve,state.delay));
@@ -55,6 +56,22 @@ async function ask(page,text='活动几点开始？'){
 }
 async function settled(page){await page.waitForFunction(()=>document.querySelector('#muse-api-form button')?.disabled===false);}
 try{
+ await scenario({reply:{data_mode:'fixture',response_kind:'greeting',answer:greeting,citations:[],suggestions:[],warnings:[]}},async(page,state)=>{
+  await ask(page,'你好');await settled(page);
+  assert.match(await page.locator('.chat-message.assistant').innerText(),/你好，我是 Muse/);
+  assert.equal(await page.locator('.chat-message.assistant [role=alert]').count(),0);
+  assert.equal(await page.locator('.chat-message.assistant [data-muse-prompt]').isEnabled(),true);
+  assert.equal(state.requests.some(path=>path.startsWith('GET /api/sources/')),false);
+  assert.equal(await page.locator('#chat-input').inputValue(),'');
+  state.reply=null;await ask(page);await settled(page);
+  assert.match(await page.locator('.chat-message.assistant').last().innerText(),/依据指定/);
+  assert.ok(state.requests.includes('GET /api/sources/s2'));
+ });results.push('Fixed greetings render without source requests and subsequent factual answers still verify citations');
+ await scenario({reply:{data_mode:'fixture',response_kind:'greeting',answer:'UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE',citations:[],suggestions:[],warnings:[]}},async(page)=>{
+  await ask(page,'你好');await settled(page);
+  assert.doesNotMatch(await page.locator('.conversation').innerText(),/UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE/);
+  assert.match(await page.locator('.conversation [role=alert]').innerText(),/问候响应格式无效/);
+ });results.push('A greeting marker cannot bypass citation checks for arbitrary factual content');
  await scenario({},async(page,state)=>{
   await page.locator('[data-muse-prompt]').click();await settled(page);
   assert.deepEqual(state.posts,[{path:'/api/assistant/recommend',body:{query:'查看值得关注的事项',window_start:null,window_end:null,max_results:5}}]);
@@ -227,6 +244,40 @@ try{
   await page.locator('[data-muse-citation]').focus();await page.keyboard.press('Enter');await page.waitForSelector('.muse-source-view mark');
   await page.screenshot({path:'checks/artifacts/muse-light-mobile.png',fullPage:true});
  });results.push('Approved Muse layout supports both themes, 390px source reading and keyboard citation actions');
+ await scenario({suggestions:Array.from({length:5},(_,i)=>suggestion('activity-'+i,{reason:'较长的建议说明'.repeat(45)})),itemRepaired:true},async page=>{
+  await page.locator('[data-muse-prompt]').click();await settled(page);
+  assert.equal(await page.locator('.candidate').count(),5);
+  assert.ok(await page.locator('.candidates').evaluate(node=>node.scrollHeight>node.clientHeight));
+  for(let index=0;index<4;index++){await ask(page,'合成活动几点开始？');await settled(page);}
+  assert.ok(await page.locator('.conversation-content').evaluate(node=>node.scrollHeight>node.clientHeight));
+  const box=await page.locator('.composer').boundingBox();assert.ok(box.y+box.height<=1000);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:'checks/artifacts/muse-bounded-desktop.png'});
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:'checks/artifacts/muse-bounded-mobile.png',fullPage:true});
+ });results.push('Long conversations and five long candidates scroll independently with a visible composer and mobile stacking');
+ await scenario({attachments:[{id:'att-1',name:'合成通知.pdf',mime:'application/pdf',size:1024,status:'parsed_partial',segments:[{location:'第 1 页',method:'ocr',text:quote}],unreadable_locations:['第 2 页']}]},async page=>{
+  await ask(page);await settled(page);await page.locator('[data-muse-citation]').click();
+  await page.waitForSelector('.source-attachments');
+  assert.match(await page.locator('.source-attachments').innerText(),/部分页面/);
+  await page.locator('.source-attachments summary').click();
+  assert.match(await page.locator('.source-attachments').innerText(),/第 2 页.*未识别/);
+  assert.match(await page.locator('.source-attachments').innerText(),/本机识别/);
+ });results.push('Attachment page/OCR metadata and unreadable-page status remain visible beside citations');
+ await scenario({delay:650},async page=>{
+  await ask(page);await page.waitForSelector('.muse-thinking');
+  assert.match(await page.locator('.muse-thinking').innerText(),/正在思考/);
+  assert.equal(await page.locator('.thinking-dots i').count(),3);
+  assert.equal(await page.locator('.thinking-dots i').first().evaluate(node=>getComputedStyle(node).animationName),'muse-thinking');
+  await page.screenshot({path:'checks/artifacts/muse-thinking.png'});
+  await settled(page);assert.equal(await page.locator('.muse-thinking').count(),0);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await ask(page);await page.waitForSelector('.muse-thinking');
+  assert.equal(await page.locator('.thinking-dots i').first().evaluate(node=>getComputedStyle(node).animationName),'none');
+  await page.locator('nav [data-page=inbox]').click();await page.waitForSelector('.inbox-page');
+  assert.equal(await page.locator('.muse-thinking').count(),0);
+ });results.push('Muse shows animated pending feedback, stops after completion/navigation and respects reduced motion');
  await writeFile('checks/artifacts/muse-results.json',JSON.stringify({result:'passed',groups:results.length,checks:results,scope:'Controlled synthetic assistant/source/schedule responses; no real model or mailbox'},null,2));
  console.log(JSON.stringify({result:'passed',groups:results.length,checks:results},null,2));
 }finally{await browser.close();}

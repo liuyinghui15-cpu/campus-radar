@@ -34,6 +34,8 @@ def normalize_source(source: dict[str, Any]) -> dict[str, Any]:
         "source_type": source.get("source_type", "email"),
         "subject": source.get("subject", "") if isinstance(source.get("subject", ""), str) else "",
         "sent_at": source.get("sent_at"),
+        "channel_label": str(source.get("channel_label") or "")[:300],
+        "coverage_note": str(source.get("coverage_note") or "")[:1000],
         "body_text": body,
         "links": links,
         "data_mode": source.get("data_mode", "unknown"),

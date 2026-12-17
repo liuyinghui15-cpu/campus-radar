@@ -85,6 +85,19 @@ def connections(conn: sqlite3.Connection, settings: Settings) -> dict:
             )
         else:
             coverage += " Date/count scan bounds are not fully configured."
+        counts = {row["extract_status"]: row["n"] for row in conn.execute(
+            "SELECT extract_status,COUNT(*) AS n FROM sources WHERE source_type='email' "
+            "AND account=? AND folder=? GROUP BY extract_status",
+            (settings.mail_address or "", settings.mail_folder),
+        )}
+        coverage += f" Folder: {settings.mail_folder}."
+        if run is not None:
+            coverage += f" 最近一轮读取 {run['sources_seen']} 封。"
+        coverage += (
+            f" 当前文件夹已保存 {sum(counts.values())} 封，其中 {counts.get('succeeded', 0)} 封含事项、"
+            f"{counts.get('not_activity', 0)} 封未提取出事项、{counts.get('pending', 0)} 封待提取、"
+            f"{counts.get('failed', 0)} 封提取失败。"
+        )
     items.append({
         "id": "email-primary",
         "source_type": "email",

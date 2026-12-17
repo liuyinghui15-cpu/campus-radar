@@ -399,9 +399,14 @@ def _run(args: argparse.Namespace) -> int:
                     message = manual_message(payload, index)
                 else:
                     message = export_message(payload, args.source_type, index)
+                from .source_groups import register_group, group_allowed
+                register_group(conn, message["source_type"], message["account"], message["folder"], message["channel_label"])
+                if not group_allowed(conn, message["source_type"], message["account"], message["folder"]):
+                    continue
                 row = upsert_source_message(conn, **message, synced_at=None)
                 rows.append({"source_id": row["source_id"], "source_type": row["source_type"],
                              "external_id": row["external_id"]})
+        conn.commit()
         print(json.dumps({"ingested": len(rows), "sources": rows}, ensure_ascii=False))
         return 0
     finally:

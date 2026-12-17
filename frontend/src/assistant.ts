@@ -9,6 +9,7 @@ export interface Suggestion {
 }
 export interface Citation { source_id: string; quote: string }
 export interface AssistantReply {
+  response_kind?: 'greeting'
   answer?: string
   citations?: Citation[]
   suggestions: Suggestion[]
@@ -18,6 +19,13 @@ export interface AssistantReply {
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string')
 const id = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+export const GREETING_ANSWER = '你好，我是 Muse。你可以告诉我事项名称和想了解的问题，例如「校园创意讲座在哪举行」；也可以点击「查看推荐事项」寻找相关来信。'
+
+/** Only this fixed onboarding text can bypass factual citation verification. */
+export function isGreetingReply(value: AssistantReply): boolean {
+  return value.response_kind === 'greeting' && value.answer === GREETING_ANSWER &&
+    value.citations?.length === 0 && value.suggestions.length === 0 && value.warnings.length === 0
+}
 
 export function validateAssistantReply(value: unknown, kind: 'chat' | 'recommend'): AssistantReply {
   if (!object(value) || (value.data_mode !== 'fixture' && value.data_mode !== 'real') ||
@@ -39,6 +47,9 @@ export function validateAssistantReply(value: unknown, kind: 'chat' | 'recommend
   if (kind === 'chat' && (typeof value.answer !== 'string' || !value.answer.trim() || !Array.isArray(value.citations) ||
       !value.citations.every(citation => object(citation) && id(citation.source_id) && typeof citation.quote === 'string' && citation.quote.trim().length > 0))) {
     throw new Error('助理回复缺少有效答案或引文来源')
+  }
+  if (value.response_kind !== undefined && (kind !== 'chat' || !isGreetingReply(value as unknown as AssistantReply))) {
+    throw new Error('助理问候响应格式无效')
   }
   return value as unknown as AssistantReply
 }

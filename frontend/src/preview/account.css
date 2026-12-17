@@ -1,0 +1,14 @@
+.account-gate{min-height:100svh;padding:28px 36px;background:var(--bg);color:var(--ink)}
+.account-entry{width:min(100%,420px);margin:11vh auto 40px;padding:28px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.account-entry h1{font-size:25px;letter-spacing:-.04em;margin:12px 0}.account-description{font-size:13px;color:var(--muted);line-height:1.9}
+.account-section{padding:12px 0 24px;border-bottom:1px solid var(--line)}.account-section h2{font-size:14px}
+.account-field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}.account-field-grid .pt-field{margin:12px 0}
+.account-actions,.group-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:20px 0}
+.group-search{display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--muted)}.group-search input{padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink)}
+.group-toolbar span{font-size:12px;color:var(--muted)}.group-list{max-height:55svh;overflow:auto;border:1px solid var(--line);border-radius:5px;overscroll-behavior:contain}
+.group-row{display:flex;align-items:center;gap:14px;padding:14px 16px;border-bottom:1px solid var(--line);cursor:pointer}.group-row:last-child{border-bottom:0}.group-row:hover{background:var(--hover)}.group-row strong{font-size:12px;font-weight:500}.group-row small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.group-list>.quiet-note{padding:18px}
+@media(max-width:700px){.account-gate{padding:24px 20px}.account-entry{margin-top:7vh;padding:22px}.account-field-grid{grid-template-columns:1fr}.account-actions{align-items:stretch}.account-actions button{flex:1 1 auto}.group-toolbar .secondary{font-size:11px}}
+
+.source-attachments{border-block:1px solid var(--line);margin:20px 0;padding:12px 0}.source-attachments h4{font-size:11px;margin:0 0 10px}.source-attachments details{padding:8px 0;border-bottom:1px solid var(--line);font-size:10px;overflow-wrap:anywhere}.source-attachments details:last-child{border-bottom:0}.source-attachments summary{cursor:pointer;font-size:11px}.source-attachments summary span{display:block;color:var(--muted);margin:4px 0}.source-attachments p{color:var(--muted);margin:6px 0}
+
+.account-entry fieldset{border:0;margin:0;padding:0;min-width:0}.account-entry .pt-field{display:flex;flex-direction:column;gap:8px;margin:18px 0}.account-entry input{width:100%;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:5px}.account-entry .primary{width:100%;margin-top:10px}

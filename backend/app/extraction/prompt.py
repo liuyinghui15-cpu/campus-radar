@@ -29,6 +29,8 @@ def build_prompt(source: dict[str, Any]) -> str:
         "sent_at": source["sent_at"],
         "body_text": source["body_text"],
         "links": source["links"],
+        "channel_label": source.get("channel_label", ""),
+        "coverage_note": source.get("coverage_note", ""),
     }
     return (
         "Extract zero or more Campus Radar v0.2 item drafts from the source data. "
@@ -38,11 +40,23 @@ def build_prompt(source: dict[str, Any]) -> str:
         "if absent or ambiguous, keep the date null and explain in review_reasons. "
         "Keep start_at, end_at, and due_at independent; do not invent a duration. "
         "Use Asia/Shanghai ISO8601 offsets. Include exact evidence quotes copied from body_text or subject. "
+        "Each quote must be one contiguous substring of body_text or subject, preserving all punctuation, "
+        "spacing and characters. Never concatenate separate lines or paraphrase a quote. "
+        "Before returning, verify each quote is present exactly and replace unsupported claims with null. "
         "For evidence.field use supported item field names such as title, summary, start_at, venue; "
         "never use body_text or subject as the field value. "
         "For every non-empty start_at, end_at, due_at, venue or eligibility_text field, include at least one "
         "evidence entry whose field is that exact field name and whose quote is copied verbatim from the source "
         "text; a date range can be quoted once for start_at and once again for end_at. "
+        "For wechat/wecom group messages, distinguish explicit campus announcements and actionable tasks "
+        "from greetings, acknowledgements, personal speculation, quoted questions, system messages and media placeholders. "
+        "Return items=[] for chatter or an unreadable media placeholder with no substantive announcement text. "
+        "A question such as 明天有讲座吗 is not an announcement. A notice such as 明天下午三点在A101举行数学讲座 "
+        "supports an activity, with relative dates resolved from sent_at. Extract multiple independent notices separately. "
+        "Keep incomplete but substantive notices as needs_review with unknown fields null. "
+        "Do not infer facts from a group name, sender identity, or missing neighbouring messages. "
+        "For attachment sections, quote exact text and retain the attachment/page context in review_reasons. "
+        "For OCR-marked text, mark needs_review and explain that local recognition needs human verification. "
         "For changes/cancellations set change_info only as an unlinked candidate with "
         "related_item_ids empty. Return JSON only matching this shape:\n"
         + json.dumps(_SCHEMA, ensure_ascii=False)
