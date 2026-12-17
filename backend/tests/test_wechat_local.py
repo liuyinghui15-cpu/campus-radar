@@ -31,6 +31,7 @@ from app.wechat_local import (
     snapshot_account,
     sync_local,
     verify_enc_key,
+    wal_frames,
     wechat_image_candidates,
 )
 
@@ -390,6 +391,40 @@ def test_config_load_accepts_utf8_bom(tmp_path):
     config = load_config(path)
     assert config.self_wxid == SELF_WXID
     assert config.lookback_hours == 72
+
+
+def _wal_checksum(data: bytes, state: tuple[int, int] = (0, 0), endian: str = "<") -> tuple[int, int]:
+    first, second = state
+    for x, y in struct.iter_unpack(endian + "II", data):
+        first = (first + x + second) & 0xFFFFFFFF
+        second = (second + y + first) & 0xFFFFFFFF
+    return first, second
+
+
+def _make_wal(frames: list[tuple[int, int, bytes]]) -> bytes:
+    header = struct.pack(">IIII", 0x377F0682, 3007000, 4096, 0) + b"12345678"
+    checksum = _wal_checksum(header[:24])
+    output = bytearray(header + struct.pack(">II", *checksum))
+    for page_number, commit, page in frames:
+        frame_header = struct.pack(">II", page_number, commit) + header[16:24]
+        checksum = _wal_checksum(frame_header[:8] + page, checksum)
+        output.extend(frame_header + struct.pack(">II", *checksum) + page)
+    return bytes(output)
+
+
+def test_wal_frames_only_committed_prefix_and_checksum_fail():
+    wal = _make_wal([
+        (1, 0, b"a" * 4096),
+        (2, 2, b"b" * 4096),
+        (3, 0, b"c" * 4096),
+    ])
+    frames, database_size = wal_frames(wal)
+    assert [page_number for page_number, _ in frames] == [1, 2]
+    assert database_size == 2
+    bad = bytearray(wal)
+    bad[-1] ^= 1
+    with pytest.raises(WeChatSourceError, match="checksum"):
+        wal_frames(bytes(bad))
 
 
 def test_zstd_bridge_decodes_local_blob(tmp_path):

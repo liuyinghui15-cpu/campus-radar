@@ -3,8 +3,16 @@
 ## 2026-12-17｜B2 图片 OCR hash 属性修复 + 真实缓存诊断
 
 - 发现 WeChat 4.1 图片 XML 使用 `md5="..."`/`hdmd5="..."` 属性，原代码只匹配 `<md5>...</md5>` 标签，导致真实图片几乎拿不到 hash。`wechat_image_candidates` 现同时支持标签和属性形式，并补合成测试。
-- 真实窗口诊断（Weixin 在本机、非管理员可完成密钥扫描）：3901 条消息、43 个会话、218 条图片；解析出 216 个图片 ref，但缓存命中 **0**，attach 目录中也没有对应文件。因此当前 OCR 0 命中的直接原因是本机无缓存图，不是 XML hash 解析路径；真实 OCR 仍需覃提供/生成缓存图片后验收，不能声称已完成。
+- 真实窗口诊断：3901 条消息、43 个会话、218 条图片；解析出 216 个图片 ref，但缓存命中 **0**，attach 目录中也没有对应文件。因此当前 OCR 0 命中的直接原因是本机无缓存图，不是 XML hash 解析路径；真实 OCR 仍需覃提供/生成缓存图片后验收，不能声称已完成。
 - 测试：`tests/test_wechat_local.py` 9 passed；全量 `pytest -q`（fixture）→ **325 passed, 1 warning, 5 subtests passed**。
+
+---
+
+## 2026-12-17｜B2 WAL 标准帧合并（代码 + 合成测试；真实 WeChat WAL 仍未验收）
+
+- `app/wechat_local.py` 的 `decrypt_database` 现在读取稳定的 DB + `-wal` 快照，按标准 SQLite/ SQLCipher4 WAL 头与帧校验和解析，只合并已提交帧，再用相同 SQLCipher4 页密钥解密并做 SQLite `integrity_check`；原库不改、密钥不落盘、临时副本仍清理。新增 `wal_frames`/`wal_checksum`/`stable_encrypted_snapshot` 及 B2 测试。
+- 真实客户端曾观察到 message/session WAL 存在当前世代帧；用本分支在管理员 PowerShell 跑真实 B2 sync 成功、3 库 integrity ok。但同一时段 base-only 同步与 WAL 分支得到相同 3736 个来源，**尚未证明真实帧实际改变了数据**；真实 WeChat WAL 兼容性、preallocated/stale 帧语义和与 P2 4376 的差异仍待覃环境逐项验收，不能写成 WAL 已完成。
+- 测试：`tests/test_wechat_local.py` 新增 WAL 提交前缀/校验和测试；全量 `pytest -q`（fixture）→ **326 passed, 1 warning, 5 subtests passed**。
 
 ---
 

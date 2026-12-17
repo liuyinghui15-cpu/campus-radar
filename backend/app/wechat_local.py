@@ -47,6 +47,9 @@ KEY_SIZE = 32
 SALT_SIZE = 16
 IV_SIZE = 16
 RESERVE_SIZE = 80
+WAL_HEADER_SIZE = 32
+WAL_FRAME_HEADER_SIZE = 24
+WAL_VERSION = 3007000
 SQLITE_HEADER = b"SQLite format 3\0"
 ZSTD_BRIDGE = Path(__file__).with_name("wechat_zstd_bridge.mjs")
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
@@ -185,26 +188,93 @@ def _readonly_connect(path: Path) -> sqlite3.Connection:
     return connection
 
 
+def _wal_checksum(
+    data: bytes, state: tuple[int, int] = (0, 0), endian: str = "<"
+) -> tuple[int, int]:
+    if len(data) % 8:
+        raise WeChatSourceError("WAL checksum block alignment")
+    first, second = state
+    for x, y in struct.iter_unpack(endian + "II", data):
+        first = (first + x + second) & 0xFFFFFFFF
+        second = (second + y + first) & 0xFFFFFFFF
+    return first, second
+
+
+def wal_frames(wal: bytes) -> tuple[list[tuple[int, bytes]], int]:
+    """Return committed SQLCipher4 WAL frames and the committed database size."""
+    if not wal:
+        return [], 0
+    if len(wal) < WAL_HEADER_SIZE:
+        raise WeChatSourceError("incomplete WAL header")
+    magic, version, page_size = struct.unpack(">III", wal[:12])
+    if magic not in (0x377F0682, 0x377F0683) or version != WAL_VERSION or page_size != PAGE:
+        raise WeChatSourceError("unsupported WAL format")
+    endian = "<" if magic == 0x377F0682 else ">"
+    checksum = _wal_checksum(wal[:24], endian=endian)
+    if checksum != struct.unpack(">II", wal[24:32]):
+        raise WeChatSourceError("invalid WAL header checksum")
+    frames: list[tuple[int, bytes]] = []
+    last_commit = 0
+    database_size = 0
+    stride = WAL_FRAME_HEADER_SIZE + PAGE
+    for offset in range(
+        WAL_HEADER_SIZE, len(wal) - stride + 1, stride
+    ):
+        header = wal[offset:offset + WAL_FRAME_HEADER_SIZE]
+        page = wal[offset + WAL_FRAME_HEADER_SIZE:offset + stride]
+        if header[8:16] != wal[16:24]:
+            break  # stale preallocated frames after a WAL reset
+        expected = _wal_checksum(header[:8] + page, checksum, endian)
+        if expected != struct.unpack(">II", header[16:24]):
+            raise WeChatSourceError("WAL frame checksum mismatch")
+        checksum = expected
+        page_number, commit = struct.unpack(">II", header[:8])
+        if not page_number:
+            raise WeChatSourceError("invalid WAL page number")
+        frames.append((page_number, page))
+        if commit:
+            last_commit = len(frames)
+            database_size = commit
+    return frames[:last_commit], database_size
+
+
+def stable_encrypted_snapshot(source: Path) -> tuple[bytes, bytes]:
+    wal = source.with_name(source.name + "-wal")
+    for _ in range(3):
+        base = source.read_bytes()
+        wal_bytes = wal.read_bytes() if wal.exists() else b""
+        base_again = source.read_bytes()
+        wal_again = wal.read_bytes() if wal.exists() else b""
+        if base == base_again and wal_bytes == wal_again:
+            return base, wal_bytes
+        time.sleep(0.2)
+    raise WeChatSourceError("database/WAL changed while copying; retry when the client is quieter")
+
+
 def decrypt_database(source: Path, output: Path, enc_key: bytes) -> dict[str, Any]:
-    first = _read_first_page(source)
+    base, wal = stable_encrypted_snapshot(source)
+    if len(base) < PAGE:
+        raise WeChatSourceError("database page is incomplete")
+    first = base[:PAGE]
     if not verify_enc_key(enc_key, first):
         raise WeChatSourceError("configured database does not match the verified key")
-    total_size = source.stat().st_size
-    if total_size % PAGE:
+    if len(base) % PAGE:
         raise WeChatSourceError("unaligned encrypted database file")
+    frames, database_size = wal_frames(wal)
+    data = bytearray()
+    for offset in range(0, len(base), PAGE):
+        data.extend(decrypt_page(enc_key, base[offset:offset + PAGE], offset // PAGE + 1))
+    for page_number, page in frames:
+        end = page_number * PAGE
+        if end > len(data):
+            data.extend(b"\0" * (end - len(data)))
+        data[(page_number - 1) * PAGE:end] = decrypt_page(enc_key, page, page_number)
+    if database_size:
+        data = data[:database_size * PAGE]
     output.parent.mkdir(parents=True, exist_ok=True)
     temp_path = output.with_suffix(".tmp.db")
     try:
-        with source.open("rb") as reader, temp_path.open("wb") as writer:
-            page_number = 0
-            while True:
-                page = reader.read(PAGE)
-                if not page:
-                    break
-                page_number += 1
-                if len(page) < PAGE:
-                    page = page + b"\0" * (PAGE - len(page))
-                writer.write(decrypt_page(enc_key, page, page_number))
+        temp_path.write_bytes(bytes(data))
         connection = _readonly_connect(temp_path)
         try:
             integrity = [row[0] for row in connection.execute("PRAGMA integrity_check")]
@@ -216,7 +286,13 @@ def decrypt_database(source: Path, output: Path, enc_key: bytes) -> dict[str, An
     except Exception:
         temp_path.unlink(missing_ok=True)
         raise
-    return {"integrity": "ok", "pages": page_number, "size": total_size}
+    return {
+        "integrity": "ok",
+        "pages": len(data) // PAGE,
+        "size": len(data),
+        "wal_bytes": len(wal),
+        "wal_frames": len(frames),
+    }
 
 
 def _normalize_key_map(keys: dict[str, Any]) -> dict[str, bytes]:
