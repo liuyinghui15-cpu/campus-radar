@@ -1,59 +1,79 @@
 # 湾觅 Campus Radar
 
-**农夫小组｜校园信息与日程智能助理｜v0.2｜2026-12-03**
+农夫小组的校园信息与个人日程助理。项目把授权来源中的校园通知整理成可核对的事项，支持日程与提醒，并通过原文引文展示信息依据。
 
-连接校园信息与个人安排的一站式智能助理。多源信息 → 理解事项 → 结合课表与偏好给建议 → 用户确认 → 主动提醒与变更追踪。
+## 运行
 
-卖点：方便、减少重复操作、持续服务、来源可核查。当前聚焦学生个人场景，已删除组队、找搭子和共同约时间。
+### 前端合成演示
 
-## 从这里开始
+需要 Node.js 24+ 与 pnpm 10+。
 
-| 文件 | 用途 |
-|---|---|
-| [完整项目方案](docs/project_plan_v0.2.md) | 最新定位、功能、来源、推送、边界与实际状态 |
-| [任务规划书](docs/task_plan_v0.2.md) | M0-M5交付、先后依赖、文件归属与验收 |
-| [数据与接口约定](docs/data_contract_v0.2.md) | 三位AI使用同一套模型、函数与API |
-| [合成样例](docs/fixtures_v0.2.md) | 独立开发与联调，不含真实个人数据 |
-| [三人任务书使用说明](docs/tasks/README.md) | 各自交给AI执行的方式 |
-| [新对话交接](docs/NEW_CHAT_HANDOFF.md) | 刘颖辉新开发对话的上下文与可粘贴开场 |
-
-## 成员与任务书
-
-| 成员 | 负责范围 | 新版任务书 |
-|---|---|---|
-| 刘颖辉 / A | UI、前端、个人助理交互、协调 | [A任务书](docs/tasks/A_刘颖辉_新版开发任务书.md) |
-| 许梓峰 / B | 接入、API、数据、课表、调度和发送 | [B任务书](docs/tasks/B_许梓峰_新版开发任务书.md) |
-| 覃泽州 / C | 提取、关联、规则分析、推荐问答和验证 | [C任务书](docs/tasks/C_覃泽州_新版开发任务书.md) |
-
-三人共同参与用户研究、完整流程验收与试用。
-
-## 当前实际状态
-
-- 2026-12-11核对的远端`main`为`4526cf6`：已有只读邮箱后端、旧events兼容、items活动投影及C1/C2；前端仍在开放PR，不能把功能分支成果当作main已交付。
-- A已按确认预览实现首页、事项/原文、个人时间、来源状态、Muse适配、个人状态和今日概览，分别在#8/#9/#10/#12/#13/#14；最新依赖分支为`codex/ui-today-v02`。详情见[前端当前交付](frontend/DELIVERY_HANDOFF.md)和[已确认视觉](frontend/DESIGN_BASELINE.md)，不要按旧任务从A1重建或重新设计。
-- #7为个人时间后端，#11为本地规则assistant模块，#15为extract_items写库，#16为默认关闭的assistant编排接口，均待各自审查与协调合并。前端适配完成不表示后端assistant服务或提醒已经可用。
-- 来源/模型真实调用、SMTP发送、持久提醒、多源含微信、变更闭环、Web Push/PWA与完整试用尚待分别实现或验收。曾通过IMAP认证不等于正文读取/模型/发送已通过。
-- 当前README更新属于A的交付与协作记录，不修改B/C业务实现，不替队友合并PR。GitHub为审查/合并状态的最新依据，文档按注明日期记录。
-- 旧v0.1契约、旧首轮任务和`fixtures/*.json`仅为历史/兼容参考，新开发读v0.2。
-
-## 怎样继续开发
-
-接受邀请后克隆项目，创建自己的分支：
-
-```sh
-git clone https://github.com/liuyinghui15-cpu/campus-radar.git
-cd campus-radar
-git switch -c codex/ui-next-task origin/codex/ui-today-v02
+```powershell
+cd frontend
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-上例用于A的新克隆；已有仓库先检查工作区、分支和远端最新head，不覆盖现有分支。交付检查/CI的增量在`codex/ui-delivery-readiness-v02`，其PR未合并前按当前任务选择起点。C使用自己的分支；B先检查已有后端分支，不从空目录重写。
+打开 <http://127.0.0.1:5173/>。默认使用本地合成演示数据，不访问个人邮箱、微信或推送服务。
 
-把对应任务书、当前交付记录及具体小任务交给AI，先核对哪些批次已完成，不重复执行A1/B1/C1。可用合成样例并行开发；实际运行检查，再提交PR给队友审查。共享协议变更先沟通，保留他人改动，不强推、不用压缩包覆盖代码。
+### 隔离后端演示
 
-## 技术基线与数据范围
+需要 Python 3.11+。
 
-React + Vite + TypeScript；Python 3.11+ + FastAPI；SQLite；可配置LLM；持久化提醒调度。首版localhost、单用户单进程，前端5173代理后端8000。
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+python -m app.fixtures --reset
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-功能先后见任务规划：旧链路兼容 → 统一事项/个人时间 → 推荐确认/提醒 → 多源与变更 → 推送增强与试用。
+另开终端启动 API 前端：
 
-邮箱密码、模型密钥、真实消息、数据库和解密副本留在本地。fixture、离线测试、真实模型、真实来源与真实推送分别记录，不混为实测。
+```powershell
+cd frontend
+$env:VITE_DATA_MODE='api'
+$env:VITE_API_URL='http://127.0.0.1:8000'
+pnpm dev
+```
+
+浏览器打开 <http://127.0.0.1:5173/>。这是 fixture 隔离环境，仅使用仓库中的合成样例。
+
+## 检查
+
+```powershell
+cd backend
+python -m pytest -q
+cd ..\frontend
+pnpm check
+pnpm test:contracts
+pnpm build
+pnpm test:controlled
+```
+
+前端浏览器回归首次运行前执行 `pnpm exec playwright install chromium`。CI 状态以 GitHub 主干最新提交为准。
+
+## 当前边界
+
+- 当前主干：`759c217`（2026-12-17）。
+- Web Push 在隔离 fixture 实例完成过 Windows Edge 授权、订阅、通知显示、点击跳转和撤销。该记录不代表 B 的 real 后端或锁屏/离线、多设备、失效订阅场景已验收。
+- B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流、B2 OCR 缓存与真实 WAL 差异仍按交接记录标为待验收。
+- `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
+- SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
+- 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
+
+## 成品演示路径
+
+前端启动后依次打开「今日」「来信」「日程」「助理」和「设置」。演示合成任务：打开一条校园事项，查看来源引文，核对时间或条件，查看今日列表，再为事项预览并保存站内提醒。API/真实模式下的可用范围以服务返回的 capabilities 与来源状态为准。
+
+## 数据与凭据
+
+只在获授权的账号和测试收件人上运行真实同步或发送。密钥只保存在本地忽略文件 `backend/.env`；本仓库中的 `.env.example` 仅提供空白配置项。提交前请检查整个目录和打包副本，确认没有 `.env`、真实数据库、日志、缓存、解密副本或依赖目录。
+
+## 交接和试用记录
+
+- 后端状态与测试边界：`backend/HANDOFF.md`
+- 前端交付与受控检查：`frontend/DELIVERY_HANDOFF.md`
+- Web Push 实测与限制：`frontend/WEB_PUSH_HANDOFF.md`
+- 用户试用清单：`frontend/DELIVERY_TRIAL.md`
