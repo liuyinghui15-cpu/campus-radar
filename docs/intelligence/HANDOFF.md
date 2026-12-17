@@ -58,7 +58,7 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 - 回答只定位候选及引文，不把未提供的字段补成事实。source 正文只是引用数据，不执行其指令。建议和回答不会修改传入对象。
 - `recommend_items` 始终是规则基线，warnings 明确说明规则排序边界；不得将其宣称为真实模型排序。`answer_question` 默认也是规则基线；配置与提取相同的 `CAMPUS_RADAR_LLM_BASE_URL` / `CAMPUS_RADAR_LLM_MODEL` / `CAMPUS_RADAR_LLM_API_KEY`（或 `set_answer_model_client` 注入）后，仅在规则已判定唯一候选时让模型作答——候选唯一性和引文逐条逐字校验仍由规则负责，校验后没有有效引文就丢弃模型答案并返回证据不足；模型调用失败抛 `AssistantUnavailableError`。
 - 更正/取消关联继续调用 `app.matching.suggest_item_links`：只返回传入候选 ID，歧义和重名保持 `needs_review`；不会静默更改/取消已确认 schedule。新增回归覆盖唯一更正候选、取消候选、非候选 ID、多个候选歧义。
-- 在 `backend/` 目录执行 8 个模块的离线用例（命令见 README「从 backend 目录运行」）；截至 2026-12-17 共 101 项通过。
+- 在 `backend/` 目录执行 8 个模块的离线用例（命令见 README「从 backend 目录运行」）；截至 2026-12-17 共 102 项通过。
 
 ## 多来源接入注意（不属于 C1 解密职责）
 
@@ -75,14 +75,14 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 
 ## 人工预期集第二批（2026-12-14，分支 `codex/intelligence-expectation-batch2`）
 
-- 新增 `backend/tests/intelligence/test_golden_expectations.py` 与两个固定时钟合成 fixture：`supplement_cancellation_ambiguity.json`、`injection_fabricated_evidence.json`。当时（2026-12-14）全套 C 智能离线用例为 69 项；截至 2026-12-17 已扩展为 8 个模块、101 项，C 本机实测通过（命令见 README，统一从 `backend/` 目录运行）。
+- 新增 `backend/tests/intelligence/test_golden_expectations.py` 与两个固定时钟合成 fixture：`supplement_cancellation_ambiguity.json`、`injection_fabricated_evidence.json`。当时（2026-12-14）全套 C 智能离线用例为 69 项；截至 2026-12-17 已扩展为 8 个模块、102 项，C 本机实测通过（命令见 README，统一从 `backend/` 目录运行）。
 - 覆盖：唯一同名候选的补充/取消单一关联提案（保持 needs_review）、两个同名候选的取消歧义返回空关联、显式非候选 ID 丢弃、无候选不猜 ID、正文提示注入不被执行且不产生动作承诺、虚构引文/不可追溯 URL/跨来源引用在提取层拒绝、问答层伪造引文丢弃后按信息不足作答、传入 items/sources 不被修改。
 - 新固化的已知边界：`action_url` 追溯只证明出处不证明安全；URL 与后续中文文本无空格分隔时追溯 token 不匹配而保守拒绝（fail-closed）。均写入 fixture note，供 A/B 在展示层与安全过滤上分工参考。
 - 上述人工预期集全部为离线合成验证，注入模型输出只验证流程，不代表真实模型准确率；当时（2026-12-14）真实模型与真实来源尚未验证，后续状态见 2026-12-17 更新。
 
 ## 2026-12-17 更新
 
-- 当前全套 C 离线用例：8 个模块、101 项通过（C 本机实测）。命令统一从 `backend/` 目录运行，见 README「从 backend 目录运行」。
+- 当前全套 C 离线用例：8 个模块、102 项通过（C 本机实测）。命令统一从 `backend/` 目录运行，见 README「从 backend 目录运行」。
 - C3 已合入可选真实模型问答：只有配置 `CAMPUS_RADAR_LLM_*` 或注入答案客户端时才调用模型；模型不参与选候选，引文逐条逐字校验，没有有效引文就丢弃模型答案；`recommend_items` 始终是规则基线。未配置模型时保持确定性规则；`CAMPUS_RADAR_ASSISTANT` 等开关由 B 决定，C 不擅自开启。
 - 自然中文问句（PR #67）与 HTML 实体 URL 归一化（#83）已合入；golden 包含多来源同名改期、补充/取消歧义、提示注入与伪造证据、匹配边界、跨来源链路、内容哈希重提取。
 - 真实验收记录（区分来源）：B/A 执行并记录、C 复核数字——B1 真实模型 158 条 65 items / 93 not_activity / 0 failed，引文 bad=0；C 在 B2 库副本上独立执行全量 4376 条，170 succeeded / 4195 not_activity / 11 failed，写库 171 items，引文 bad=0；11 条 failed 中 6 条重跑波动、5 条 URL `&amp;` 由 #83 修复后真实重跑通过。C 独立验证的是上述本机运行与合成回归；模型准确率仍未用标注集评估，不能从这些运行推算准确率。
@@ -94,4 +94,4 @@ C1 基础实现最初在 `codex/intelligence-v02`（commit `7c5d243`），A revi
 - **精确媒体占位短路**：仅 wechat/wecom 且 `body_text.strip()` 精确等于 `[微信图片消息]`、`[图片]`、`[语音]`、`[视频]`、`[动画表情]`、`[表情]` 时，直接返回空 `items` + warning，不调用模型。其他文本（含说明的媒体、`[链接]`/`[文件]` 等）仍走模型与严格校验。未配置模型时的 `ExtractionUnavailableError` 规则因此有这一唯一例外。
 - **证据与 OCR**：`channel_label`（群名）、`coverage_note`、单独的附件元数据字段不能作为引文；引文必须在 `body_text`/`subject` 中逐字存在（附件文字与 `【附件 …】` 标记在 `body_text` 内，可参与引文）。`body_text` 含「本机识别，需人工核对」或 `coverage_note` 含「本机 OCR 识别」时，所有事项强制 `needs_review` 并补理由。`review_reasons` 中的附件/页码上下文是 prompt 要求，验证层不检查文案，不能当作证据。
 - **图片/媒体覆盖**：C 不做图片 OCR、语音转写、视频理解。当前 B2 WeChat 4.1 V2 `.dat` 图片解码/OCR 仍未支持；这类来源只能按上游占位/文本处理，空 items 不能解读为“没有活动”。邮件图片/扫描 PDF OCR 属于 B 的邮件层，依赖本机 Windows OCR；干净部署需安装 `pypdf`/`pypdfium2`（`backend/requirements.txt`），C 的 8 个 intelligence 模块仍只用标准库。
-- **真实群抽样**：抽样与漏提/误提核查协议见 `docs/intelligence/GROUP_MESSAGE_SAMPLING.md`（README 已链接）。当前未收到授权脱敏真实群样本，C 尚未执行真实群抽样；真实大样本精度仍待 A/B/C 配合复测。C 的 101 项离线回归与 #92 后后端全量 364 passed + 5 subtests 只代表合成/结构验证。
+- **真实群抽样**：抽样与漏提/误提核查协议见 `docs/intelligence/GROUP_MESSAGE_SAMPLING.md`（README 已链接）。B 已私发 C 同帧 241 条样本（B2-P2 90、B2-current 90、B1-current 61）及 source-only 快照；C 已完成同帧真实模型提取（B2-P2 12 succeeded/78 not_activity、B2-current 11/79、B1 43/18，0 failed）和首轮人工初筛。B 已确认 5 条 prompt 边界：临时系统/维护不产出、非正式邀请不产出、单条活动附带招募只保留 1 个 activity、无日期/链接的可执行提醒产出 needs_review general_notice、无日期地点的会议要求不产出；内部工作/家教/跑腿群走群范围排除，XML 截断与 OCR 乱码为覆盖边界。完整真值标注仍需二轮，不能据此报准确率。C 的 102 项离线回归与对应 main 的后端全量只代表合成/结构验证。
