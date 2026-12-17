@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import html
+import hashlib
 import json
 import sqlite3
 import threading
@@ -220,6 +221,58 @@ def test_upsert_source_message_idempotent_and_resets_only_on_content_change(tmp_
     assert changed["extract_status"] == "pending"
     assert changed["extract_error"] is None
     conn.close()
+
+
+@pytest.mark.parametrize('status', ['succeeded', 'not_activity', 'failed'])
+@pytest.mark.parametrize('coverage', ['', 'Public page visible text only.'])
+def test_legacy_source_hash_upgrade_preserves_unchanged_extraction(db_conn, status, coverage):
+    message = _message(coverage_note=coverage)
+    row = upsert_source_message(db_conn, **message)
+    legacy_fields = {key: message[key] for key in (
+        'subject', 'sent_at', 'received_at', 'body_text', 'links', 'channel_label',
+    )}
+    legacy_digest = hashlib.sha256(json.dumps(
+        legacy_fields, ensure_ascii=False, sort_keys=True,
+    ).encode()).hexdigest()
+    db_conn.execute(
+        'UPDATE sources SET content_hash=?, extract_status=?, extract_error=?, extracted_at=? WHERE source_id=?',
+        (legacy_digest, status, 'prior-error', '2026-12-17T10:00:00+08:00', row['source_id']),
+    )
+    db_conn.commit()
+    upgraded = upsert_source_message(db_conn, **message)
+    assert upgraded['source_id'] == row['source_id']
+    assert upgraded['content_hash'] != legacy_digest
+    assert upgraded['extract_status'] == status
+    assert upgraded['extract_error'] == 'prior-error'
+    assert upgraded['extracted_at'] == '2026-12-17T10:00:00+08:00'
+    unchanged = upsert_source_message(db_conn, **message)
+    assert unchanged['content_hash'] == upgraded['content_hash']
+    assert unchanged['extract_status'] == status
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_coverage_only_change_resets_extraction_for_current_and_legacy_hashes(db_conn, legacy):
+    from app.sources import source_content_hash
+
+    message = _message()
+    original = upsert_source_message(db_conn, **message)
+    digest = original['content_hash']
+    if legacy:
+        digest = source_content_hash(**{key: message[key] for key in (
+            'subject', 'sent_at', 'received_at', 'body_text', 'links', 'channel_label',
+        )})
+    db_conn.execute(
+        "UPDATE sources SET content_hash=?, extract_status='succeeded', extract_error='prior-error', "
+        "extracted_at='2026-12-17T10:00:00+08:00' WHERE source_id=?",
+        (digest, original['source_id']),
+    )
+    db_conn.commit()
+    updated = upsert_source_message(db_conn, **{**message, 'coverage_note': '本机 OCR 识别'})
+    assert updated['source_id'] == original['source_id']
+    assert updated['body_text'] == original['body_text']
+    assert updated['content_hash'] != digest
+    assert updated['extract_status'] == 'pending'
+    assert updated['extract_error'] is None and updated['extracted_at'] is None
 
 
 def test_email_upsert_keeps_legacy_identity_and_new_fields(tmp_path):

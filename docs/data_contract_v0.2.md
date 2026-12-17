@@ -177,4 +177,5 @@ channel=in_app/email/web_push；status=pending/processing/submitted/failed/cance
 - `LOCAL_SOURCE_READ_FAILED` 表示导出文件路径、权限、结构或内容检查失败，响应省略文件路径及消息内容。提取部分失败沿用 `PARTIAL_EXTRACTION_FAILED`。配置和停止请求先校验本机来源与会话，fixture 禁止真实文件同步。
 - `wechat_import`/`wecom_import` 表示文件同步服务配置状态。`wechat`/`wecom` 继续表达客户端自动接入状态。
 
-- `POST /api/local-sources/{wechat|wecom}/catalog` 读取当前配置文件并建立群目录，返回 `{source_type,groups,data_mode}`。该操作只写群目录；文件内容整体校验通过且配置 revision 未变化后才提交，期间配置变化返回 `409 LOCAL_SOURCE_CHANGED`。
+- `POST /api/local-sources/{wechat|wecom}/catalog` 读取当前配置文件并建立群目录，返回 `{source_type,groups,data_mode,messages_seen,messages_in_window,messages_outside_window,messages_without_time,messages_duplicate}`。窗口内计数去重并包含缺少发送时间的保留消息，范围外计数包含过期与未来消息，三类之和为文件总消息数。缺少时间的数量是窗口内计数的子集。该操作只写群目录；文件内容整体校验通过且配置 revision 未变化后才提交，期间配置变化返回 `409 LOCAL_SOURCE_CHANGED`。
+- 来源 `content_hash` 纳入 `coverage_note`，覆盖说明变化会重置提取状态；旧哈希对应的内容及覆盖说明相同时原地升级并保留既有提取状态、错误与时间。OCR 复核继续沿用 C 的正文/覆盖说明标记规则。

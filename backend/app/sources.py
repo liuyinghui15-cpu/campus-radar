@@ -60,15 +60,20 @@ def source_id_for_message(
 def source_content_hash(
     *, subject: str, sent_at: str | None, received_at: str | None,
     body_text: str, links: list[str], channel_label: str,
+    coverage_note: str | None = None,
 ) -> str:
-    payload = json.dumps({
+    fields = {
         "subject": subject,
         "sent_at": sent_at,
         "received_at": received_at,
         "body_text": body_text,
         "links": list(links),
         "channel_label": channel_label,
-    }, ensure_ascii=False, sort_keys=True)
+    }
+    # Omission retains the pre-coverage digest for existing callers and rows.
+    if coverage_note is not None:
+        fields["coverage_note"] = coverage_note
+    payload = json.dumps(fields, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

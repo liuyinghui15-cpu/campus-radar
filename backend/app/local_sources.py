@@ -115,6 +115,9 @@ def read_rows(source_type, config):
     if not isinstance(entries, list) or len(entries) > 20000:
         raise ValueError("export must contain at most 20000 messages")
     rows, rooms, identities = [], {}, {}
+    outside_window = 0
+    missing_time = 0
+    duplicates = 0
     now = datetime.now(SHANGHAI)
     since = now - timedelta(hours=config["lookback_hours"])
     for entry in entries:
@@ -128,20 +131,29 @@ def read_rows(source_type, config):
             if sent.tzinfo is None:
                 raise ValueError("sent_at requires a timezone offset")
             if not since <= sent <= now:
+                outside_window += 1
                 continue
         row["account"] = account_id(source_type, config)
         identity = (row["folder"], row["external_id"])
         if identity in identities:
             if identities[identity] != row:
                 raise ValueError("conflicting duplicate external_id")
+            duplicates += 1
             continue
         identities[identity] = dict(row)
         row["coverage_note"] = (f"本机规范化导出文件，回看 {config['lookback_hours']} 小时；"
                                 "内容覆盖取决于用户提供的导出，文件更新后同步。 " + row["coverage_note"])
         if row["sent_at"] is None:
+            missing_time += 1
             row["coverage_note"] += " 原始发送时间未提供，该条按导出内容纳入，时间覆盖需核对。"
         rows.append(row)
-    return rows, {"messages_seen": len(entries)}, rooms
+    return rows, {
+        "messages_seen": len(entries),
+        "messages_in_window": len(rows),
+        "messages_outside_window": outside_window,
+        "messages_without_time": missing_time,
+        "messages_duplicate": duplicates,
+    }, rooms
 
 
 def connection_snapshot(conn, settings, source_type):
@@ -259,7 +271,7 @@ def discover_groups(source_type: str, request: Request):
             raise api_error(409, "LOCAL_SOURCE_MISSING", "请先保存文件连接配置")
         config, revision = json.loads(row["config_json"]), row["revision"]
         try:
-            _rows, _report, rooms = read_rows(source_type, config)
+            _rows, report, rooms = read_rows(source_type, config)
         except (OSError, ValueError, TypeError):
             raise api_error(422, "LOCAL_SOURCE_READ_FAILED", "请核对导出文件路径、格式、读取权限及群会话") from None
         conn.execute("BEGIN IMMEDIATE")
@@ -268,6 +280,6 @@ def discover_groups(source_type: str, request: Request):
         for folder, label in rooms.items():
             register_group(conn, source_type, account_id(source_type, config), folder, label)
         conn.commit()
-        return {"source_type": source_type, "groups": len(rooms), "data_mode": "real"}
+        return {"source_type": source_type, "groups": len(rooms), "data_mode": "real", **report}
     finally:
         conn.close()

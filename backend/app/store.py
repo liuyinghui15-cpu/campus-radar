@@ -77,13 +77,19 @@ def upsert_source_message(
     source_id = source_id_for_message(
         source_type, account, folder, external_id, uidvalidity=uidvalidity, uid=uid
     )
-    digest = source_content_hash(
+    hash_fields = dict(
         subject=subject, sent_at=sent_at, received_at=received_at,
         body_text=body_text, links=data["links"], channel_label=channel_label,
     )
+    digest = source_content_hash(**hash_fields, coverage_note=coverage_note)
+    legacy_digest = source_content_hash(**hash_fields)
+    # Upgrade an unchanged legacy digest without resetting extraction. A changed
+    # coverage note, including an OCR marker, still requires re-extraction.
+    content_changed = """sources.content_hash IS NOT excluded.content_hash AND
+        (sources.content_hash IS NOT ? OR sources.coverage_note IS NOT excluded.coverage_note)"""
     with conn:
         conn.execute(
-            """
+            f"""
             INSERT INTO sources (source_id, account, folder, uidvalidity, uid, source_type,
                                  external_id, channel_label, subject, sent_at, received_at,
                                  synced_at, body_text, links_json, coverage_note, content_hash,
@@ -98,11 +104,11 @@ def upsert_source_message(
                 body_text = excluded.body_text,
                 links_json = excluded.links_json,
                 coverage_note = excluded.coverage_note,
-                extract_status = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                extract_status = CASE WHEN {content_changed}
                                       THEN 'pending' ELSE sources.extract_status END,
-                extract_error = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                extract_error = CASE WHEN {content_changed}
                                      THEN NULL ELSE sources.extract_error END,
-                extracted_at = CASE WHEN sources.content_hash IS NOT excluded.content_hash
+                extracted_at = CASE WHEN {content_changed}
                                     THEN NULL ELSE sources.extracted_at END,
                 content_hash = excluded.content_hash
             """,
@@ -111,6 +117,7 @@ def upsert_source_message(
                 channel_label, subject, sent_at, received_at, synced_at, body_text,
                 json.dumps(data["links"], ensure_ascii=False), coverage_note, digest,
                 utc_now_iso(),
+                legacy_digest, legacy_digest, legacy_digest,
             ),
         )
         if attachments is not None:
