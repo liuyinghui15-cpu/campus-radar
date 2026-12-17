@@ -5,14 +5,14 @@ C1 提供同步事项提取；C2 提供确定性时间/资格分析与关联候�
 ## 环境与配置
 
 - Python 3.11+。
-- 代码与离线测试只使用 Python 标准库，不需新增依赖。
-- 提取未配置模型时，调用会明确抛 `ExtractionUnavailableError`，不会伪造空结果；问答未配置模型时按 C3 规则基线作答。
+- C1/C2/C3 代码与离线测试只使用 Python 标准库，不需新增第三方依赖。2026-12-17（#92）起，B 的**邮件附件解析层**另用 `pypdf`/`pypdfium2`（见 `backend/requirements.txt`）；干净部署必须安装它们，否则附件解析会报告依赖不可用，相关后端测试也会失败。C 模块本身不导入这两个包。
+- 提取未配置模型时，普通来源调用会明确抛 `ExtractionUnavailableError`，不会伪造空结果；**唯一例外**是 wechat/wecom 的精确空媒体占位（见下节「群消息、附件与媒体覆盖边界」）：直接返回空 `items` 和人工核查 warning，不调用模型。问答未配置模型时按 C3 规则基线作答。
 - 可用 `set_model_client(callable)` 注入同步函数，接受 prompt 并返回 JSON 字符串或 Python dict，适合离线测试与后续统一模型服务适配。
 - 默认适配器支持 OpenAI-compatible Chat Completions，需由 B 在统一后端配置中管理：
   - `CAMPUS_RADAR_LLM_BASE_URL`：服务 base URL；远端必须 HTTPS，本机 loopback 可 HTTP。可填写服务 base URL 或完整 `/chat/completions` 地址。
   - `CAMPUS_RADAR_LLM_MODEL`：模型名。
   - `CAMPUS_RADAR_LLM_API_KEY`：密钥。仅放本地环境/密钥管理，不提交仓库。
-- 新增依赖：无。环境变量由 B 决定是否纳入统一 `.env.example`/配置，不在本轮修改共享配置。
+- 新增 C 模块依赖：无。环境变量由 B 决定是否纳入统一 `.env.example`/配置；#92 的 `pypdf`/`pypdfium2` 属于 B 的邮件附件层。
 
 ## C2 规则匹配 API
 
@@ -86,6 +86,18 @@ finally:
 
 `extract_events` 复用完全相同的提取与校验逻辑，只将 `kind == "activity"` 映射到 v0.1 `events`；学习任务等不混入旧活动列表。系统业务 ID、revision、用户状态、来源写库均由 B 生成。
 
+## 群消息、附件与媒体覆盖边界（2026-12-17，#92）
+
+- **上游解析，C 提取与校验**：`extract_items` 只消费 `source` 的 `source_id/source_type/subject/sent_at/body_text/links/channel_label/coverage_note`。C 不解析 MIME 附件、不读取图片/语音/视频、不调用 OCR，也不访问数据库或账号。
+- **群消息语义**：提示词要求把 wechat/wecom 的明确公告、可执行任务与问候、确认、个人猜测、引用提问、系统消息、媒体占位区分开。提问（如“明天有讲座吗”）不是公告；多个独立通知分别提取；相对日期只按 `sent_at` 解析；不得从群名、发送者身份或缺失上下文推断事实。
+- **群聊范围不在 C**：哪些群被授权、用户选择了哪些群、是否入库/提取，由 B 的适配器、存储和同步层决定。被范围过滤或仍在待处理的来源不会到达 C，不能算作 C 的“漏提”。
+- **精确媒体占位短路**：仅当 `source_type` 为 `wechat`/`wecom`，且 `body_text.strip()` 精确等于 `[微信图片消息]`、`[图片]`、`[语音]`、`[视频]`、`[动画表情]`、`[表情]` 之一时，`extract_items` 直接返回空 `items`、warning「媒体占位没有可提取正文，需人工核查原消息」，不调用模型。其他任何文本（包括带说明的媒体、`[链接]`/`[文件]` 等占位）仍走模型与严格校验；空结果不等于“没有活动”。
+- **邮件附件文字**：B 的邮件层把文本 PDF/DOCX/TXT/CSV/MD 及图片/扫描 PDF 的本机 OCR 文字，连同文件名、页码/段落位置和 OCR 标记合并进 `body_text`。C 把这些段落当作同源正文：引文仍必须在 `body_text` 或 `subject` 中逐字存在。`channel_label`（群名）、`coverage_note` 和单独的附件元数据字段不能作为引文；`body_text` 内的附件文字与 `【附件 …】` 标记可以参与逐字引文。附件失败、单件上限和来源侧栏状态由 B 维护；C 看不到缺失内容，不能据此推断没有事项。
+- **OCR 标记强制复核**：若 `body_text` 含「本机识别，需人工核对」，或 `coverage_note` 含「本机 OCR 识别」，验证层会把每条事项强制为 `review_status=needs_review` 并补充理由。该判断是**标记驱动**的保守规则，不代表非 OCR 文本已语义正确；OCR 内容仍须人工核对。
+- **`review_reasons` 的附件/页码上下文**：提示词要求模型保留附件/页码上下文，但验证层只强制 OCR 标记、必填字段、逐字引文和 URL 等结构化规则，**不检查 `review_reasons` 文案**。因此“位置已写入 `review_reasons`”属于 prompt 级要求，不是硬验证；报告时不要把 `review_reasons` 当作来源证据。
+- **当前图片/媒体边界**：C 不提供图片 OCR、语音转写或视频理解。当前 B2 的 WeChat 4.1 V2 `.dat` 图片解码与 OCR 仍未支持（见仓库 `README.md` 与 `backend/README.md`）；这类消息只能按上游提供的占位/文本进入 C。为空时按上一条返回空事项，不能当作“没有校园活动”的证据。邮件图片/扫描 PDF 的 OCR 属于 B 的邮件层（依赖本机 Windows OCR）。
+- **真实群消息抽样/标注**：C 的抽样与漏提/误提核查表见 [GROUP_MESSAGE_SAMPLING.md](GROUP_MESSAGE_SAMPLING.md)。真实运行结论必须与合成回归分开报告；当前未收到授权脱敏的真实群样本，C 尚未执行真实群抽样。
+
 ## 从 backend 目录运行
 
 C1/C2/C3 的离线用例统一从 `backend/` 目录运行（新增模块直接 `import app`，从仓库根目录运行会报 `No module named 'app'`）：
@@ -95,7 +107,7 @@ cd backend
 python -m unittest tests.intelligence.test_extraction tests.intelligence.test_matching tests.intelligence.test_assistant tests.intelligence.test_golden_multisource tests.intelligence.test_golden_expectations tests.intelligence.test_matching_edges tests.intelligence.test_cross_source tests.intelligence.test_content_hash_regolden -v
 ```
 
-截至 2026-12-17，以上 8 个模块共 101 项离线用例通过，C 已在本机实测（只用 Python 标准库，不需要 pytest）。后端全量 pytest 按 B 的开发依赖运行，使用 `backend/.venv` 中的 Python。
+截至 2026-12-17，以上 8 个模块共 101 项离线用例通过，C 已在本机实测（只用 Python 标准库，不需要 pytest）。后端全量 pytest 按 B 的开发依赖运行，使用 `backend/.venv` 中的 Python。PR #92 合入后（main 5255dfe）C 复核仍为 101 项通过；同日后端全量 pytest 为 364 passed + 5 subtests（由 B 维护；干净环境需安装 `pypdf`/`pypdfium2`）。
 
 ## 数据与安全边界
 
