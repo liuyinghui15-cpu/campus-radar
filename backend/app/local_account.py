@@ -174,7 +174,7 @@ def save_config(request: Request, payload: dict):
         if key == "CAMPUS_RADAR_ASSISTANT" and value not in {"on", "off"}:
             raise _error(422, "助理开关需要选择开启或关闭")
         if key.endswith("_PORT") or key in {"MAIL_LOOKBACK_DAYS", "MAIL_MAX_MESSAGES"}:
-            upper = 65535 if key.endswith("_PORT") else 1000
+            upper = {"MAIL_LOOKBACK_DAYS": 3650, "MAIL_MAX_MESSAGES": 10000}.get(key, 65535)
             if not value.isdigit() or not 1 <= int(value) <= upper:
                 raise _error(422, "端口、回看天数和封数需要有效正整数")
         if key == "CAMPUS_RADAR_LLM_BASE_URL" and value:

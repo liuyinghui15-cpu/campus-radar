@@ -283,7 +283,7 @@ class ImapReader:
         status, data = conn.uid("SEARCH", None, "SINCE", since)
         if status != "OK":
             raise MailReadError("IMAP search failed")
-        uids = [int(item) for item in (data[0] or b"").split() if item.isdigit()]
+        uids = sorted({int(item) for item in (data[0] or b"").split() if item.isdigit()})
         uids = uids[-settings.max_messages :]
         messages = [self._fetch(uid) for uid in uids]
         return messages

@@ -159,15 +159,24 @@ def upsert_source(
     )
 
 
-def pending_sources(conn: sqlite3.Connection, limit: int = 50) -> list[sqlite3.Row]:
-    rows = conn.execute(
+def pending_sources(
+    conn: sqlite3.Connection, limit: int = 50, *, source_ids: Sequence[str] | None = None,
+) -> list[sqlite3.Row]:
+    if source_ids is not None and not source_ids:
+        return []
+    sql = (
         "SELECT s.* FROM sources s WHERE s.extract_status IN ('pending', 'failed') "
         "AND (NOT EXISTS (SELECT 1 FROM group_scopes q WHERE q.source_type=s.source_type AND q.account=s.account) "
         "OR EXISTS (SELECT 1 FROM source_groups g WHERE g.source_type=s.source_type AND g.account=s.account "
-        "AND g.folder=s.folder AND g.selected=1)) ORDER BY s.imported_at, s.uid LIMIT ?",
-        (limit,),
-    ).fetchall()
-    return list(rows)
+        "AND g.folder=s.folder AND g.selected=1))"
+    )
+    params: list[Any] = []
+    if source_ids is not None:
+        sql += " AND s.source_id IN (" + ",".join("?" for _ in source_ids) + ")"
+        params.extend(source_ids)
+    sql += " ORDER BY s.imported_at, s.uid LIMIT ?"
+    params.append(limit)
+    return list(conn.execute(sql, params))
 
 
 def pending_count(conn: sqlite3.Connection) -> int:

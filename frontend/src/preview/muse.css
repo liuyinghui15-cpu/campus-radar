@@ -33,3 +33,11 @@
 }
 
 .candidate-context{margin:12px 0;color:var(--muted);font-size:11px}.candidate-context summary{cursor:pointer;line-height:1.9}.candidate-context[open] summary{color:var(--ink)}
+
+.muse-thinking{display:flex;align-items:center;gap:10px;padding:20px 0;color:var(--muted);font-size:12px;min-height:66px}
+.muse-thinking>.message-avatar{color:var(--accent)}
+.thinking-dots{display:inline-flex;gap:4px;align-items:center}
+.thinking-dots i{width:4px;height:4px;border-radius:50%;background:currentColor;animation:muse-thinking 1.25s ease-in-out infinite}
+.thinking-dots i:nth-child(2){animation-delay:.16s}.thinking-dots i:nth-child(3){animation-delay:.32s}
+@keyframes muse-thinking{0%,70%,100%{opacity:.35;transform:translateY(0)}35%{opacity:1;transform:translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){.thinking-dots i{animation:none;opacity:.7}}

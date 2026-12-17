@@ -248,6 +248,19 @@ try{
   assert.match(await page.locator('.source-attachments').innerText(),/第 2 页.*未识别/);
   assert.match(await page.locator('.source-attachments').innerText(),/本机识别/);
  });results.push('Attachment page/OCR metadata and unreadable-page status remain visible beside citations');
+ await scenario({delay:650},async page=>{
+  await ask(page);await page.waitForSelector('.muse-thinking');
+  assert.match(await page.locator('.muse-thinking').innerText(),/正在思考/);
+  assert.equal(await page.locator('.thinking-dots i').count(),3);
+  assert.equal(await page.locator('.thinking-dots i').first().evaluate(node=>getComputedStyle(node).animationName),'muse-thinking');
+  await page.screenshot({path:'checks/artifacts/muse-thinking.png'});
+  await settled(page);assert.equal(await page.locator('.muse-thinking').count(),0);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await ask(page);await page.waitForSelector('.muse-thinking');
+  assert.equal(await page.locator('.thinking-dots i').first().evaluate(node=>getComputedStyle(node).animationName),'none');
+  await page.locator('nav [data-page=inbox]').click();await page.waitForSelector('.inbox-page');
+  assert.equal(await page.locator('.muse-thinking').count(),0);
+ });results.push('Muse shows animated pending feedback, stops after completion/navigation and respects reduced motion');
  await writeFile('checks/artifacts/muse-results.json',JSON.stringify({result:'passed',groups:results.length,checks:results,scope:'Controlled synthetic assistant/source/schedule responses; no real model or mailbox'},null,2));
  console.log(JSON.stringify({result:'passed',groups:results.length,checks:results},null,2));
 }finally{await browser.close();}

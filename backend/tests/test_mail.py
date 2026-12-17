@@ -9,6 +9,9 @@ from email.message import EmailMessage
 from pathlib import Path
 
 from app.mail.reader import html_to_text, parse_message
+from app.config import load_settings
+from dataclasses import replace
+from app.mail.reader import ImapReader
 
 
 def _build_message(subject_header: str) -> bytes:
@@ -64,6 +67,24 @@ def test_html_to_text_keeps_urls_and_drops_markup():
     assert "你好" in text and "世界" in text
     assert "<div>" not in text
     assert links == ["https://a.example/1"]
+
+
+def test_wide_scan_respects_range_and_explicit_message_cap(tmp_path, monkeypatch):
+    settings = replace(load_settings(tmp_path / "mail.db"), lookback_days=90, max_messages=500,
+                       mail_address="synthetic@example.invalid", mail_password="synthetic")
+    searches = []
+
+    class Connection:
+        def uid(self, *args):
+            searches.append(args)
+            return "OK", [b" ".join(str(uid).encode() for uid in range(600, 0, -1))]
+
+    reader = ImapReader(settings)
+    monkeypatch.setattr(reader, "_select", lambda: Connection())
+    monkeypatch.setattr(reader, "_fetch", lambda uid: uid)
+    messages = reader.fetch_recent()
+    assert messages == list(range(101, 601))
+    assert searches[0][:3] == ("SEARCH", None, "SINCE")
 
 
 def test_parse_message_imports_its_own_policy_in_a_fresh_interpreter():

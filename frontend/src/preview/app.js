@@ -261,7 +261,7 @@ function render(){
 }
 function renderHome(){
  destroyGallery?.();destroyGallery=null;
- main.innerHTML='<section class="home-scene" aria-label="合成演示来信，悬停或轻触拆信"><div class="letter-space"><svg class="thread" viewBox="0 0 1440 1000" preserveAspectRatio="none" aria-hidden="true"><path/></svg><div class="gallery"></div></div><h1 class="home-title"><span class="title-main">BAYMUSE</span><span class="title-second"><em>for</em><span>GBUer</span></span></h1><a class="home-entry" href="#inbox">查看校园来信<span>↓</span></a></section>';
+ main.innerHTML='<section class="home-scene" aria-label="合成演示来信，悬停轻抖，点击查看内容"><div class="letter-space"><svg class="thread" viewBox="0 0 1440 1000" preserveAspectRatio="none" aria-hidden="true"><path/></svg><div class="gallery"></div></div><h1 class="home-title"><span class="title-main">BAYMUSE</span><span class="title-second"><em>for</em><span>GBUer</span></span></h1><a class="home-entry" href="#inbox">查看校园来信<span>↓</span></a></section>';
  destroyGallery=initGallery(openLetter);
 }
 function renderToday(){
@@ -311,21 +311,19 @@ function showPlan(id){
  document.querySelector('[data-plan-calendar]')?.addEventListener('click',()=>{document.querySelector('#plan-dialog').close();navigate('#calendar');});
  document.querySelector('#plan-dialog').showModal();
 }
-function openLetter(button,index,face){
+function openLetter(button,index){
  if(!items.length){toast(apiError||'当前没有可打开的事项，请查看来信页状态');return;}
  const dialog=document.querySelector('#letter-dialog');if(dialog.open)return;
- lastLetter=button;letterId=items[index%items.length].id;const item=findItem(letterId),rect=button.getBoundingClientRect(),flight=document.querySelector('.flight');
- document.querySelector('#letter-title').textContent=item.title;
- document.querySelector('.letter-keywords').textContent=[item.date,item.time,item.venue].filter(Boolean).join(' · ');
- document.querySelector('.letter-line').textContent=item.review[0];
- const width=Math.min(460,innerWidth-50),height=width/1.675,left=(innerWidth-width)/2,top=innerHeight*.61-height*.3;
- flight.className=`flight preparing ${face==='back'?'front-reverse':''}`;flight.style.left=`${left}px`;flight.style.top=`${top}px`;flight.style.width=`${width}px`;flight.style.transform=`translate(${rect.left-left}px,${rect.top-top}px) scale(${rect.width/width}) rotateZ(-3deg)`;dialog.showModal();
- flight.getBoundingClientRect();
+ lastLetter=button;letterId=items[index%items.length].id;
+ const item=findItem(letterId),flight=dialog.querySelector('.flight');
+ dialog.querySelector('#letter-title').textContent=item.title;
+ dialog.querySelector('.letter-keywords').textContent=[item.date,item.time,item.venue].filter(Boolean).join(' · ');
+ dialog.querySelector('.letter-line').textContent=item.review[0]||item.summary||'';
+ dialog.querySelector('.letter-envelope').src=button.querySelector('img').src;
+ flight.className='flight';button.classList.add('is-opening');dialog.showModal();
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
- const later=(callback,ms)=>letterTimers.push(setTimeout(()=>{if(dialog.open)callback();},reduced?ms===0?0:30:ms));
- later(()=>{flight.classList.remove('preparing');flight.style.transform='translate(0,0) scale(1) rotateZ(0deg)';if(face==='back')flight.classList.add('turning');},16);
- later(()=>flight.classList.add('unsealed'),face==='back'?700:580);
- later(()=>{flight.classList.add('opened');document.querySelector('.letter-detail').focus({preventScroll:true});},face==='back'?1040:900);
+ letterTimers.push(setTimeout(()=>{if(dialog.open)flight.classList.add('revealed');},reduced?0:30));
+ letterTimers.push(setTimeout(()=>{if(dialog.open)dialog.querySelector('.letter-detail').focus({preventScroll:true});},reduced?0:400));
 }
 const letterDialog=document.querySelector('#letter-dialog'),planDialog=document.querySelector('#plan-dialog');
 const scheduleReview=createScheduleReview({api,dialog:planDialog,e,navigate,onChanged:()=>personalTime.refresh()});
@@ -344,7 +342,7 @@ document.querySelector('.skip')?.addEventListener('click',event=>{event.preventD
 document.querySelector('[data-close=letter]').onclick=()=>letterDialog.close();document.querySelector('[data-close=plan]').onclick=()=>{if(!apiMode||(!personalTime.isSaving()&&!scheduleReview.isSaving()))planDialog.close();};
 document.querySelector('.letter-detail').onclick=()=>{letterDialog.close();state.query='';state.filter='全部';state.statusFilter='全部状态';navigate(`#inbox/${letterId}`);};
 letterDialog.addEventListener('click',event=>{if(event.target===letterDialog)letterDialog.close();});
-letterDialog.addEventListener('close',()=>{letterTimers.forEach(clearTimeout);letterTimers=[];lastLetter?.focus({preventScroll:true});});
+letterDialog.addEventListener('close',()=>{letterTimers.forEach(clearTimeout);letterTimers=[];lastLetter?.classList.remove('is-opening');lastLetter?.focus({preventScroll:true});});
 planDialog.addEventListener('close',()=>planOpener?.isConnected&&planOpener.focus({preventScroll:true}));
 planDialog.addEventListener('click',event=>{if(event.target!==planDialog)return;if(apiMode&&(personalTime.isSaving()||scheduleReview.isSaving()))return;const r=planDialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)planDialog.close();});
 main.addEventListener('click',async event=>{

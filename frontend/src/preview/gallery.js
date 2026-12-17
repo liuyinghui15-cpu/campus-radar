@@ -3,18 +3,17 @@ export function initGallery(onOpen){
  const container=document.querySelector('.gallery');
  const scene=document.querySelector('.home-scene');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
- let frame=0,disposed=false,hoverTimer=0,visible=true,paused=false,elapsed=0,lastTime=0;
+ let frame=0,disposed=false,visible=true,paused=false,elapsed=0,lastTime=0;
  const nodes=letters.map((letter,index)=>{
   const anchor=document.createElement('div');anchor.className='envelope-anchor';
   anchor.style.setProperty('--depth',letter.z);anchor.style.setProperty('--brightness',letter.light);
   if(letter.asset.startsWith('archive'))anchor.style.aspectRatio='1.52';
   const button=document.createElement('button');button.className='envelope';button.type='button';
   button.dataset.face=letter.asset.startsWith('wax')?'front':'back';button.dataset.index=index;
-  button.setAttribute('aria-label',`${button.dataset.face==='front'?'火漆正面':'地址背面'}演示来信 ${index+1}，打开查看关键词`);button.setAttribute('aria-haspopup','dialog');
+  button.setAttribute('aria-label',`${button.dataset.face==='front'?'火漆正面':'地址背面'}演示来信 ${index+1}，点击查看内容`);button.setAttribute('aria-haspopup','dialog');
   const image=document.createElement('img');image.src=`assets/${letter.asset}`;image.alt='';image.draggable=false;button.append(image);
-  const activate=()=>{clearTimeout(hoverTimer);if(visible&&!document.hidden&&!document.querySelector('dialog[open]'))onOpen(button,index,button.dataset.face);};
-  button.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse'&&!reduced.matches){clearTimeout(hoverTimer);hoverTimer=setTimeout(activate,350);}});
-  button.addEventListener('pointerleave',()=>clearTimeout(hoverTimer));button.addEventListener('click',activate);
+  const activate=()=>{if(visible&&!document.hidden&&!document.querySelector('dialog[open]'))onOpen(button,index);};
+  button.addEventListener('click',activate);
   anchor.append(button);container.append(anchor);return {anchor,button,letter};
  });
  function layout(){
@@ -52,5 +51,5 @@ export function initGallery(onOpen){
  const dialogs=new MutationObserver(()=>{paused=Boolean(document.querySelector('dialog[open]'));resume();});
  document.querySelectorAll('dialog').forEach(dialog=>dialogs.observe(dialog,{attributes:true,attributeFilter:['open']}));
  layout();draw(0);window.addEventListener('resize',layout);document.addEventListener('visibilitychange',resume);reduced.addEventListener('change',resume);resume();
- return ()=>{disposed=true;clearTimeout(hoverTimer);cancelAnimationFrame(frame);observer.disconnect();dialogs.disconnect();window.removeEventListener('resize',layout);document.removeEventListener('visibilitychange',resume);reduced.removeEventListener('change',resume);};
+ return ()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();dialogs.disconnect();window.removeEventListener('resize',layout);document.removeEventListener('visibilitychange',resume);reduced.removeEventListener('change',resume);};
 }

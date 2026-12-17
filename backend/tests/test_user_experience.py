@@ -83,7 +83,7 @@ def test_configuration_write_only_literal_secrets_and_live_reload(real_client, t
     monkeypatch.setenv('CAMPUS_RADAR_LOCAL_ENV', str(target))
     _register(real_client)
     payload = {'MAIL_ADDRESS': 'demo@example.invalid', 'MAIL_PASSWORD': 'test-${HOME}-value',
-               'MAIL_IMAP_PORT': '993', 'CAMPUS_RADAR_LLM_API_KEY': 'synthetic-key', 'CAMPUS_RADAR_ASSISTANT': 'on'}
+               'MAIL_IMAP_PORT': '993', 'MAIL_LOOKBACK_DAYS': '90', 'MAIL_MAX_MESSAGES': '500', 'CAMPUS_RADAR_LLM_API_KEY': 'synthetic-key', 'CAMPUS_RADAR_ASSISTANT': 'on'}
     assert real_client.put('/api/account/config', json=payload).status_code == 200
     values = real_client.get('/api/account/config').json()
     assert 'MAIL_PASSWORD' not in values['values']
@@ -93,6 +93,8 @@ def test_configuration_write_only_literal_secrets_and_live_reload(real_client, t
     assert real_client.app.state.settings.mail_address == payload['MAIL_ADDRESS']
     assert real_client.app.state.settings.mode == 'real'
     assert real_client.app.state.settings.assistant_enabled is True
+    assert real_client.app.state.settings.lookback_days == 90
+    assert real_client.app.state.settings.max_messages == 500
     assert real_client.put('/api/account/config', json={'MAIL_PASSWORD': ''}).status_code == 200
     assert os.environ['MAIL_PASSWORD'] == payload['MAIL_PASSWORD']
     before = target.read_bytes()

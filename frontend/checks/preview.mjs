@@ -11,12 +11,17 @@ await page.locator('[data-theme-choice=dark]').click();await page.mouse.move(0,0
 await page.screenshot({path:'checks/artifacts/home-dark.png'});
 const frontBounds=await page.locator('.envelope[data-face=front]').nth(3).boundingBox();
 await page.mouse.move(frontBounds.x+frontBounds.width/2,frontBounds.y+frontBounds.height/2);
-await page.waitForSelector('.flight.opened');assert.equal(await page.locator('#letter-dialog').evaluate(d=>d.open),true);
+await page.waitForTimeout(650);assert.equal(await page.locator('#letter-dialog').evaluate(d=>d.open),false);
+assert.equal(await page.locator('.envelope:hover img').evaluate(node=>getComputedStyle(node).animationName),'envelope-shiver');
+await page.mouse.click(frontBounds.x+frontBounds.width/2,frontBounds.y+frontBounds.height/2);
+await page.waitForSelector('.flight.revealed');assert.equal(await page.locator('#letter-dialog').evaluate(d=>d.open),true);
 await page.waitForTimeout(850);
+assert.equal(await page.locator('.letter-envelope').evaluate(node=>Number(getComputedStyle(node).opacity)),0);
+assert.equal(await page.locator('.letter-paper').evaluate(node=>Number(getComputedStyle(node).opacity)),1);
 await page.screenshot({path:'checks/artifacts/open-letter.png'});
 await page.keyboard.press('Escape');assert.equal(await page.locator('#letter-dialog').evaluate(d=>d.open),false);
 await page.mouse.move(0,0);await page.locator('.envelope[data-face=back]').nth(4).focus();await page.keyboard.press('Enter');
-await page.waitForSelector('.flight.turning.opened');await page.locator('.letter-detail').click();
+await page.waitForSelector('.flight.revealed');assert.equal(await page.locator('.flight.turning,.open-flap,.flight-back').count(),0);await page.locator('.letter-detail').click();
 await page.waitForURL(/#inbox\//);
 await page.waitForSelector('.detail h2');assert.match(page.url(),/#inbox\//);assert.equal(await page.locator('.detail h2').count(),1);
 await page.goto(base+'#inbox/lecture',{waitUntil:'networkidle'});
@@ -56,5 +61,5 @@ await page.screenshot({path:'checks/artifacts/mobile-list.png',fullPage:true});
 for(const route of ['today','calendar','muse','settings','home']){await page.goto(base+'#'+route,{waitUntil:'networkidle'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`overflow on ${route}`);}
 assert.equal(await page.locator('.envelope img').evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0)),true);
 assert.equal(errors.length,0,errors.join('\n'));
-const result={result:'passed',checks:['front hover to center and unseal','back flip and keyword reveal','open letter to matching detail','source quotation highlights','search and empty state','category and status filters','conflict warning and explicit confirmation','duplicate demo schedule prevented','calendar renders confirmed demo entry','rule-based assistant and unknown query handling','theme persistence','mobile detail/source/back preserves filters','all pages without horizontal overflow','no browser or asset errors'],mode:'fixture only; no backend/model/mail calls'};
+const result={result:'passed',checks:['hover nudges without opening; click crossfades envelope to content','keyboard reveals either envelope face without a flip','open letter to matching detail','source quotation highlights','search and empty state','category and status filters','conflict warning and explicit confirmation','duplicate demo schedule prevented','calendar renders confirmed demo entry','rule-based assistant and unknown query handling','theme persistence','mobile detail/source/back preserves filters','all pages without horizontal overflow','no browser or asset errors'],mode:'fixture only; no backend/model/mail calls'};
 await writeFile('checks/artifacts/check-results.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));await browser.close();
