@@ -4,14 +4,12 @@
 
 - 执行：C 环境，等价 `extract_pending_all`（`process_pending(limit=100000)`），耗时 **3744.7s**；产物 DB/`result.json` 只在 C 本地，未进仓库；B 未在本机重跑/独立复核原始数据。
 - 结果：**170 succeeded + 4195 not_activity + 11 failed = 4376**；**items_written=171**（1 个来源产生 2 items）；引文 `bad=0`；kinds：`general_notice` 131 / `learning_task` 19 / `campus_affair` 12 / `activity` 9（合计 171）。据此“4376 条全量提取跑完”可标记完成，但**不等于 4376 条全部成功**。
-- 11 个 failed 全是 `[链接]` / `[拍一拍]` / `[小程序]` 占位类来源；C 反馈其中：
-  - 1 条重跑后变 OK，属于模型波动/非确定性，不能当作稳定 adapter 缺陷；
-  - 1 条报 `action_url is not traceable to source text or links`，链接 URL 含 `&` HTML 实体，模型/解码后的 URL 与原始正文/links 比较不一致；
-  - 其余 9 条的具体错误未随本次摘要提供，不能臆测为同一原因；需要 C 回传逐条 `error`/`result` 明细后分类。
-- 评估建议（归属 C 的 `app/extraction/**`，B 不直接修改）：
-  - HTML 实体问题应优先在**校验层**统一归一化比较：对 `action_url`、源 `links` 和从 `source.body_text` 提取的 URL 都做 `html.unescape` 后再判断“可追溯”，并通过源 URL 校验；不要因此放宽到任意 URL，也不要改 B2 源正文/内容哈希。若模型返回的是 `&amp;` 形式，需同时决定规范化后存储的 `action_url` 形态。
-  - 补充 C 的事故样例测试：源正文/links 含 `&amp;`、模型 action_url 为 `&` 时应通过；真正不在源中的 URL 仍必须失败。
-  - 先重跑失败子集并保留逐条错误；只有确认重复、可复现且属于实体/校验逻辑的条目才作为代码缺陷处理；模型波动条目应记录不稳定率，不静默改成功。
+- 11 个 failed 全是 `[链接]` / `[拍一拍]` / `[小程序]` 占位类来源；C 回传的最终明细：
+  - **6 条重跑 success / 0 items**，属于模型波动/非确定性，不能当作稳定 adapter 缺陷；
+  - **5 条 `action_url is not traceable to source text or links`**，全部因链接 URL 含 `&amp;` HTML 实体；C 的 #83 在校验层统一 `html.unescape` 后比较并存储解码后的 `action_url`，真实重跑这 5 条**全部通过**。
+  - 原始全量 run 仍记录为 170 succeeded / 4195 not_activity / 11 failed；重跑结果单独记录，不把原 run 的 failed 数字静默改成成功。
+- C 的修复 PR #83（head `46818a0`）已由 B 复审 APPROVE：只改 `app/extraction/**` 校验和事故测试；不放宽不可追溯 URL、不改源正文/哈希、B2 adapter 无需配合。B 在 main `603ffea` 上复跑全量 **327 passed, 1 warning, 5 subtests passed**；C 报的 326 应为 WAL 合并前基线。
+- 评估建议（已由 C 落地）：校验层对 `action_url`、源 `links`、`source.body_text` 提取的 URL 统一做 `html.unescape` 后判断可追溯；source body/hash 不变；事故测试覆盖 `&`、`&amp;` 和真正不可追溯 URL 拒绝。B 侧无需修改 B2 adapter。
 
 ---
 
