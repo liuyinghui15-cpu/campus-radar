@@ -25,6 +25,7 @@
 - Windows 桌面 Edge 在隔离 fixture 后端完成通知授权和订阅，服务端记录一个 `active` 订阅，VAPID 配置来自本机 `backend/.env`，私钥未进入仓库或日志。
 - 测试提醒经真实 Push 服务接受，后端记录 `submitted`、`delivery_status=unknown`、`attempts=1`、无 `last_error`。
 - 用户在 Windows 通知中心看到“事项提醒”，点击后成功打开对应 BAYMUSE 事项详情页。
-- 本轮已验证授权、订阅、投递显示和点击路由。撤销订阅、锁屏/离线、多设备和失效订阅仍待记录。
+- 随后在设置页确认撤销，浏览器订阅解除，服务端 `GET /api/web-push/subscriptions` 返回 `total=0`。
+- 本轮已验证授权、订阅、投递显示、点击路由和撤销。锁屏/离线、多设备和失效订阅仍待记录。
 
 

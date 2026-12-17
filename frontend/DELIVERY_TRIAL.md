@@ -4,7 +4,7 @@
 
 ## 2026-12-17 Web Push 首轮记录
 
-Windows 桌面 Edge 在隔离 fixture 实例完成授权和订阅。测试提醒记录为 `submitted`、`delivery_status=unknown`、`attempts=1`，Windows 通知中心显示提醒，点击后打开对应事项详情页。撤销订阅和其余设备场景待补。
+Windows 桌面 Edge 在隔离 fixture 实例完成授权和订阅。测试提醒记录为 `submitted`、`delivery_status=unknown`、`attempts=1`，Windows 通知中心显示提醒，点击后打开对应事项详情页。随后撤销订阅，浏览器和服务端订阅均已删除，服务端列表 `total=0`。锁屏/离线、多设备和失效订阅待补。
 
 ## A/B 先联调 Web Push
 
