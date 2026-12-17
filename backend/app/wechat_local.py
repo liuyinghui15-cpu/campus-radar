@@ -709,6 +709,7 @@ def sync_local(
     *,
     keys: dict[str, Any] | None = None,
     extract: bool = False,
+    extract_limit: int = 200,
     now: Any = None,
 ) -> dict[str, Any]:
     if settings.mode != "real":
@@ -753,7 +754,7 @@ def sync_local(
             if extract:
                 from .sync import process_pending
 
-                items_written, failed = process_pending(connection)
+                items_written, failed = process_pending(connection, limit=extract_limit)
                 report["extraction"] = {"items_written": items_written, "failed_sources": failed}
             return report
         finally:
@@ -770,12 +771,20 @@ def main(argv: list[str] | None = None) -> int:
     sync = commands.add_parser("sync", help="read all authorized WeChat group conversations")
     sync.add_argument("--config", required=True, type=Path, help="local wechat_config.json")
     sync.add_argument("--extract", action="store_true", help="run process_pending after ingest")
+    sync.add_argument(
+        "--extract-limit",
+        type=int,
+        default=100_000,
+        help="max pending sources processed by --extract (default 100000; API default 200)",
+    )
     args = parser.parse_args(argv)
     if args.command == "sync":
         try:
             config = load_config(args.config)
             settings = load_settings()
-            report = sync_local(config, settings, extract=args.extract)
+            report = sync_local(
+                config, settings, extract=args.extract, extract_limit=args.extract_limit
+            )
         except (WeChatSourceError, SourceInputError, OSError, sqlite3.Error) as exc:
             print(f"[wechat-local ERROR] {exc}", file=sys.stderr)
             return 2
