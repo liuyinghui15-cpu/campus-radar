@@ -1,4 +1,4 @@
-import { proposalDiffers } from '../assistant';
+import { proposalDiffers, isGreetingReply } from '../assistant';
 import {attachmentHTML} from './source-attachments.js';
 import {sourceQuoteField,highlightQuote} from './source-quote.js';
 
@@ -26,6 +26,7 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
   return caps?.features[kind]==='unavailable'?'这项助理服务暂不可用，请稍后重试。':'这项助理功能尚未开放。';
  }
  async function verifyCitations(message,signal){
+  if(message.kind==='chat'&&isGreetingReply(message.reply))return;
   if(message.kind==='chat'&&!message.reply.citations?.length)throw new Error('回复没有提供可核实引文，暂不显示答案。请打开相关原文或重新提问。');
   const sources=new Map();
   for(const citation of message.reply.citations||[]){
@@ -56,7 +57,7 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
    // response. The backend must also downgrade an all-citations-rejected
    // answer, but keep this client boundary so a stale/misconfigured backend
    // cannot leak its original answer into the conversation.
-   if(kind==='chat'&&!reply.citations?.length){
+   if(kind==='chat'&&!reply.citations?.length&&!isGreetingReply(reply)){
     message.error='回复没有提供可核实引文，暂不显示答案。请打开相关原文或重新提问。';
     candidates=[];repaint();return;
    }
@@ -92,7 +93,7 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
  function messageHTML(message,index){
   if(message.role==='user')return `<div class="chat-message user"><span class="message-avatar">Y</span><div><span class="message-author">你</span><p>${e(message.text)}</p></div></div>`;
   const reply=message.reply,body=message.verified?(message.kind==='chat'?reply.answer:reply.suggestions.length?'已整理以下候选，请先核对来源和待确认信息。':'当前没有可核查的推荐事项。'):message.error||'正在核查回复来源…';
-  return `<div class="chat-message assistant"><span class="message-avatar">${icon('spark')}</span><div><span class="message-author">Muse<small>${reply.data_mode==='fixture'?'合成演示':'服务回复'}</small></span><p ${message.error?'role="alert"':''}>${e(body)}</p>${message.verified&&message.kind==='chat'&&!reply.citations.length?'<p class="quiet-note">此回复没有提供引文，尚不能视为已核实事实。</p>':''}${reply.warnings.map(warning=>`<p class="muse-warning">${e(warning)}</p>`).join('')}${(reply.citations||[]).map((citation,i)=>`<button class="chat-citation" data-muse-citation="${index}" data-citation-index="${i}">${icon('link')} 来源 ${i+1}</button>`).join('')}${message.error?`<button class="text-link" data-muse-recheck="${index}" ${busy?'disabled':''}>重新核查来源</button>${message.kind==='chat'&&!reply.citations?.length?`<p class="quiet-note">问答请带上事项名称；查看多个事项可使用推荐。</p><button class="text-link" data-muse-prompt="查看值得关注的事项" ${busy||checking||!ready('recommend')?'disabled':''}>查看推荐事项</button>`:''}`:''}</div></div>`;
+  return `<div class="chat-message assistant"><span class="message-avatar">${icon('spark')}</span><div><span class="message-author">Muse<small>${reply.data_mode==='fixture'?'合成演示':'服务回复'}</small></span><p ${message.error?'role="alert"':''}>${e(body)}</p>${message.verified&&message.kind==='chat'&&!reply.citations.length&&!isGreetingReply(reply)?'<p class="quiet-note">此回复没有提供引文，尚不能视为已核实事实。</p>':''}${message.verified&&isGreetingReply(reply)?`<button class="text-link" data-muse-prompt="查看值得关注的事项" ${busy||checking||!ready('recommend')?'disabled':''}>查看推荐事项</button>`:''}${reply.warnings.map(warning=>`<p class="muse-warning">${e(warning)}</p>`).join('')}${(reply.citations||[]).map((citation,i)=>`<button class="chat-citation" data-muse-citation="${index}" data-citation-index="${i}">${icon('link')} 来源 ${i+1}</button>`).join('')}${message.error?`<button class="text-link" data-muse-recheck="${index}" ${busy?'disabled':''}>重新核查来源</button>${message.kind==='chat'&&!reply.citations?.length?`<p class="quiet-note">问答请带上事项名称；查看多个事项可使用推荐。</p><button class="text-link" data-muse-prompt="查看值得关注的事项" ${busy||checking||!ready('recommend')?'disabled':''}>查看推荐事项</button>`:''}`:''}</div></div>`;
  }
  function candidateHTML(value,index){
   const {item,suggestion,different}=value;

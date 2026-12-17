@@ -32,8 +32,15 @@ export function initGallery(onOpen){
   nodes.forEach(({button,anchor,letter},index)=>{
    if(anchor.hidden)return;
    const phase=index*1.73;
-   const drift=reduced.matches?0:Math.sin(time*.38+phase);
-   button.style.transform=`translateY(${drift*2}px) rotateX(${letter.pitch+drift*.18}deg) rotateY(${letter.yaw+drift*.55}deg) rotateZ(${letter.roll+drift*.35}deg)`;
+   // A gust travels across the gallery; each suspended letter catches it at
+   // a different angle. Layered waves keep the motion continuous and bounded.
+   const windTime=time-letter.x/1440*.9;
+   const gust=reduced.matches?0:Math.pow((Math.sin(windTime*.85)+1)/2,2);
+   const sway=reduced.matches?0:Math.sin(time*1.25+phase);
+   const flutter=reduced.matches?0:Math.sin(time*3.1+phase*.7)*gust;
+   const horizontal=sway*(3+gust*3)+flutter*.8;
+   const vertical=reduced.matches?0:Math.sin(time*1.6+phase*.9)*(1.8+gust*1.8);
+   button.style.transform=`translate3d(${horizontal}px,${vertical}px,0) rotateX(${letter.pitch+sway*.65+flutter*.5}deg) rotateY(${letter.yaw+sway*1.2+flutter*.6}deg) rotateZ(${letter.roll+sway*(.7+gust*.65)+flutter*.3}deg)`;
   });
  }
  function animate(ms){
@@ -44,6 +51,7 @@ export function initGallery(onOpen){
  }
  function resume(){
   cancelAnimationFrame(frame);frame=0;lastTime=0;
+  if(reduced.matches)draw(elapsed);
   if(!disposed&&!document.hidden&&visible&&!paused&&!reduced.matches)frame=requestAnimationFrame(animate);
  }
  const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;resume();});

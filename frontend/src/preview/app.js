@@ -1,5 +1,6 @@
 import {items,sources,course,findItem,escapeHTML as e} from './data.js';
 import {initGallery} from './gallery.js';
+import {GREETING_ANSWER} from '../assistant';
 import {attachmentHTML} from './source-attachments.js';
 import {api,apiMode,currentReadEndpoint} from '../api';
 import {resolveSourceId} from '../source-selection';
@@ -294,7 +295,8 @@ function renderMuse(){
 }
 function askMuse(question){
  let answer,ids;
- if(/提交|材料|任务/.test(question)){ids=['project'];answer='样例里有一项项目简介需要在12月11日17:00前提交。尚未确认你是否修读示例课程，原文也没有提交入口，请先核对。';}
+ if(/^(你好|您好|嗨|哈喽|早上好|下午好|晚上好|hello|hi|hey)[\s，。！？,.!?~～]*$/i.test(question)){ids=[];answer=GREETING_ANSWER;}
+ else if(/提交|材料|任务/.test(question)){ids=['project'];answer='样例里有一项项目简介需要在12月11日17:00前提交。尚未确认你是否修读示例课程，原文也没有提交入口，请先核对。';}
  else if(/明天/.test(question)){ids=[];answer='按固定演示参照日12月7日计算，明天是12月8日，现有样例没有当天举行的活动。AI交流讲座的报名在当天18:00截止，报名截止与活动时间不同。';}
  else if(/冲突|讲座|AI/i.test(question)){ids=['lecture'];answer='AI交流讲座的12月9日19:00—20:00，与示例课程18:30—20:30重叠。暂不建议直接加入；你可以先查看来源和安排预览。';}
  else if(/这周|本周|工作坊|活动|关注/.test(question)){ids=['workshop'];answer='合成样例里有12月12日14:00—16:00的校园纸艺工作坊。参加条件与名额尚未公布；当前课表也只覆盖一条示例课程，不能据此保证全时段无冲突。';}

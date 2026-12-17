@@ -9,6 +9,22 @@ const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('
 await page.goto(base,{waitUntil:'networkidle'});await page.evaluate(()=>document.fonts.ready);
 await page.locator('[data-theme-choice=dark]').click();await page.mouse.move(0,0);assert.equal(await page.locator('.envelope').count(),15);
 await page.screenshot({path:'checks/artifacts/home-dark.png'});
+const windTransforms=[];
+for(let sample=0;sample<9;sample++){
+ windTransforms.push(await page.locator('.envelope').nth(7).evaluate(node=>{
+  const matrix=new DOMMatrix(getComputedStyle(node).transform);
+  return {x:matrix.m41,y:matrix.m42,rotation:Math.atan2(matrix.m12,matrix.m11)};
+ }));
+ await page.waitForTimeout(200);
+}
+assert.ok(Math.max(...windTransforms.map(v=>v.x))-Math.min(...windTransforms.map(v=>v.x))>3,'Idle wind must be visible immediately');
+assert.ok(new Set(windTransforms.map(v=>v.rotation.toFixed(4))).size>3,'Wind must sway the letter angle');
+await page.emulateMedia({reducedMotion:'reduce'});
+await page.waitForTimeout(100);
+const still=await page.locator('.envelope').nth(7).getAttribute('style');
+await page.waitForTimeout(300);
+assert.equal(await page.locator('.envelope').nth(7).getAttribute('style'),still);
+await page.emulateMedia({reducedMotion:'no-preference'});
 const frontBounds=await page.locator('.envelope[data-face=front]').nth(3).boundingBox();
 await page.mouse.move(frontBounds.x+frontBounds.width/2,frontBounds.y+frontBounds.height/2);
 await page.waitForTimeout(650);assert.equal(await page.locator('#letter-dialog').evaluate(d=>d.open),false);
@@ -16,6 +32,9 @@ assert.equal(await page.locator('.envelope:hover img').evaluate(node=>getCompute
 await page.mouse.click(frontBounds.x+frontBounds.width/2,frontBounds.y+frontBounds.height/2);
 await page.waitForSelector('.flight.revealed');assert.equal(await page.locator('#letter-dialog').evaluate(d=>d.open),true);
 await page.waitForTimeout(850);
+const paused=await page.locator('.envelope').nth(7).getAttribute('style');
+await page.waitForTimeout(250);
+assert.equal(await page.locator('.envelope').nth(7).getAttribute('style'),paused,'Wind pauses while reading');
 assert.equal(await page.locator('.letter-envelope').evaluate(node=>Number(getComputedStyle(node).opacity)),0);
 assert.equal(await page.locator('.letter-paper').evaluate(node=>Number(getComputedStyle(node).opacity)),1);
 await page.screenshot({path:'checks/artifacts/open-letter.png'});
@@ -47,6 +66,7 @@ await page.locator('[data-plan="workshop"]').click();assert.match(await page.loc
 await page.locator('nav [data-page=calendar]').click();await page.waitForSelector('.calendar-event.accepted');assert.equal(await page.locator('.calendar-event.accepted').count(),1);await page.waitForTimeout(3100);await page.screenshot({path:'checks/artifacts/calendar-light.png'});
 await page.locator('nav [data-page=muse]').click();await page.locator('[data-prompt="AI讲座和课程冲突吗？"]').click();assert.match(await page.locator('.chat-message.assistant').innerText(),/重叠/);assert.equal(await page.locator('.candidate').count(),1);await page.screenshot({path:'checks/artifacts/muse-light.png'});
 await page.locator('#chat-input').fill('明天有什么活动');await page.locator('.chat-form button').click();assert.match(await page.locator('.chat-message.assistant').last().innerText(),/没有当天举行/);assert.equal(await page.locator('.candidate').count(),0);
+await page.locator('#chat-input').fill('你好');await page.locator('.chat-form button').click();assert.match(await page.locator('.chat-message.assistant').last().innerText(),/你好，我是 Muse/);assert.equal(await page.locator('.candidate').count(),0);
 await page.locator('nav [data-page=today]').click();await page.screenshot({path:'checks/artifacts/today-light.png'});
 await page.locator('nav [data-page=inbox]').click();await page.locator('[data-theme-choice=dark]').click();await page.waitForTimeout(500);await page.screenshot({path:'checks/artifacts/inbox-dark.png'});
 await page.reload({waitUntil:'networkidle'});assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');

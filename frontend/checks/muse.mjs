@@ -6,6 +6,7 @@ const base=process.env.BAYMUSE_MUSE_APP_URL||'http://127.0.0.1:5175/';
 await mkdir('checks/artifacts',{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const results=[],quote='合成活动明确在19:00开始',answer='依据指定的合成通知，这项活动19:00开始。';
+const greeting='你好，我是 Muse。你可以告诉我事项名称和想了解的问题，例如「校园创意讲座在哪举行」；也可以点击「查看推荐事项」寻找相关来信。';
 const item=(id='activity',extra={})=>({id,revision:1,updated_at:'2026-12-07T08:00:00+08:00',kind:'activity',relevance:'opportunity',title:'[合成] 可核查活动',summary:'合成联调',category:'讲座',start_at:'2026-12-09T19:00:00+08:00',end_at:'2026-12-09T20:00:00+08:00',due_at:null,venue:'示例教室',eligibility_text:null,action_url:null,lifecycle_status:'active',review_status:'needs_review',review_reasons:['需核对条件'],user_status:'undecided',source_ids:['s1','s2'],evidence:[{source_id:'s2',field:'start_at',quote}],match_info:{time_conflict:'unknown',eligibility_status:'unknown',reasons:[]},...extra});
 const suggestion=(id='activity',extra={})=>({item_id:id,reason:'与查询相关，请自行核对条件。',proposed_start_at:null,proposed_end_at:null,review_reasons:[],...extra});
 async function scenario(options,run){
@@ -55,6 +56,22 @@ async function ask(page,text='活动几点开始？'){
 }
 async function settled(page){await page.waitForFunction(()=>document.querySelector('#muse-api-form button')?.disabled===false);}
 try{
+ await scenario({reply:{data_mode:'fixture',response_kind:'greeting',answer:greeting,citations:[],suggestions:[],warnings:[]}},async(page,state)=>{
+  await ask(page,'你好');await settled(page);
+  assert.match(await page.locator('.chat-message.assistant').innerText(),/你好，我是 Muse/);
+  assert.equal(await page.locator('.chat-message.assistant [role=alert]').count(),0);
+  assert.equal(await page.locator('.chat-message.assistant [data-muse-prompt]').isEnabled(),true);
+  assert.equal(state.requests.some(path=>path.startsWith('GET /api/sources/')),false);
+  assert.equal(await page.locator('#chat-input').inputValue(),'');
+  state.reply=null;await ask(page);await settled(page);
+  assert.match(await page.locator('.chat-message.assistant').last().innerText(),/依据指定/);
+  assert.ok(state.requests.includes('GET /api/sources/s2'));
+ });results.push('Fixed greetings render without source requests and subsequent factual answers still verify citations');
+ await scenario({reply:{data_mode:'fixture',response_kind:'greeting',answer:'UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE',citations:[],suggestions:[],warnings:[]}},async(page)=>{
+  await ask(page,'你好');await settled(page);
+  assert.doesNotMatch(await page.locator('.conversation').innerText(),/UNSUPPORTED_ANSWER_MUST_NOT_SURVIVE/);
+  assert.match(await page.locator('.conversation [role=alert]').innerText(),/问候响应格式无效/);
+ });results.push('A greeting marker cannot bypass citation checks for arbitrary factual content');
  await scenario({},async(page,state)=>{
   await page.locator('[data-muse-prompt]').click();await settled(page);
   assert.deepEqual(state.posts,[{path:'/api/assistant/recommend',body:{query:'查看值得关注的事项',window_start:null,window_end:null,max_results:5}}]);
