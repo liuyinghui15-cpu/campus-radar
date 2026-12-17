@@ -219,6 +219,32 @@ class ExtractionTests(unittest.TestCase):
             prompt,
         )
 
+    def test_prompt_states_group_boundary_rules(self):
+        # B confirmed these five boundaries from the same-frame sample:
+        # temporary system notices, casual invitations, over-split recruitment
+        # roles, actionable reminders, and meeting-conduct reminders.
+        from app.extraction.normalize import normalize_source
+        from app.extraction.prompt import build_prompt
+
+        prompt = build_prompt(normalize_source({
+            "source_id": "synthetic-group-boundary",
+            "source_type": "wechat",
+            "body_text": "合成群消息",
+            "channel_label": "合成群",
+            "coverage_note": "合成覆盖说明",
+        }))
+        for rule in (
+            "do not split one notice into separate items for roles, helpers, positions or sub-tasks",
+            "role/position that has no independent date, venue, deadline or link",
+            "When one notice announces an activity and also recruits staff, helpers, performers or other roles for that same activity, emit only the activity item",
+            "temporary operational or system notices (for example server restart or maintenance)",
+            "casual suggestion, invitation or recommendation to attend",
+            "meeting conduct, attention or dress-code reminders",
+            "students who need leave should fill in the form",
+            "single general_notice with needs_review and unknown date fields null",
+        ):
+            self.assertIn(rule, prompt)
+
     def test_untraceable_or_invalid_url_is_rejected(self):
         item = activity_item()
         item["action_url"] = "javascript:alert(1)"
