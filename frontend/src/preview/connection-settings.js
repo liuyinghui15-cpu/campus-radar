@@ -1,6 +1,6 @@
 /** Source status and explicit per-connection sync live outside the fixture UI. */
 export function settingsMenu(active='preferences'){
- return `<nav class="settings-menu api-settings-menu" aria-label="设置分类">${[['account','账户与连接','#settings/account'],['groups','选择群聊','#settings/groups'],['preferences','个人偏好','#settings'],['appearance','外观与体验','#settings/appearance'],['sources','来源与隐私','#settings/sources'],['notifications','消息中心','#settings/notifications'],['push','浏览器推送','#settings/push']].map(([id,label,href])=>`<a href="${href}" ${active===id?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
+ return `<nav class="settings-menu api-settings-menu" aria-label="设置分类">${[['account','账户与连接','#settings/account'],['groups','选择群聊','#settings/groups'],['imports','群聊文件同步','#settings/imports'],['preferences','个人偏好','#settings'],['appearance','外观与体验','#settings/appearance'],['sources','来源与隐私','#settings/sources'],['notifications','消息中心','#settings/notifications'],['push','浏览器推送','#settings/push']].map(([id,label,href])=>`<a href="${href}" ${active===id?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`;
 }
 
 export function createConnectionSettings({api,main,e,heading,getSection}){
@@ -12,7 +12,7 @@ export function createConnectionSettings({api,main,e,heading,getSection}){
  const statusLabels={not_configured:'未配置',connected:'已连接',syncing:'读取中',error:'读取出错',disconnected:'已断开'};
  const sourceLabels={email:'邮箱',wechat:'微信',wecom:'企业微信',website:'网站',manual:'手动来源'};
  const known=(labels,key,fallback)=>Object.hasOwn(labels,key)?labels[key]:fallback;
- const featureLabels={items:'统一事项',schedule:'个人日程',recommend:'推荐',chat:'Muse 问答',notifications:'消息中心',email_push:'邮件提醒',web_push:'浏览器推送',wechat:'微信来源',wecom:'企业微信来源',website:'网站来源'};
+ const featureLabels={items:'统一事项',schedule:'个人日程',recommend:'推荐',chat:'Muse 问答',notifications:'消息中心',email_push:'邮件提醒',web_push:'浏览器推送',wechat:'微信来源',wecom:'企业微信来源',website:'网站来源',wechat_import:'微信导出文件同步',wecom_import:'企业微信导出文件同步'};
  const time=value=>value?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value))+' · Asia/Shanghai':'尚无成功读取记录';
  const mode=value=>value==='fixture'?'合成演示数据':value==='real'?'真实数据模式':'数据模式未提供';
  const labelFor=id=>connections?.items.find(item=>item.id===id)?.label||'其他来源';
@@ -44,7 +44,7 @@ export function createConnectionSettings({api,main,e,heading,getSection}){
   main.innerHTML=`<section class="page connection-settings">${heading('设置')}<div class="settings-grid">${settingsMenu(section)}<section class="settings-section" aria-label="${section==='appearance'?'外观与体验':'来源与隐私'}">${content}</section></div></section>`;
  }
  function connectionRow(item,stale,modeMismatch,globallySyncing){
-  const eligible=['email','website'].includes(item.source_type);
+  const eligible=['email','website'].includes(item.source_type)||['wechat-file','wecom-file'].includes(item.id);
   const canSync=eligible&&connections.data_mode==='real'&&!stale&&!modeMismatch&&!loading&&!globallySyncing&&!syncTarget&&['connected','error','disconnected'].includes(item.status);
   const statusText=item.status==='disconnected'&&eligible&&!item.last_success_at?'待首次同步':known(statusLabels,item.status,'未知状态');
   let actionLabel=canSync&&statusText==='待首次同步'?'开始首次同步':'同步此来源';

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import json
 import sqlite3
 import threading
+from contextlib import closing
 from typing import Any
 
 from .change_candidates import refresh_candidates_for_source
@@ -33,9 +35,10 @@ from .store import (
     upsert_source_message,
 )
 
-CONNECTIONS = ("email-primary", "website-public")
+CONNECTIONS = ("email-primary", "website-public", "wechat-file", "wecom-file")
 
 _start_lock = threading.Lock()
+_local_stops: dict[tuple[str, str], threading.Event] = {}
 
 
 class SyncConflict(RuntimeError):
@@ -59,28 +62,125 @@ class SyncConnectionNotFound(RuntimeError):
     code = "CONNECTION_NOT_FOUND"
 
 
-def start_sync(settings: Settings, connection_id: str = "email-primary") -> str:
+def start_sync(settings: Settings, connection_id: str = "email-primary", *, scheduled: bool = False) -> str:
     if connection_id not in CONNECTIONS:
         raise SyncConnectionNotFound(f"unknown source connection: {connection_id}")
     if settings.fixture_mode:
         raise SyncDisabled("fixture mode does not contact real sources; import fixtures instead")
     if connection_id == "website-public" and not settings.website_urls:
         raise SyncDisabled("no website URLs configured; set CAMPUS_RADAR_WEBSITE_URLS")
-    with _start_lock:
-        conn = connect(settings.db_path)
+    with _start_lock, closing(connect(settings.db_path)) as conn:
         init_db(conn, settings.mode)
+        conn.execute("BEGIN IMMEDIATE")
+        if connection_id.endswith("-file"):
+            from .local_sources import configured
+
+            configuration = configured(conn, connection_id.removesuffix("-file"))
+            if configuration is None or (scheduled and not configuration["automatic"]):
+                raise SyncDisabled("请先保存本机导出文件连接配置")
         running = active_run(conn)
         if running is not None:
-            conn.close()
             raise SyncConflict(running["id"], running["connection_id"])
         job_id = create_run(conn, settings.mode, connection_id)
-        conn.close()
-    target = _worker if connection_id == "email-primary" else _website_worker
+        if connection_id.endswith("-file"):
+            _local_stops[(str(settings.db_path), job_id)] = threading.Event()
+    target = {"email-primary": _worker, "website-public": _website_worker}.get(connection_id, _local_worker)
     thread = threading.Thread(
         target=target, args=(settings, job_id), name=f"sync-{job_id}", daemon=True
     )
-    thread.start()
+    try:
+        thread.start()
+    except Exception:
+        conn = connect(settings.db_path)
+        try:
+            finish_run(conn, job_id, status="failed", error_code="SYNC_START_FAILED",
+                       error_message="同步任务未能启动，请重试")
+        finally:
+            conn.close()
+            with _start_lock:
+                _local_stops.pop((str(settings.db_path), job_id), None)
+        raise SyncDisabled("同步任务未能启动，请重试") from None
     return job_id
+
+
+def stop_local_sync(settings, source_type, expected_job):
+    from .api import api_error
+
+    with _start_lock:
+        conn = connect(settings.db_path)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            running = active_run(conn, source_type + "-file")
+            if running is not None and running["id"] != expected_job:
+                raise api_error(409, "SYNC_CHANGED", "当前任务已变化，请刷新状态后停止")
+            conn.execute("UPDATE local_source_connections SET automatic=0,revision=revision+1 WHERE source_type=?", (source_type,))
+            conn.commit()
+            event = _local_stops.get((str(settings.db_path), running["id"])) if running else None
+            if event is not None:
+                event.set()
+            return {"automatic": False, "job_id": running["id"] if running else None,
+                    "stopping": running is not None}
+        finally:
+            conn.close()
+
+
+def _local_worker(settings, job_id):
+    from .local_sources import account_id, configured, read_rows
+    from .source_groups import group_allowed, register_group
+
+    conn = connect(settings.db_path)
+    stop = _local_stops[(str(settings.db_path), job_id)]
+    seen, written, failed = 0, 0, 0
+    try:
+        run = conn.execute("SELECT connection_id FROM sync_runs WHERE id=?", (job_id,)).fetchone()
+        source_type = run["connection_id"].removesuffix("-file")
+        config = json.loads(configured(conn, source_type)["config_json"])
+        if stop.is_set():
+            raise InterruptedError
+        rows, _report, rooms = read_rows(source_type, config)
+        account = account_id(source_type, config)
+        if stop.is_set():
+            raise InterruptedError
+        # Catalog registration includes unselected groups, so their names stay
+        # available for explicit selection without ingesting their messages.
+        for folder, label in rooms.items():
+            register_group(conn, source_type, account, folder, label)
+        conn.commit()
+        source_ids = []
+        for row in rows:
+            if stop.is_set():
+                raise InterruptedError
+            if group_allowed(conn, source_type, account, row["folder"]):
+                stored = upsert_source_message(conn, **row, synced_at=utc_now_iso())
+                source_ids.append(stored["source_id"])
+                seen += 1
+        conn.execute("UPDATE sync_runs SET sources_seen=? WHERE id=?", (seen, job_id))
+        conn.commit()
+        for source_id in dict.fromkeys(source_ids):
+            if stop.is_set():
+                raise InterruptedError
+            count, errors = process_pending(conn, limit=1, source_ids=[source_id])
+            written += count
+            failed += errors
+            conn.execute("UPDATE sync_runs SET events_written=? WHERE id=?", (written, job_id))
+            conn.commit()
+        if stop.is_set():
+            raise InterruptedError
+        finish_run(conn, job_id, status="failed" if failed else "succeeded",
+                   error_code="PARTIAL_EXTRACTION_FAILED" if failed else None,
+                   error_message=f"{failed} 条来源提取失败，可核对模型配置后重试" if failed else None,
+                   sources_seen=seen, events_written=written)
+    except InterruptedError:
+        finish_run(conn, job_id, status="failed", error_code="SYNC_CANCELLED",
+                   error_message="同步已停止，已完成的来源和提取结果保留", sources_seen=seen, events_written=written)
+    except Exception:
+        finish_run(conn, job_id, status="failed", error_code="LOCAL_SOURCE_READ_FAILED",
+                   error_message="本机导出文件读取失败，请核对路径、JSON 格式、群会话和读取权限",
+                   sources_seen=seen, events_written=written)
+    finally:
+        conn.close()
+        with _start_lock:
+            _local_stops.pop((str(settings.db_path), job_id), None)
 
 
 def _website_worker(settings: Settings, job_id: str) -> None:
