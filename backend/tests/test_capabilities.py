@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import load_settings
@@ -33,8 +34,9 @@ def test_fixture_capabilities_and_connections_do_not_claim_live_mail(client):
     assert payload["features"]["notifications"] == "ready"
     assert all(
         payload["features"][name] == "not_implemented"
-        for name in FEATURES if name not in {"items", "schedule", "notifications", "web_push"}
+        for name in FEATURES if name not in {"items", "schedule", "notifications", "email_push", "web_push"}
     )
+    assert payload["features"]["email_push"] == "unavailable"
     assert payload["features"]["web_push"] == "unavailable"
     assert payload["features"]["legacy_events"] == "ready"
     status = client.get("/api/connections").json()
@@ -46,6 +48,35 @@ def test_fixture_capabilities_and_connections_do_not_claim_live_mail(client):
     assert "Synthetic" in connection["coverage_note"]
     assert client.get("/api/events").json()["total"] == 1
     assert "合成开发数据" in client.get("/api/sources/fixture-mail-001").json()["body_text"]
+
+
+@pytest.mark.parametrize("mode", ["real", "fixture"])
+@pytest.mark.parametrize("missing_field", [None, "smtp_host", "smtp_user", "smtp_password", "smtp_to"])
+def test_email_capability_matches_sender_configuration(tmp_path, mode, missing_field):
+    smtp = {
+        "smtp_host": "smtp.example.invalid",
+        "smtp_user": "private@example.invalid",
+        "smtp_password": "PASSWORD_SENTINEL",
+        "smtp_from": None,
+        "smtp_to": "recipient@example.invalid",
+    }
+    if missing_field is not None:
+        smtp[missing_field] = None
+    settings = replace(
+        load_settings(tmp_path / "smtp-capability.db"),
+        mode=mode,
+        assistant_enabled=False,
+        dispatch_seconds=0,
+        sync_seconds=0,
+        **smtp,
+    )
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/api/capabilities")
+        assert response.status_code == 200
+        expected = "ready" if missing_field is None else "unavailable"
+        assert response.json()["features"]["email_push"] == expected
+        for private_value in ("smtp.example.invalid", "private@example.invalid", "PASSWORD_SENTINEL", "recipient@example.invalid"):
+            assert private_value not in response.text
 
 
 def test_real_without_credentials_is_not_configured(tmp_path, monkeypatch):
