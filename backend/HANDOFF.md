@@ -1,10 +1,23 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-17｜B2 4376 条全量提取完成 + 11 个 failed 评估（C 环境执行，B 记录）
+
+- 执行：C 环境，等价 `extract_pending_all`（`process_pending(limit=100000)`），耗时 **3744.7s**；产物 DB/`result.json` 只在 C 本地，未进仓库；B 未在本机重跑/独立复核原始数据。
+- 结果：**170 succeeded + 4195 not_activity + 11 failed = 4376**；**items_written=171**（1 个来源产生 2 items）；引文 `bad=0`；kinds：`general_notice` 131 / `learning_task` 19 / `campus_affair` 12 / `activity` 9（合计 171）。据此“4376 条全量提取跑完”可标记完成，但**不等于 4376 条全部成功**。
+- 11 个 failed 全是 `[链接]` / `[拍一拍]` / `[小程序]` 占位类来源；C 回传的最终明细：
+  - **6 条重跑 success / 0 items**，属于模型波动/非确定性，不能当作稳定 adapter 缺陷；
+  - **5 条 `action_url is not traceable to source text or links`**，全部因链接 URL 含 `&amp;` HTML 实体；C 的 #83 在校验层统一 `html.unescape` 后比较并存储解码后的 `action_url`，真实重跑这 5 条**全部通过**；
+  - 原始全量 run 仍记录为 170 succeeded / 4195 not_activity / 11 failed；重跑结果单独记录，不把原 run 的 failed 数字静默改成成功。
+- C 的修复 PR #83（head `46818a0`）已由 B 复审 APPROVE：只改 `app/extraction/**` 校验和事故测试；不放宽不可追溯 URL、不改源正文/哈希、B2 adapter 无需配合。B 在 main `603ffea` 上复跑全量 **327 passed, 1 warning, 5 subtests passed**；C 报的 326 应为 WAL 合并前基线。
+- 评估建议（已由 C 落地）：校验层对 `action_url`、源 `links`、`source.body_text` 提取的 URL 统一做 `html.unescape` 后判断可追溯；source body/hash 不变；事故测试覆盖 `&`、`&amp;` 和真正不可追溯 URL 拒绝。B 侧无需修改 B2 adapter。
+
+---
+
 ## 2026-12-17｜B2 图片 OCR hash 属性修复 + 真实缓存诊断
 
 - 发现 WeChat 4.1 图片 XML 使用 `md5="..."`/`hdmd5="..."` 属性，原代码只匹配 `<md5>...</md5>` 标签，导致真实图片几乎拿不到 hash。`wechat_image_candidates` 现同时支持标签和属性形式，并补合成测试。
 - 真实窗口诊断：3901 条消息、43 个会话、218 条图片；解析出 216 个图片 ref，但缓存命中 **0**，attach 目录中也没有对应文件。因此当前 OCR 0 命中的直接原因是本机无缓存图，不是 XML hash 解析路径；真实 OCR 仍需覃提供/生成缓存图片后验收，不能声称已完成。
-- 测试：`tests/test_wechat_local.py` 9 passed；全量 `pytest -q`（fixture）→ **325 passed, 1 warning, 5 subtests passed**。
+- 测试：`tests/test_wechat_local.py` 9 passed；全量 pytest（fixture）→ **325 passed, 1 warning, 5 subtests passed**。
 
 ---
 
@@ -21,8 +34,8 @@
 - 执行：覃管理员 PowerShell 跑 B2 P2；B 未直接读取真实微信数据。密钥扫描找到 **5 个 Weixin PID、20/20 salt 匹配**。
 - 读取结果：**72 个 `@chatroom` 群 / 72h 窗口 4376 条消息**——text 2840、app 626、image 256、system 95、unsupported 559；其中 **placeholder 1536**（app/image/system/unsupported 占位）；**3 个数据库 integrity 全 ok**；活跃来源群 25。
 - 图片 OCR：**0 命中**（256 张图片本机无缓存，按占位处理）。
-- C 抽样真实 DeepSeek：**50 条 → 1 item / 49 not_activity / 0 failed / 48s / bad_quotes 0**；全量 4376 条未跑（预估约 1.5h）。
-- B2 剩余：真实 OCR（需本机缓存图）、WAL/最新事务、长期/重启/限流、是否跑全量 4376 提取的决定；`wechat` 仍 `not_implemented`，连接/前端/能力仍待 A/C 决定；不要以 50 条抽样代替全量验收。
+- C 抽样真实 DeepSeek：**50 条 → 1 item / 49 not_activity / 0 failed / 48s / bad_quotes 0**；当时全量 4376 条未跑（后续 2026-12-17 已完成，见顶部新记录）。
+- B2 剩余（当时）：真实 OCR（需本机缓存图）、WAL/最新事务、长期/重启/限流、是否跑全量 4376 提取的决定；`wechat` 仍 `not_implemented`，连接/前端/能力仍待 A/C 决定；不要以 50 条抽样代替全量验收。（其中全量提取已于 2026-12-17 完成，见顶部。）
 
 ---
 
