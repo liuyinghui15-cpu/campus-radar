@@ -22,10 +22,12 @@ pnpm dev
 
 ```powershell
 cd backend
+$env:CAMPUS_RADAR_MODE='fixture'
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 python -m app.fixtures --reset
+$env:CAMPUS_RADAR_ASSISTANT='on'
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -39,6 +41,8 @@ pnpm dev
 ```
 
 浏览器打开 <http://127.0.0.1:5173/>。这是 fixture 隔离环境，仅使用仓库中的合成样例。
+
+助手默认关闭。演示 API 助手时，在启动后端前设置 `CAMPUS_RADAR_ASSISTANT=on`。在本机 `backend/.env` 配置 `CAMPUS_RADAR_LLM_BASE_URL`、`CAMPUS_RADAR_LLM_MODEL` 和 `CAMPUS_RADAR_LLM_API_KEY` 后，事项提取和问答会调用配置的真实模型；变量未配置时，提取不可用，问答使用规则基线。推荐始终使用规则基线。不要把真实密钥复制进提交目录。
 
 ## 检查
 
@@ -56,16 +60,16 @@ pnpm test:controlled
 
 ## 当前边界
 
-- 当前主干：`759c217`（2026-12-17）。
+- 当前主干：`2dcffb8`（2026-12-17）。
 - Web Push 在隔离 fixture 实例完成过 Windows Edge 授权、订阅、通知显示、点击跳转和撤销。该记录不代表 B 的 real 后端或锁屏/离线、多设备、失效订阅场景已验收。
-- B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流、B2 OCR 缓存与真实 WAL 差异仍按交接记录标为待验收。
+- B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。B2 OCR 当前未支持 WeChat 4.1 V2 `.dat` 图片解码与数字文件名映射，样本缓存存在，不能将 0 次 OCR 命中只归因为缺少缓存。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
 - SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
 - 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
 
 ## 成品演示路径
 
-前端启动后依次打开「今日」「来信」「日程」「助理」和「设置」。演示合成任务：打开一条校园事项，查看来源引文，核对时间或条件，查看今日列表，再为事项预览并保存站内提醒。API/真实模式下的可用范围以服务返回的 capabilities 与来源状态为准。
+前端启动后依次打开「今日」「来信」「日程」「助理」和「设置」。演示合成任务：打开“校园创意讲座”，核对地点并查看逐字引文，再检查日程和提醒。助手正常问答可问“校园创意讲座在哪举行”；只问“讲座在哪举行”作为匹配不足的边界场景，规则基线会拒答。API/真实模式下的可用范围以服务返回的 capabilities 与来源状态为准。
 
 ## 数据与凭据
 
