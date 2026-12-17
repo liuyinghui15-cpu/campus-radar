@@ -394,6 +394,10 @@ def wechat_image_candidates(account_dir: Path, username: str, timestamp: int, xm
     refs: list[str] = []
     for tag in ("md5", "hdmd5"):
         refs.extend(re.findall(rf"<{tag}>([0-9a-f]{{32}})</{tag}>", xml, re.I))
+    for attr in ("md5", "hdmd5"):
+        refs.extend(
+            re.findall(rf"\b{attr}\s*=\s*['\"]([0-9a-f]{{32}})['\"]", xml, re.I)
+        )
     refs = list(dict.fromkeys(ref.lower() for ref in refs))
     if not refs:
         return []

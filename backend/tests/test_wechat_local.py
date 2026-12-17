@@ -282,6 +282,9 @@ def test_ocr_candidates_and_annotation_on_authorized_group(tmp_path, monkeypatch
     messages, _, _, _ = extract_messages(snapshot, config, BASE_TS - 10, BASE_TS + 10)
     candidate = wechat_image_candidates(account, GROUP1, BASE_TS + 1, IMAGE_XML.decode())
     assert len(candidate) == 1 and candidate[0].name == f"{IMAGE_HASH}.dat"
+    attribute_xml = f'<msg><img md5="{IMAGE_HASH}" hdmd5="{IMAGE_HASH}"/></msg>'
+    attribute_candidate = wechat_image_candidates(account, GROUP1, BASE_TS + 1, attribute_xml)
+    assert len(attribute_candidate) == 1 and attribute_candidate[0].name == f"{IMAGE_HASH}.dat"
 
     monkeypatch.setattr(
         "app.wechat_local.recognize_path_map",

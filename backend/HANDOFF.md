@@ -1,5 +1,13 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-17｜B2 图片 OCR hash 属性修复 + 真实缓存诊断
+
+- 发现 WeChat 4.1 图片 XML 使用 `md5="..."`/`hdmd5="..."` 属性，原代码只匹配 `<md5>...</md5>` 标签，导致真实图片几乎拿不到 hash。`wechat_image_candidates` 现同时支持标签和属性形式，并补合成测试。
+- 真实窗口诊断（Weixin 在本机、非管理员可完成密钥扫描）：3901 条消息、43 个会话、218 条图片；解析出 216 个图片 ref，但缓存命中 **0**，attach 目录中也没有对应文件。因此当前 OCR 0 命中的直接原因是本机无缓存图，不是 XML hash 解析路径；真实 OCR 仍需覃提供/生成缓存图片后验收，不能声称已完成。
+- 测试：`tests/test_wechat_local.py` 9 passed；全量 `pytest -q`（fixture）→ **325 passed, 1 warning, 5 subtests passed**。
+
+---
+
 ## 2026-12-16｜B2 微信个人号真实 P2 首轮 + C 抽样提取（覃管理员 PowerShell，B 记录）
 
 - 执行：覃管理员 PowerShell 跑 B2 P2；B 未直接读取真实微信数据。密钥扫描找到 **5 个 Weixin PID、20/20 salt 匹配**。
