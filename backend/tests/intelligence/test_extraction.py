@@ -236,6 +236,30 @@ class ExtractionTests(unittest.TestCase):
         with self.assertRaisesRegex(ExtractionValidationError, "not traceable"):
             extract_items(FIXTURE)
 
+    def test_html_entity_link_url_is_traceable_after_unescape(self):
+        # Real B2 incident: WeChat link messages store HTML-escaped URLs
+        # (&amp;). The model returned the decoded URL; validation compared raw
+        # strings and rejected it. Compare after html.unescape and store the
+        # normalized (entity-free) action_url; absent URLs must still fail.
+        escaped = "https://example.invalid/a?x=1&amp;y=2"
+        decoded = "https://example.invalid/a?x=1&y=2"
+        source = {**FIXTURE, "body_text": FIXTURE["body_text"] + "\n" + escaped, "links": []}
+        item = activity_item()
+        item["action_url"] = decoded
+        inject([item])
+        result = extract_items(source)
+        self.assertEqual(result["items"][0]["action_url"], decoded)
+
+        item["action_url"] = escaped
+        inject([item])
+        result = extract_items(source)
+        self.assertEqual(result["items"][0]["action_url"], decoded)
+
+        item["action_url"] = "https://example.invalid/a?x=1&y=3"
+        inject([item])
+        with self.assertRaisesRegex(ExtractionValidationError, "not traceable"):
+            extract_items(source)
+
     def test_complete_body_url_is_accepted_without_links_metadata(self):
         item = activity_item()
         source = {**FIXTURE, "links": []}

@@ -2,6 +2,10 @@
 
 当前状态：这是待执行清单。真实 HTTPS/VAPID 设备、学生设备和隔离联调环境尚未记录为通过。
 
+## 2026-12-17 Web Push 首轮记录
+
+Windows 桌面 Edge 在隔离 fixture 实例完成授权和订阅。测试提醒记录为 `submitted`、`delivery_status=unknown`、`attempts=1`，Windows 通知中心显示提醒，点击后打开对应事项详情页。随后撤销订阅，浏览器和服务端订阅均已删除，服务端列表 `total=0`。锁屏/离线、多设备和失效订阅待补。
+
 ## A/B 先联调 Web Push
 
 1. B 在隔离实例配置 VAPID，A 使用 HTTPS 在个人测试设备启用推送。记录浏览器、设备类型和实例版本。

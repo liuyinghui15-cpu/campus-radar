@@ -1,6 +1,7 @@
 """Strict local validation and canonicalization for model JSON output."""
 from __future__ import annotations
 
+import html
 import json
 import re
 from datetime import datetime
@@ -66,7 +67,7 @@ _URL_TRAILING_PUNCTUATION = ".,;:!?，。；：！？"
 def _source_urls(body: str) -> set[str]:
     """Return complete URL tokens from body text, not arbitrary substrings."""
     return {
-        match.rstrip(_URL_TRAILING_PUNCTUATION)
+        html.unescape(match.rstrip(_URL_TRAILING_PUNCTUATION))
         for match in _URL_IN_TEXT.findall(body)
     }
 
@@ -82,7 +83,7 @@ def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
     body = source["body_text"]
     subject = source.get("subject", "")
     source_id = source["source_id"]
-    links = source["links"]
+    source_links = {html.unescape(link) for link in source["links"]}
     clean_items: list[dict[str, Any]] = []
 
     for index, item in enumerate(items):
@@ -167,9 +168,14 @@ def validate_payload(raw: Any, source: dict[str, Any]) -> dict[str, Any]:
 
         action_url = item.get("action_url")
         if action_url is not None:
-            if not isinstance(action_url, str) or not _valid_http_url(action_url):
+            if not isinstance(action_url, str):
                 raise ExtractionValidationError(f"{prefix}.action_url must be a valid http(s) URL or null")
-            if action_url not in links and action_url not in _source_urls(body):
+            # Link messages may carry HTML-escaped URLs (&amp;). Compare and
+            # store the entity-decoded form; no other URL is admitted.
+            action_url = html.unescape(action_url)
+            if not _valid_http_url(action_url):
+                raise ExtractionValidationError(f"{prefix}.action_url must be a valid http(s) URL or null")
+            if action_url not in source_links and action_url not in _source_urls(body):
                 raise ExtractionValidationError(f"{prefix}.action_url is not traceable to source text or links")
 
         change_info = item.get("change_info")

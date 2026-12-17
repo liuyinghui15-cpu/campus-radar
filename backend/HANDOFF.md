@@ -7,6 +7,7 @@
 - 测试：`tests/test_wechat_local.py` 9 passed；全量 pytest（fixture）→ **325 passed, 1 warning, 5 subtests passed**。
 
 ---
+origin/main
 
 ---
 
