@@ -1,5 +1,22 @@
 # A 当前交付与接续入口
 
+## 2026-12-18｜A 补齐 XLSX 实际解析到来源展示的回归
+
+- 在现有 Draft PR #104 上追加 `checks/serve-xlsx-sources.py` 与 `checks/xlsx-sources-http.mjs`。本轮直接调用 #100 已合入的 MIME/XLSX 解析、来源持久化与 `/api/sources/{id}`，再通过构建后的页面打开附件来源。输入为内存生成的 MIME/XLSX，事项草稿为合成夹具，运行于新临时数据库及明确的 fixture Settings。
+- **8 组 HTTP/浏览器回归通过**。6 类实际解析结果逐一与数据库、HTTP 元数据及来源页核对，包括 `parsed`、`parse_failed`、`no_readable_text`、`mail_text_limit`、`text_limit`、`too_large`。另核查双主题、390px 展开内容、键盘打开/关闭，以及页面请求全部为 GET、事项/日程/提醒读取前后一致。
+- 正常工作簿覆盖共享富文本、内联文本、两个工作表、同名附件的独立 ID、`.xlsx(1)` 文件名、MIME/大小、原始日期序号 `46000`、公式缓存值 `42`、无缓存公式留空，以及文件名/工作表/单元格内 HTML 字符的文本展示。来源正文 SHA-256 与解析结果一致，预算外及失败来源的引文保持核查失败。
+- 大小与字符预算用生产默认值生成边界数据，覆盖超过 15 MB、超过 180,000 字符，以及前一个 TXT 附件占用整封邮件预算后 XLSX 被排除。临时数据库、样本和 manifest 位于系统临时目录，结果 JSON 位于已忽略的 `checks/artifacts/xlsx-sources-http-results.json`。
+- 本机 API 模式构建、类型检查、14 项契约与日期/DST 检查通过。后端附件/XLSX 定向复跑为 **14 passed、15 deselected、1 warning**，warning 为现有 Starlette 测试依赖弃用提示。新增 `xlsx_sources_http` CI 作业执行真实解析/HTTP/页面链路，前端及邮件解析、来源存储/API 相关变更会触发该工作流。
+
+```powershell
+cd frontend
+$env:VITE_DATA_MODE = 'api'
+pnpm build
+pnpm test:xlsx-sources:http
+```
+
+默认使用本 checkout 的 backend 与 venv，也支持已有 `BAYMUSE_HTTP_BACKEND` / `BAYMUSE_HTTP_PYTHON`。测试服务明确屏蔽 dotenv 自动载入，使用随机 loopback 端口，fixture Settings 的同步/发送循环为 0。获授权真实邮件样本的人工验收仍待配合。
+
 ## 2026-12-18｜A 自动来源 HTTP 联调与 XLSX 引文回归
 
 - A 为刘颖辉。本轮分支 `codex/a-auto-sync-http-xlsx` 以 #103 `50083fd` 为基础，复用 #102 `0a4de39` 的真实后端路由。main 核实为 `30096cd`，#100 已合入。#101 `8fe006c`、#102 `0a4de39` 均已有 A/C 对相同 head 的批准，仍待 B 按团队安排合并。#103 保持 Draft，B/C 对 `50083fd` 的新 head 复审待完成。

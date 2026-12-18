@@ -12,6 +12,7 @@
     "check": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test:contracts": "node --test checks/connections-contract.mjs && node checks/personal-time-dates.mjs",
     "test:auto-sources:http": "node checks/auto-sources-http.mjs",
+    "test:xlsx-sources:http": "node checks/xlsx-sources-http.mjs",
     "test:controlled": "node checks/run-controlled.mjs",
     "test:preview": "node checks/run-controlled.mjs --fixture"
   },
