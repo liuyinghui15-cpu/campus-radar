@@ -143,12 +143,63 @@ def test_attachment_errors_are_visible_and_body_survives(monkeypatch):
 
 
 def test_image_ocr_label_and_failure(monkeypatch):
-    monkeypatch.setattr(attachments, '_ocr_image', lambda data, suffix: '海报合成讲座')
+    monkeypatch.setattr(attachments, '_ocr_image', lambda data: '海报合成讲座')
     message = _mail(b'synthetic-image', 'poster.png', 'image/png')
     assert '本机识别，需人工核对' in message.body_text
     assert message.attachments[0]['segments'][0]['method'] == 'ocr'
     monkeypatch.setattr(attachments, '_ocr_image', lambda *args: '')
     assert _mail(b'synthetic-image', 'poster.png').attachments[0]['status'] == 'no_readable_text'
+
+
+@pytest.mark.parametrize('name,mime', [
+    ('poster.jpg(1)', 'application/octet-stream'),
+    ('poster.bin', 'image/jpeg'),
+])
+def test_image_attachment_uses_duplicate_suffix_or_declared_mime(monkeypatch, name, mime):
+    monkeypatch.setattr(attachments, '_ocr_image', lambda data: '合成图片通知')
+    message = _mail(b'synthetic-image', name, mime)
+    assert message.attachments[0]['status'] == 'parsed'
+    assert '本机识别，需人工核对' in message.body_text
+    assert '合成图片通知' in message.body_text
+
+
+def test_large_mail_image_is_resized_before_local_ocr(monkeypatch):
+    from PIL import Image
+    import app.wecom_local as local_ocr
+
+    output = io.BytesIO()
+    with Image.new('RGB', (4800, 2400), 'white') as image:
+        image.save(output, format='JPEG')
+    temporary_paths = []
+
+    def recognize(paths):
+        path = next(iter(paths.values()))
+        temporary_paths.append(path)
+        with Image.open(path) as image:
+            assert image.format == 'PNG'
+            assert max(image.size) <= attachments.MAX_OCR_IMAGE_EDGE
+            assert image.width == image.height * 2
+        return {'attachment': {'status': 'ok', 'text': '合成大图通知'}}
+
+    monkeypatch.setattr(local_ocr, 'recognize_path_map', recognize)
+    assert attachments._ocr_image(output.getvalue()) == '合成大图通知'
+    from pathlib import Path
+    assert all(not Path(path).exists() for path in temporary_paths)
+
+
+def test_mail_image_pixel_limit_rejects_before_ocr(monkeypatch):
+    from PIL import Image
+    import app.wecom_local as local_ocr
+
+    output = io.BytesIO()
+    with Image.new('RGB', (10, 10), 'white') as image:
+        image.save(output, format='PNG')
+    monkeypatch.setattr(attachments, 'MAX_OCR_INPUT_PIXELS', 99)
+    monkeypatch.setattr(local_ocr, 'recognize_path_map', lambda paths: pytest.fail('Pixel limit must skip OCR'))
+    message = _mail(output.getvalue(), 'oversized.png', 'image/png')
+    assert message.attachments[0]['status'] == 'parse_failed'
+    assert message.attachments[0]['segments'] == []
+    assert '合成邮件正文' in message.body_text
 
 
 def test_partial_pdf_records_unreadable_page(monkeypatch):

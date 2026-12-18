@@ -44,6 +44,37 @@ pnpm dev
 
 助手默认关闭。演示 API 助手时，在启动后端前设置 `CAMPUS_RADAR_ASSISTANT=on`。在本机 `backend/.env` 配置 `CAMPUS_RADAR_LLM_BASE_URL`、`CAMPUS_RADAR_LLM_MODEL` 和 `CAMPUS_RADAR_LLM_API_KEY` 后，事项提取和问答会调用配置的真实模型；变量未配置时，提取不可用，问答使用规则基线。推荐始终使用规则基线。不要把真实密钥复制进提交目录。
 
+### 本机个人使用
+
+在下载的源码目录中打开 PowerShell，安装后端并启动真实模式。
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:CAMPUS_RADAR_MODE='real'
+$env:CAMPUS_RADAR_DISPATCH_SECONDS='5'
+$env:CAMPUS_RADAR_SYNC_SECONDS='300'
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+在另一个 PowerShell 中，按上方「API 前端」命令启动前端。打开 <http://127.0.0.1:5173/>，首次创建本机个人空间，然后进入「设置 → 账户与连接」填写本人授权的邮箱与模型服务配置。邮箱密码填写客户端专用密码，保存后分别验证连接，再在来源页同步。Muse 开关在模型设置中保存。邮件提醒另需配置 SMTP 和本人收件地址。
+
+部署生产前端时，在 `frontend/` 中明确设置 API 模式后构建。`dist/` 需由本机服务托管，并将同源 `/api` 请求交给后端。
+
+```powershell
+$env:VITE_DATA_MODE='api'
+pnpm build
+```
+
+构建后打开页面，首次个人使用会出现创建空间或登录入口；后端为 fixture 模式时页面会标明 API 合成演示数据。可通过浏览器网络面板确认页面请求了 `/api/account/status`。
+
+上述启动命令每 5 秒检查到期提醒，邮箱与网站按 300 秒间隔参与调度。首次配置完成前，未就绪的渠道按能力状态显示。群聊文件同步需另填规范化 JSON 路径，并在「选择群聊」保存授权范围。浏览器推送需本机 VAPID 配置及浏览器授权，配置步骤见 `backend/README.md`。
+
+数据保存在本安装目录的 `backend/data/real.db`，账户文件在同目录，连接配置默认写入 `backend/.env`。服务重启后重新登录。升级源码前先停止服务并备份本地配置和数据目录，在新目录的副本上核对来源、日程和提醒。旧 events 数据库会在迁移前生成 SQLite 一致性备份；既有备份需要人工核对后再恢复操作。
+
+2026-12-18 的全新依赖安装、升级副本与真实附件抽查结果见 [安装与附件验证记录](docs/INSTALLATION_VERIFICATION_2026-12-18.md)。
+
 ## 检查
 
 ```powershell
