@@ -53,6 +53,18 @@ def workbook(*, empty=False, long_text=None, second_copy=False):
     sheet = f'<worksheet xmlns="{namespace}"><sheetData><row r="1">{first_row}</row></sheetData></worksheet>'
     second_row = '' if empty else '<c r="A1" t="inlineStr"><is><t>合成报名说明</t></is></c>'
     files = {
+        '[Content_Types].xml': '''<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+            <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+            <Default Extension="xml" ContentType="application/xml"/>
+            <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+            <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+            <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+            <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+        </Types>''',
+        '_rels/.rels': '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+            <Relationship Id="workbook" Target="xl/workbook.xml"
+                Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+        </Relationships>''',
         'xl/workbook.xml': f'''<workbook xmlns="{namespace}"
             xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
             <sheets>
@@ -62,8 +74,12 @@ def workbook(*, empty=False, long_text=None, second_copy=False):
         </workbook>''',
         'xl/_rels/workbook.xml.rels': '''<Relationships
             xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-            <Relationship Id="r1" Target="worksheets/sheet1.xml"/>
-            <Relationship Id="r2" Target="worksheets/sheet2.xml"/>
+            <Relationship Id="r1" Target="worksheets/sheet1.xml"
+                Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>
+            <Relationship Id="r2" Target="worksheets/sheet2.xml"
+                Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>
+            <Relationship Id="sharedStrings" Target="sharedStrings.xml"
+                Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"/>
         </Relationships>''',
         'xl/sharedStrings.xml': f'''<sst xmlns="{namespace}">
             <si>
