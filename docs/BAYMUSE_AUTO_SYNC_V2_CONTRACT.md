@@ -57,7 +57,7 @@
 - `wechat`（B2）配置 `config` 字段：`wechat_dir`（绝对路径）、`self_wxid`、`lookback_hours`、`poster_ocr_conversations`、`node`。
 - `wecom`（B1）配置 `config` 字段：`account_dir`（绝对路径）、`expected_self_id`、`expected_corp_id`、`expected_corp_name`、`groups_only`（必须 true）、`allowed_conversations`、`lookback_hours`、`poster_ocr_conversations`。
 - 配置中**不出现数据库密钥/图片 AES 密钥/密码**；密钥只在内存中使用，不能写入响应、日志或仓库。
-- 保存校验：路径为绝对目录、`consent=true`、`interval_seconds ∈ [60, 86400]`、`revision` 乐观锁；运行中修改配置返回 `409`，不覆盖正在运行的任务。
+- 保存校验：路径为绝对目录、`consent=true`、`interval_seconds ∈ [60, 86400]`、`revision` 乐观锁；运行中修改配置返回 `409`，不覆盖正在运行的任务。**无 reader 时保存 `automatic=true` 返回 409 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`**；可保存 `automatic=false`，之后再接 reader。
 - `requires_admin`：**B1 与 B2 均需管理员辅助进程/管理员 PowerShell**，对齐现有 `ARCHITECTURE.md`、`README.md`、`HANDOFF.md` 与 B2 P2 的管理员 PowerShell 执行记录；产品后端不能静默提权，也不能直接读取 Weixin/WXWork 进程内存。没有 reader 时返回 `adapter_unavailable`；**reader 已存在、但仍需管理员 helper 时才显示 `readiness=needs_admin`**，由覃授权后运行管理员 helper。若未来加入动态探测，必须先有可复现证据和独立测试再改这段契约；未提供前保持 `requires_admin=true`。客户端不可用或密钥不可取得时另返回 `client_unavailable`/`key_unavailable`/`key_scan_denied`。
 
 ### 建议 API（B 侧契约）
@@ -80,12 +80,16 @@
 - 自动读取与文件同步都使用现有 `source_groups`/`group_scopes`，键为 `source_type + account`；A 页面复用“选择群聊”页面，不在新自动接口另造第二套范围。
 - 自动连接首次目录预读后注册全部授权群；未保存范围时按全部已授权群；保存范围后只处理选中群；新出现的群默认不选中；已有来源和事项不删除。
 - B1 只允许 `R:` 群；B2 只允许 `@chatroom` 群；私聊/其他账号在适配器层拒绝，不进入目录/来源。
+- 读取器接口固定为 `read_rows(source_type, config, settings, *, allowed_folders=None)`：
+  - 无已保存范围时 `allowed_folders=None`（全部授权群）；已保存范围时传**选中群 folder 列表**；空列表表示不读取任何群消息。
+  - adapter 必须只返回选中群的来源；worker 只在读取边界之后做完整来源入库，**不先读全量再过滤**。目录预读可返回全部授权群 rooms 供选择，但 `rows` 同样受 `allowed_folders` 限制。
 
 ## 4. 调度、暂停、重启、断网语义
 
 ### 4.1 自动调度
 
 - 复用现有 `CAMPUS_RADAR_SYNC_SECONDS` 调度节奏与本地来源单任务互斥；每个自动连接有独立 `interval_seconds`，按最近开始时间公平轮转。
+- **无 reader 时 `sync_tick` 跳过所有 auto 连接**，不按间隔创建必然失败的任务；无 reader 的手动同步仍可启动但 fail-closed 返回 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`。`automatic=true` 的保存在无 reader 时直接拒绝（见 2）；读取器接入后才允许自动调度。
 - `automatic=false` 时只允许手动同步；暂停状态持久化；服务重启后仍保持暂停。
 - 自动任务运行期间不能再启动第二个同步；配置修改被拒绝；启动/停止请求需本机 owner 会话。
 
