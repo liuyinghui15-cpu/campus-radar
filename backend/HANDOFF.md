@@ -5,8 +5,8 @@
 - 新增 `auto_source_connections` 表与 `/api/auto-sources`：`wechat-auto`/`wecom-auto` 的配置、目录预读、群范围（复用 `source_groups`/`group_scopes`，账号 `wechat-local`/`wecom-local`）、同步状态、计划、停止/暂停和重启恢复。
 - 同步/停止/状态接入现有单任务互斥、`sync_runs`、`run_floor`、`SYNC_CANCELLED` 和启动时 `SYNC_INTERRUPTED` 恢复；`sync_tick` 只调度 `automatic=1` 的 auto 连接。V2 解码/OCR 未实现。
 - **真实本机读取器尚未接入**：默认 `read_rows` 返回 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，启动/目录预读均 fail-closed；测试通过 `set_auto_reader` 注入 fake reader。`wechat`/`wecom` 能力仍为 `not_implemented`，不能因配置了 auto 连接就显示 `ready`。
-- B1/B2 均暴露 `access.requires_admin=true`；无读取器时 `readiness=needs_admin`。A 页面可据 `readiness/access/group_scope/schedule/run` 展示未配置、需管理员、适配器不可用、同步中、错误、已连接等状态。
-- 测试：`tests/test_auto_sources.py` 覆盖配置/owner/revision、目录与群范围、手动同步、自动调度、暂停、无适配器 fail-closed；全量 `pytest -q` → **410 passed, 1 warning, 5 subtests passed**。接口契约见 #101。
+- B1/B2 均暴露 `access.requires_admin=true`。`readiness` 统一枚举：无 reader=`adapter_unavailable`（fixture=`not_implemented`），reader 存在但需管理员=`needs_admin`，自动关闭=`paused`，运行中=`syncing`，中断恢复=`recovering`，失败=`error`，成功=`connected`；不再返回 `ready`。A 页面据 `readiness/access/group_scope/schedule/run` 展示状态。
+- 测试：`tests/test_auto_sources.py` 覆盖配置/owner/revision、目录与群范围、手动同步、自动调度、暂停、无 reader 适配器不可用、needs_admin/connected/recovering 状态、缺适配器 fail-closed；全量 `pytest -q` → **411 passed, 1 warning, 5 subtests passed**。接口契约见 #101。
 
 ---
 

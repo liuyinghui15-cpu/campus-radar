@@ -4,9 +4,10 @@ import time
 from datetime import datetime
 
 from app.auto_sources import reset_auto_reader, set_auto_reader
-from app.db import SHANGHAI
+from app.db import SHANGHAI, connect
 from app.extraction_adapter import reset_extractor, set_extractor
 from app.periodic import sync_tick
+from app.store import create_run, finish_run
 
 
 def _cfg(tmp_path, source_type="wechat"):
@@ -67,11 +68,11 @@ def test_auto_config_requires_owner_revision_and_keeps_capability_closed(real_cl
     assert _save(real_client, tmp_path, revision=1, config={**cfg, 'api_key': 'NO'}).status_code == 422
     saved = _save(real_client, tmp_path, revision=1, automatic=True).json()
     assert saved['revision'] == 2 and saved['automatic'] is True
-    assert saved['readiness'] == 'needs_admin'
+    assert saved['readiness'] == 'adapter_unavailable'
     assert saved['access']['requires_admin'] is True
     wecom = _save(real_client, tmp_path, 'wecom').json()
     assert wecom['access']['requires_admin'] is True
-    assert wecom['readiness'] == 'needs_admin'
+    assert wecom['readiness'] == 'adapter_unavailable'
     features = real_client.get('/api/capabilities').json()['features']
     assert features['wechat'] == 'not_implemented' and features['wecom'] == 'not_implemented'
 
@@ -102,11 +103,35 @@ def test_auto_catalog_scope_sync_and_status_with_fake_reader(real_client, tmp_pa
         assert status['connection_id'] == 'wechat-auto'
         connection = real_client.get('/api/auto-sources').json()['items'][0]
         assert connection['group_scope'] == {'total': 2, 'selected': 1, 'saved': True}
-        assert connection['readiness'] == 'ready'
+        assert connection['readiness'] == 'paused'
         assert connection['access']['adapter_available'] is True
     finally:
         reset_auto_reader()
         reset_extractor()
+
+
+def test_auto_readiness_needs_admin_then_recovers_interrupted_run(real_client, tmp_path):
+    _owner(real_client)
+    assert _save(real_client, tmp_path, automatic=True).status_code == 200
+
+    def reader(source_type, config, settings):
+        return [], {'messages_seen': 0}, {}
+
+    set_auto_reader(reader)
+    try:
+        assert real_client.get('/api/auto-sources').json()['items'][0]['readiness'] == 'needs_admin'
+        conn = connect(real_client.app.state.settings.db_path)
+        try:
+            job_id = create_run(conn, 'real', 'wechat-auto')
+            finish_run(conn, job_id, status='failed', error_code='SYNC_INTERRUPTED',
+                       error_message='sync interrupted by process restart; retry is available')
+        finally:
+            conn.close()
+        connection = real_client.get('/api/auto-sources').json()['items'][0]
+        assert connection['readiness'] == 'recovering'
+        assert connection['run']['error_code'] == 'SYNC_INTERRUPTED'
+    finally:
+        reset_auto_reader()
 
 
 def test_auto_scheduler_pause_and_missing_adapter_fail_closed(real_client, tmp_path):
@@ -129,9 +154,11 @@ def test_auto_scheduler_pause_and_missing_adapter_fail_closed(real_client, tmp_p
         succeeded = _wait(real_client)
         assert succeeded['status'] == 'succeeded'
         assert succeeded['schedule']['automatic'] is True
+        assert real_client.get('/api/auto-sources').json()['items'][0]['readiness'] == 'connected'
         stopped = real_client.post('/api/auto-sources/wechat/stop', json={'job_id': None}).json()
         assert stopped['automatic'] is False and stopped['stopping'] is False
-        assert real_client.get('/api/auto-sources').json()['items'][0]['automatic'] is False
+        current = real_client.get('/api/auto-sources').json()['items'][0]
+        assert current['automatic'] is False and current['readiness'] == 'paused'
     finally:
         reset_auto_reader()
         reset_extractor()

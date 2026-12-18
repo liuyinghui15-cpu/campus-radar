@@ -182,14 +182,22 @@ def public_connection(conn, settings, source_type: str):
         readiness = "not_configured"
     elif settings.fixture_mode:
         readiness = "not_implemented"
+    elif not reader_available():
+        readiness = "adapter_unavailable"
     elif run is not None and run["status"] == "running":
         readiness = "syncing"
+    elif run is not None and run["error_code"] == "SYNC_INTERRUPTED":
+        readiness = "recovering"
+    elif not automatic:
+        readiness = "paused"
     elif run is not None and run["status"] == "failed":
         readiness = "error"
-    elif not reader_available():
-        readiness = "needs_admin"
+    elif success is not None:
+        readiness = "connected"
     else:
-        readiness = "ready"
+        # Both B1 and B2 require the administrator helper; this state is only
+        # reachable once a reader exists (no-reader is adapter_unavailable).
+        readiness = "needs_admin"
     return {
         "source_type": source_type,
         "connection_id": connection_id(source_type),
