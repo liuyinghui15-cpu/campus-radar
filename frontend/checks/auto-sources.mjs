@@ -121,10 +121,30 @@ try{
  await page.getByText('最近同步成功',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const writesBeforeInvalidReadiness=writes.length;
+ for(const type of ['wechat','wecom']){
+  const previous=structuredClone(state.records[type]);
+  for(const readiness of ['key_unavailable','key_scan_denied']){
+   state.records[type]={...previous,readiness,access:{...previous.access,adapter_available:true}};
+   await page.locator('[data-auto-reload]').click();
+   await page.getByText('状态核查失败：本机自动来源状态响应格式无效',{exact:true}).waitFor();
+   for(const sourceType of ['wechat','wecom']){
+    const sourceForm=page.locator(`[data-auto-source=${sourceType}]`);
+    assert.ok(await sourceForm.locator('[data-auto-sync]').isDisabled());
+    assert.ok(await sourceForm.locator('[data-auto-catalog]').isDisabled());
+    assert.ok(await sourceForm.locator('button[type=submit]').isDisabled());
+   }
+   assert.equal(writes.length,writesBeforeInvalidReadiness,'Invalid readiness recovery must only read state');
+   state.records[type]=structuredClone(previous);
+   await page.locator('[data-auto-reload]').click();
+   await page.getByText('状态核查失败：本机自动来源状态响应格式无效',{exact:true}).waitFor({state:'detached'});
+   await page.waitForFunction(()=>document.querySelector('[data-auto-source=wechat] [data-auto-sync]')?.disabled===false);
+  }
+ }
  assert.deepEqual(errors,[]);
  await mkdir('checks/artifacts',{recursive:true});
  await writeFile('checks/artifacts/auto-sources-results.json',JSON.stringify({passed:true,
-  checks:['adapter-unavailable gate and fail-closed sync','configuration and explicit consent','group scope summary','pause with active job identity','restart interruption state','offline status recovery','manual retry after recovery','390px layout'],
+  checks:['adapter-unavailable gate and fail-closed sync','configuration and explicit consent','group scope summary','pause with active job identity','restart interruption state','offline status recovery','manual retry after recovery','390px layout','reject both V2 decode statuses as readiness for both source types without writes'],
   scope:'Synthetic API only. No WeChat/WeCom client or real account was read.'},null,2));
  console.log('PASS auto-source setup, admin gate, group scope, pause, restart state and offline recovery');
 }finally{await browser.close();}

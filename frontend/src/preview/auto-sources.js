@@ -4,7 +4,7 @@ const labels={wechat:'微信',wecom:'企业微信'};
 const readinessLabels={
  not_configured:'尚未配置',not_implemented:'当前模式尚未开放',adapter_unavailable:'本机自动读取器尚未接入',
  needs_admin:'需要管理员辅助进程',client_unavailable:'本机客户端不可用',
- key_unavailable:'本机数据库密钥不可用',key_scan_denied:'密钥读取权限不足',paused:'自动计划已暂停',
+ paused:'自动计划已暂停',
  syncing:'同步进行中',connected:'最近同步成功',error:'最近同步失败',recovering:'上次运行已中断，等待恢复',
 };
 const errorHints={
