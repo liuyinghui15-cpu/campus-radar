@@ -8,6 +8,7 @@ import {sourceQuoteField,highlightQuote} from './source-quote.js';
 import {createPersonalTime} from './personal-time.js';
 import {createAccountSettings} from './account-settings.js';
 import {createLocalSources} from './local-sources.js';
+import {createAutoSources} from './auto-sources.js';
 import {createConnectionSettings} from './connection-settings.js';
 import {createPushSettings} from './push-settings.js';
 import {createMuse} from './muse.js';
@@ -234,7 +235,7 @@ function navigate(hash){if(location.hash===hash)route();else location.hash=hash;
 function route(){
  destroyGallery?.();destroyGallery=null;state.sourceOpen=false;
  const [page,id]=location.hash.slice(1).split('/');state.page=['home','today','inbox','calendar','muse','settings'].includes(page)?page:'home';
- state.settingsSection=state.page==='settings'&&['sources','appearance','notifications','push','account','groups','imports'].includes(id)?id:'preferences';
+ state.settingsSection=state.page==='settings'&&['sources','appearance','notifications','push','account','groups','imports','auto-sync'].includes(id)?id:'preferences';
  if(state.page==='inbox'&&id){state.selected=apiMode?decodeURIComponent(id):findItem(id).id;state.mobileDetail=true;}else state.mobileDetail=false;
  document.body.dataset.page=state.page;
  document.querySelectorAll('[data-page]').forEach(link=>{if(link.dataset.page===state.page)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
@@ -242,9 +243,13 @@ function route(){
 }
 function render(){
  if(apiMode&&state.page==='settings'&&state.settingsSection==='imports'){
-  connectionSettings.leave();muse.leave();today.leave();messageCenter.leave();pushSettings.leave();accountSettings.leave();localSources.render();return;
+  connectionSettings.leave();muse.leave();today.leave();messageCenter.leave();pushSettings.leave();accountSettings.leave();autoSources.leave();localSources.render();return;
  }
  localSources.leave();
+ if(apiMode&&state.page==='settings'&&state.settingsSection==='auto-sync'){
+  connectionSettings.leave();muse.leave();today.leave();messageCenter.leave();pushSettings.leave();accountSettings.leave();autoSources.render();return;
+ }
+ autoSources.leave();
  if(apiMode&&state.page==='settings'&&['account','groups'].includes(state.settingsSection)){
   connectionSettings.leave();muse.leave();today.leave();messageCenter.leave();pushSettings.leave();accountSettings.render(state.settingsSection);return;
  }
@@ -339,6 +344,7 @@ const reminderControls=apiMode?createReminderControls({api,e,onChanged:()=>messa
 const messageCenter=createMessageCenter({api,main,e,heading:title=>pageHeading('',title,''),openItem:id=>openTodayInbox(id),openReminders:id=>reminderControls?.open(id)});
 const accountSettings=createAccountSettings({main,e,heading:title=>pageHeading('',title,'')});
 const localSources=createLocalSources({main,e,heading:title=>pageHeading('',title,'')});
+const autoSources=createAutoSources({main,e,heading:title=>pageHeading('',title,'')});
 const connectionSettings=createConnectionSettings({api,main,e,heading:title=>pageHeading('',title,''),getSection:()=>state.settingsSection});
 const pushSettings=createPushSettings({api,main,e,heading:title=>pageHeading('',title,'')});
 const muse=createMuse({api,main,e,icon,heading:title=>pageHeading('',title,''),canPreview:item=>personalTime.canPreview(item),preview:id=>personalTime.preview(id),navigate});
@@ -386,5 +392,5 @@ main.addEventListener('change',event=>{
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.sourceOpen&&!document.querySelector('dialog[open]')){sourceVersion++;state.sourceOpen=false;renderInbox();document.querySelector('[data-source]')?.focus({preventScroll:true});}}, {signal: lifecycle.signal});
 window.addEventListener('hashchange',route, {signal: lifecycle.signal});route();if(apiMode)void loadApi().then(pollSync);
-return () => { localSources.dispose();reminderControls?.dispose();scheduleReview.dispose();messageCenter.dispose();today.dispose();userStatuses.dispose();muse.dispose();accountSettings.dispose();connectionSettings.dispose();personalTime.dispose();pushSettings.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
+return () => { localSources.dispose();autoSources.dispose();reminderControls?.dispose();scheduleReview.dispose();messageCenter.dispose();today.dispose();userStatuses.dispose();muse.dispose();accountSettings.dispose();connectionSettings.dispose();personalTime.dispose();pushSettings.dispose();disposed=true;requestVersion++;detailVersion++;sourceVersion++;clearTimeout(searchTimer);clearTimeout(pollTimer);lifecycle.abort(); destroyGallery?.(); clearTimeout(toastTimer); letterTimers.forEach(clearTimeout); };
 }

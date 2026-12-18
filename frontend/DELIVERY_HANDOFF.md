@@ -1,4 +1,16 @@
 # A 当前交付与接续入口
+## 2026-12-18｜B 自动来源阶段 1 前端接入（A 记录，待 C 复审）
+
+- 基于 `main` `5000998` 接入 B #101/#102 契约的 `#settings/auto-sync` 页面，沿用现有设置布局与主题。展示微信/企微配置、明确授权、账号/群范围/回看时间、自动计划、管理员要求、最近运行、最近成功时间与待提取来源数。
+- `readiness` 按契约逐项显示 `not_configured`、`not_implemented`、`adapter_unavailable`、`needs_admin`、`client_unavailable`、`paused`、`syncing`、`connected`、`error`、`recovering`。只有读取器状态允许时才开放目录读取、单次同步与自动计划；adapter unavailable 时保存的配置明确显示不会读取客户端或启动同步。
+- 使用 `/api/auto-sources`、`/api/sync/status?connection_id=wechat-auto|wecom-auto`、现有 `/api/source-groups` 选择页、`POST /api/sync` 与 `POST /api/auto-sources/{source_type}/stop`。配置/任务 revision、connection/job 身份和状态响应均校验。同步失败不会自动重发，需用户明确重试。V2 `.dat` 继续提示未支持与 OCR 人工核对。
+- 新增 `checks/auto-sources.mjs` 合成浏览器回归并加入 `test:controlled`，覆盖本机适配器不可用、显式授权、只读器可用时群范围、准确暂停任务、重启恢复状态、断网核查失败与恢复、明确手动重试和 390px 布局。另扩充 Web Push 受控检查，覆盖离线时通知点击仍可到事项重试、多设备/失效订阅展示、单设备撤销与 API 离线后的状态恢复。
+- 这些检查只用合成 API/本地 Service Worker，不能替代微信/企微真实客户端、账号/密钥、断网重连或 Web Push 锁屏/离线真机验收。`wechat`/`wecom` 能力仍由服务端维持 `not_implemented`。
+- 团队复审：A 已批准并合入 #100（merge `30096cd`）；C 对该 head 的批准与 CI success 已确认。A 对 #101 提交 `CHANGES_REQUESTED`，原因是公开模板使用了真实交接记录中的缓存文件名。A 对 #102 提交 `CHANGES_REQUESTED`，要求在读取边界施加群范围并避免 adapter unavailable 的自动计划制造周期失败。B 修正后需按新 head 复审；#101/#102 均未合并。
+- 验证：`pnpm test:controlled` 全部 16 套通过；`pnpm check`、`pnpm build`、`pnpm test:contracts`（14 项 + 日期/DST 场景）通过。新增检查使用合成 API/本地 Service Worker；没有真实 WeChat/WXWork 读取、账户/密钥或 V2 OCR。PR 状态已通过 GitHub API 核验，分支 PR 仍待推送创建。
+
+---
+
 ## 2026-12-17 A 最终前端回归
 
 - 基于主干 `1ed6842` 的前端 `pnpm check`、`pnpm build` 通过。

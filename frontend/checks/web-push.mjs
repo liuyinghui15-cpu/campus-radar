@@ -6,12 +6,12 @@ import {chromium} from 'playwright';
 const worker=await readFile(new URL('../public/baymuse-push-worker.js',import.meta.url),'utf8');
 const origin='https://baymuse.example';
 const handlers={},windows=[],shown=[];
-let itemStatus=200,fetched=[],appClients=[];
+let itemStatus=200,fetched=[],appClients=[],networkAvailable=true;
 runInNewContext(worker,{
  URL,AbortSignal,
  self:{location:{origin},registration:{showNotification:async(title,options)=>shown.push({title,options})},addEventListener:(type,fn)=>{handlers[type]=fn;}},
  clients:{matchAll:async()=>appClients,openWindow:async url=>windows.push(url)},
- fetch:async(path)=>{fetched.push(path);return {status:itemStatus};},
+ fetch:async(path)=>{fetched.push(path);if(!networkAvailable)throw new TypeError('Failed to fetch');return {status:itemStatus};},
 });
 async function fire(type,fields){
  let promise;
@@ -40,6 +40,10 @@ appClients=[];
 itemStatus=404;
 await fire('notificationclick',{notification:{data:shown[0].options.data,close(){}}});
 assert.equal(windows.pop(),origin+'/#settings/notifications');
+networkAvailable=false;
+await fire('notificationclick',{notification:{data:shown[0].options.data,close(){}}});
+assert.equal(windows.pop(),origin+payload.url,'offline item lookup keeps the notification destination available for retry');
+networkAvailable=true;
 await fire('push',{data:{json:()=>({...payload,url:'https://outside.example/'})}});
 await fire('notificationclick',{notification:{data:shown[1].options.data,close(){}}});
 assert.equal(windows.pop(),origin+'/#settings/notifications');
@@ -49,9 +53,11 @@ const base=process.env.BAYMUSE_CONNECTION_APP_URL||'http://127.0.0.1:5175/';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const publicKey=Buffer.concat([Buffer.from([4]),Buffer.alloc(64,1)]).toString('base64url');
 const device={id:'sub_'+'1'.repeat(20),status:'active',created_at:'2026-12-16T12:00:00+08:00',failure_count:0};
+const otherDevice={id:'sub_'+'2'.repeat(20),status:'active',created_at:'2026-12-16T13:00:00+08:00',failure_count:0};
+const invalidDevice={id:'sub_'+'3'.repeat(20),status:'invalid',created_at:'2026-12-16T14:00:00+08:00',failure_count:2};
 try{
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[],writes=[];
- let devices=[],serverReady=true,losePost=false;
+ let devices=[],serverReady=true,losePost=false,apiAvailable=true;
  page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>{
   let permission='default',current=null;
@@ -75,6 +81,7 @@ try{
  });
  await page.route('**/api/**',async route=>{
   const request=route.request(),{pathname}=new URL(request.url()),method=request.method();
+  if(!apiAvailable)return route.abort('internetdisconnected');
   if(pathname==='/api/capabilities')return route.fulfill({json:{data_mode:'fixture',features:{items:'ready',web_push:serverReady?'ready':'unavailable'}}});
   if(pathname==='/api/sync/status')return route.fulfill({json:{status:'idle',mode:'fixture'}});
   if(pathname==='/api/items')return route.fulfill({json:{items:[],data_mode:'fixture'}});
@@ -86,9 +93,10 @@ try{
    if(losePost){losePost=false;return route.abort();}
    return route.fulfill({status:201,json:{subscription:device}});
   }
-  if(pathname==='/api/web-push/subscriptions/'+device.id&&method==='DELETE'){
+  if(pathname.startsWith('/api/web-push/subscriptions/')&&method==='DELETE'){
    writes.push({method,pathname});
-   devices=[];
+   const id=decodeURIComponent(pathname.split('/').at(-1));
+   devices=devices.filter(item=>item.id!==id);
    return route.fulfill({status:204});
   }
   return route.fulfill({status:501,json:{error:{message:'UNEXPECTED_ROUTE'}}});
@@ -122,6 +130,26 @@ try{
  await page.locator('[data-push-action=remove]').click();
  await page.locator('[data-push-action=confirm]').click();
  await page.getByText('当前没有设备订阅。').waitFor();
+ devices=[device,otherDevice,invalidDevice];
+ await refresh.click();
+ await page.locator('.settings-section [data-push-action=remove]').nth(2).waitFor();
+ assert.equal(await page.locator('.settings-section [data-push-action=remove]').count(),3);
+ assert.match(await page.locator('.settings-section').innerText(),/已失效 · 创建于.*最近连续失败 2 次/);
+ await page.locator(`[data-push-action=remove][data-device="${otherDevice.id}"]`).click();
+ await page.locator('[data-push-action=confirm]').click();
+ await page.waitForFunction((ids)=>{
+  const current=[...document.querySelectorAll('[data-push-action=remove]')].map(node=>node.dataset.device);
+  return current.length===2&&!current.includes(ids.removed)&&current.includes(ids.kept);
+ },{removed:otherDevice.id,kept:invalidDevice.id});
+ assert.deepEqual(writes.at(-1),{method:'DELETE',pathname:'/api/web-push/subscriptions/'+otherDevice.id});
+ apiAvailable=false;
+ await refresh.click();
+ await page.getByText('部分推送状态暂时无法核实，可刷新再试。').waitFor();
+ assert.ok(await enable.isDisabled());
+ apiAvailable=true;
+ await refresh.click();
+ await page.getByText(/已失效 · 创建于.*最近连续失败 2 次/).waitFor();
+ assert.equal(await page.locator('.settings-section [data-push-action=remove]').count(),2);
  serverReady=false;
  await refresh.click();
  await page.getByText('当前服务尚未开放浏览器推送。').waitFor();
@@ -134,7 +162,7 @@ try{
  await page.evaluate(()=>{window.pushTest.deny=true;});
  await enable.click();
  await page.getByText('通知权限已关闭', {exact:false}).waitFor();
- assert.equal(writes.length,5,'denying permission must not reuse or create a server subscription');
+ assert.equal(writes.length,6,'denying permission must not reuse or create a server subscription');
  assert.deepEqual(errors,[]);
- console.log('Settings requests permission only on action, registers the worker, saves or revokes a synthetic device, and handles denial');
+ console.log('Service worker keeps notification routing available offline; settings recover after API outages, list multiple and invalid devices, and revoke one device at a time');
 }finally{await browser.close();}
