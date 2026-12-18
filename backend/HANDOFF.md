@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-18｜auto-sources 阶段 1（B 记录）
+
+- 新增 `auto_source_connections` 表与 `/api/auto-sources`：`wechat-auto`/`wecom-auto` 的配置、目录预读、群范围（复用 `source_groups`/`group_scopes`，账号 `wechat-local`/`wecom-local`）、同步状态、计划、停止/暂停和重启恢复。
+- 同步/停止/状态接入现有单任务互斥、`sync_runs`、`run_floor`、`SYNC_CANCELLED` 和启动时 `SYNC_INTERRUPTED` 恢复；`sync_tick` 只调度 `automatic=1` 的 auto 连接。V2 解码/OCR 未实现。
+- **真实本机读取器尚未接入**：默认 `read_rows` 返回 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，启动/目录预读均 fail-closed；测试通过 `set_auto_reader` 注入 fake reader。`wechat`/`wecom` 能力仍为 `not_implemented`，不能因配置了 auto 连接就显示 `ready`。
+- B1 `access.requires_admin=true`；无读取器时 `readiness=needs_admin`。A 页面可据 `readiness/access/group_scope/schedule/run` 展示未配置、需管理员、适配器不可用、同步中、错误、已连接等状态。
+- 测试：`tests/test_auto_sources.py` 覆盖配置/owner/revision、目录与群范围、手动同步、自动调度、暂停、无适配器 fail-closed；全量 `pytest -q` → **410 passed, 1 warning, 5 subtests passed**。接口契约见 #101。
+
+---
+
 ## 2026-12-18｜B1/B2/SMTP 24h 长测终态（B 记录）
 
 - 起止：SMTP `2026-12-17 00:25 → 12-18 00:25`；B2 `12-17 00:51 → 12-18 00:51`；B1 `12-17 01:16 → 12-18 01:16`。长测代码版本：B1/B2 使用本地 main `1ed6842`（未包含已合入远端的 WAL 代码），SMTP 为 `longrun_smtp.py`。
