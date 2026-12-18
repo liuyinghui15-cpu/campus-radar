@@ -276,17 +276,26 @@ def test_sync_status_reports_persistent_schedule_and_retry_time(real_client, tmp
     owner(real_client)
     cfg = config(tmp_path)
     save(real_client, cfg, automatic=True, interval_seconds=60)
+    conn = connect(real_client.app.state.settings.db_path)
+    configured_at = conn.execute(
+        'SELECT updated_at FROM local_source_connections WHERE source_type=?', ('wechat',)
+    ).fetchone()[0]
+    conn.close()
     idle = real_client.get('/api/sync/status?connection_id=wechat-file').json()
+    checked_at = datetime.now(SHANGHAI)
     assert idle['schedule']['automatic'] is True
     assert idle['schedule']['interval_seconds'] == 60
     assert idle['schedule']['revision'] == 1
-    assert datetime.fromisoformat(idle['schedule']['next_check_at']).tzinfo is not None
+    next_check = datetime.fromisoformat(idle['schedule']['next_check_at'])
+    assert next_check > datetime.fromisoformat(configured_at)
+    assert next_check <= checked_at + timedelta(seconds=5)
     Path(cfg['import_path']).unlink()
     real_client.post('/api/sync', json={'connection_id': 'wechat-file'})
     failed = wait_run(real_client)
     conn = connect(real_client.app.state.settings.db_path)
     started = conn.execute('SELECT started_at FROM sync_runs WHERE id=?', (failed['job_id'],)).fetchone()[0]
-    assert datetime.fromisoformat(failed['schedule']['next_check_at']) == datetime.fromisoformat(started) + timedelta(seconds=60)
+    expected_retry = datetime.fromisoformat(started) + timedelta(seconds=60)
+    assert datetime.fromisoformat(failed['schedule']['next_check_at']) == expected_retry
     assert failed['schedule']['automatic'] is True
     real_client.post('/api/local-sources/wechat/stop', json={'job_id': None})
     paused = real_client.get('/api/sync/status?connection_id=wechat-file').json()['schedule']

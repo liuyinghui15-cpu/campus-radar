@@ -54,12 +54,13 @@ def schedule_snapshot(conn, source_type, run):
     automatic = bool(row["automatic"])
     next_at = None
     if automatic and (run is None or run["status"] != "running"):
-        next_at = row["updated_at"]
         if run is not None:
             next_at = (
                 datetime.fromisoformat(run["started_at"])
                 + timedelta(seconds=row["interval_seconds"])
             ).isoformat()
+        else:
+            next_at = (datetime.now(SHANGHAI) + timedelta(seconds=5)).isoformat()
     return {
         "automatic": automatic,
         "interval_seconds": row["interval_seconds"],

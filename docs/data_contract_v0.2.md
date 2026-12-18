@@ -172,7 +172,7 @@ channel=in_app/email/web_push；status=pending/processing/submitted/failed/cance
 - `GET /api/local-sources` 返回两个来源的 `source_type`、`connection_id`、`configured`、`config`、`automatic`、`interval_seconds`、`revision`、`updated_at` 和 `supported`。需本机 owner 登录。
 - `PUT /api/local-sources/{wechat|wecom}` 接收 `{config:{import_path,account_alias,lookback_hours},automatic,interval_seconds,revision,consent:true}`。回看 1 至 720 小时，间隔 60 至 86400 秒。配置保存后 revision 增加，读取任务运行时返回 `409 SYNC_RUNNING`，旧 revision 返回 `409 LOCAL_SOURCE_CHANGED`。当前配置以保存后的新任务核验连接状态。
 - `POST /api/sync` 支持 `connection_id=wechat-file|wecom-file`。返回 running 与实际 job_id/connection_id，跨来源冲突沿用原协议，跟踪实际运行来源。
-- `GET /api/sync/status` 追加 `sources_seen`、`items_written`，既有 status/job_id/connection_id/error 保留。导出文件查询仅返回当前配置保存后的任务及成功时间。`wechat-file`/`wecom-file` 查询另含 `schedule:{automatic,interval_seconds,revision,next_check_at}`；任务运行中或自动检查暂停时 `next_check_at` 为 null。尚无同步任务时该时间取配置更新时间，有任务时依据最近任务开始时间和检查间隔计算。共享的单任务调度可能使实际启动更晚。
+- `GET /api/sync/status` 追加 `sources_seen`、`items_written`，既有 status/job_id/connection_id/error 保留。导出文件查询仅返回当前配置保存后的任务及成功时间。`wechat-file`/`wecom-file` 查询另含 `schedule:{automatic,interval_seconds,revision,next_check_at}`；任务运行中或自动检查暂停时 `next_check_at` 为 null。尚无同步任务时该时间取当前时间加 5 秒，有任务时依据最近任务开始时间和检查间隔计算。共享的单任务调度可能使实际启动更晚。
 - `POST /api/local-sources/{wechat|wecom}/stop` 接收 `{job_id:当前任务ID或null}`。先核对当前任务，变化返回 `409 SYNC_CHANGED`。返回 `{automatic:false,job_id,stopping}`。自动检查暂停被持久保存，当前操作完成后协作式停止，终态为 failed、`error.code=SYNC_CANCELLED`。
 - `LOCAL_SOURCE_READ_FAILED` 表示导出文件路径、权限、结构或内容检查失败，响应省略文件路径及消息内容。提取部分失败沿用 `PARTIAL_EXTRACTION_FAILED`。配置和停止请求先校验本机来源与会话，fixture 禁止真实文件同步。
 - `wechat_import`/`wecom_import` 表示文件同步服务配置状态。`wechat`/`wecom` 继续表达客户端自动接入状态。
