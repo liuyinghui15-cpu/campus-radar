@@ -171,15 +171,25 @@ def parse_message(raw: bytes, uid: int, uidvalidity: int, internaldate: bytes | 
         except (TypeError, ValueError):
             received_at = None
 
-    from .attachments import extract_attachment, attachment_body
+    from .attachments import MAX_MAIL_ATTACHMENT_CHARS, extract_attachment, attachment_body
 
     attachments = []
+    remaining_chars = MAX_MAIL_ATTACHMENT_CHARS
+    has_attachment_text = False
     for part in message.walk():
         if part.get_filename() or part.get_content_disposition() == "attachment":
             if len(attachments) >= 12:
                 attachments.append({"id": "attachment_limit", "name": "其余附件", "mime": "", "size": 0, "status": "attachment_limit", "segments": []})
                 break
-            attachments.append(extract_attachment(part, len(attachments) + 1))
+            separator_chars = 2 if has_attachment_text else 0
+            attachment = extract_attachment(
+                part, len(attachments) + 1, max_chars=remaining_chars - separator_chars,
+            )
+            included = attachment_body([attachment])
+            if included:
+                remaining_chars -= separator_chars + len(included)
+                has_attachment_text = True
+            attachments.append(attachment)
     body_text = _payload_text(message).strip()
     supplement = attachment_body(attachments)
     if supplement:

@@ -112,7 +112,7 @@ def _sync_status_payload(
         from .local_sources import current_success
 
         success = current_success(conn, connection_id.removesuffix("-file"))
-    return {
+    result = {
         "status": status,
         "last_success_at": success,
         "pending_count": pending_count(conn),
@@ -124,6 +124,11 @@ def _sync_status_payload(
         "sources_seen": dict(run).get("sources_seen", 0) if run else 0,
         "items_written": dict(run).get("events_written", 0) if run else 0,
     }
+    if reason_connection.endswith("-file"):
+        from .local_sources import schedule_snapshot
+
+        result["schedule"] = schedule_snapshot(conn, reason_connection.removesuffix("-file"), run)
+    return result
 
 
 @router.get("/healthz")

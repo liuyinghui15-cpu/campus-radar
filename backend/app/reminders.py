@@ -365,6 +365,8 @@ def dispatch_due(
     """
     if handlers is None:
         handlers = {"in_app": deliver}
+    if not handlers:
+        return {"claimed": 0, "delivered": 0, "failed": 0}
     claimed = claim_due(conn, now=now, limit=limit, channels=tuple(handlers))
     delivered = 0
     failed = 0
