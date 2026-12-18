@@ -146,15 +146,36 @@ def config_object(source_type: str, payload) -> dict:
     return payload
 
 
-def read_rows(source_type: str, config: dict, settings):
-    """Read through the registered adapter; never touch local clients by default."""
+def selected_folders(conn, source_type: str):
+    """Return saved selected folders, None when no scope has been saved yet."""
+    account = account_id(source_type)
+    if conn.execute(
+        "SELECT 1 FROM group_scopes WHERE source_type=? AND account=?", (source_type, account)
+    ).fetchone() is None:
+        return None
+    return [
+        row[0] for row in conn.execute(
+            "SELECT folder FROM source_groups WHERE source_type=? AND account=? AND selected=1 "
+            "ORDER BY folder",
+            (source_type, account),
+        )
+    ]
+
+
+def read_rows(source_type: str, config: dict, settings, *, allowed_folders=None):
+    """Read through the registered adapter; never touch local clients by default.
+
+    ``allowed_folders`` is None before a scope is saved (all authorized groups),
+    or the exact selected group list; an empty list means no group messages may
+    be read. The adapter, not the worker, must apply this boundary.
+    """
     config_object(source_type, config)
     if _reader is None:
         raise AutoSourceError(
             "AUTO_SOURCE_ADAPTER_UNAVAILABLE",
             "本机自动读取适配器尚未接入，当前不会读取 WeChat/WXWork 或申请密钥",
         )
-    return _reader(source_type, config, settings)
+    return _reader(source_type, config, settings, allowed_folders=allowed_folders)
 
 
 def public_connection(conn, settings, source_type: str):
@@ -272,6 +293,8 @@ def save_connection(source_type: str, request: Request, payload: dict):
         config_object(source_type, config)
     except (ValueError, TypeError):
         raise api_error(422, "INVALID_AUTO_SOURCE", "请核对本机目录、账号标识、群范围和 OCR 配置") from None
+    if payload["automatic"] and not reader_available():
+        raise api_error(409, "AUTO_SOURCE_ADAPTER_UNAVAILABLE", "本机读取器尚未接入，不能开启自动同步")
     conn = connect(request.app.state.settings.db_path)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -328,8 +351,11 @@ def discover_groups(source_type: str, request: Request):
         if row is None:
             raise api_error(409, "AUTO_SOURCE_MISSING", "请先保存本机自动来源配置")
         config, revision = json.loads(row["config_json"]), row["revision"]
+        allowed = selected_folders(conn, source_type)
         try:
-            _rows, report, rooms = read_rows(source_type, config, request.app.state.settings)
+            _rows, report, rooms = read_rows(
+                source_type, config, request.app.state.settings, allowed_folders=allowed
+            )
         except AutoSourceError as exc:
             raise api_error(503, exc.code, str(exc)) from None
         except (OSError, ValueError, TypeError):

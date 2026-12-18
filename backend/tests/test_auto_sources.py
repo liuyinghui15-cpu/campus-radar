@@ -66,8 +66,9 @@ def test_auto_config_requires_owner_revision_and_keeps_capability_closed(real_cl
     assert _save(real_client, tmp_path, revision=1, consent=False).status_code == 422
     assert _save(real_client, tmp_path, revision=1, interval_seconds=59).status_code == 422
     assert _save(real_client, tmp_path, revision=1, config={**cfg, 'api_key': 'NO'}).status_code == 422
-    saved = _save(real_client, tmp_path, revision=1, automatic=True).json()
-    assert saved['revision'] == 2 and saved['automatic'] is True
+    assert _save(real_client, tmp_path, revision=1, automatic=True).status_code == 409
+    saved = _save(real_client, tmp_path, revision=1, automatic=False).json()
+    assert saved['revision'] == 2 and saved['automatic'] is False
     assert saved['readiness'] == 'adapter_unavailable'
     assert saved['access']['requires_admin'] is True
     wecom = _save(real_client, tmp_path, 'wecom').json()
@@ -81,9 +82,14 @@ def test_auto_catalog_scope_sync_and_status_with_fake_reader(real_client, tmp_pa
     _owner(real_client)
     assert _save(real_client, tmp_path).status_code == 200
     rows = [_message(1), _message(2, 'other@chatroom')]
+    scope_calls = []
 
-    def reader(source_type, config, settings):
-        return rows, {'messages_seen': 2, 'messages_in_window': 2}, {
+    def reader(source_type, config, settings, allowed_folders=None):
+        scope_calls.append(allowed_folders)
+        selected_rows = rows if allowed_folders is None else [
+            row for row in rows if row['folder'] in allowed_folders
+        ]
+        return selected_rows, {'messages_seen': len(selected_rows)}, {
             'notice@chatroom': '合成通知群', 'other@chatroom': '合成旁听群',
         }
 
@@ -105,6 +111,7 @@ def test_auto_catalog_scope_sync_and_status_with_fake_reader(real_client, tmp_pa
         assert connection['group_scope'] == {'total': 2, 'selected': 1, 'saved': True}
         assert connection['readiness'] == 'paused'
         assert connection['access']['adapter_available'] is True
+        assert scope_calls[-1] == ['notice@chatroom']
     finally:
         reset_auto_reader()
         reset_extractor()
@@ -112,13 +119,13 @@ def test_auto_catalog_scope_sync_and_status_with_fake_reader(real_client, tmp_pa
 
 def test_auto_readiness_needs_admin_then_recovers_interrupted_run(real_client, tmp_path):
     _owner(real_client)
-    assert _save(real_client, tmp_path, automatic=True).status_code == 200
 
-    def reader(source_type, config, settings):
+    def reader(source_type, config, settings, allowed_folders=None):
         return [], {'messages_seen': 0}, {}
 
     set_auto_reader(reader)
     try:
+        assert _save(real_client, tmp_path, automatic=True).status_code == 200
         assert real_client.get('/api/auto-sources').json()['items'][0]['readiness'] == 'needs_admin'
         conn = connect(real_client.app.state.settings.db_path)
         try:
@@ -134,22 +141,39 @@ def test_auto_readiness_needs_admin_then_recovers_interrupted_run(real_client, t
         reset_auto_reader()
 
 
+def test_auto_without_reader_rejects_automatic_and_scheduler_skips(real_client, tmp_path):
+    _owner(real_client)
+    assert _save(real_client, tmp_path, automatic=True).status_code == 409
+    assert _save(real_client, tmp_path, automatic=False).status_code == 200
+    conn = connect(real_client.app.state.settings.db_path)
+    try:
+        conn.execute("UPDATE auto_source_connections SET automatic=1 WHERE source_type='wechat'")
+        conn.commit()
+    finally:
+        conn.close()
+    tick = sync_tick(real_client.app.state.settings, scheduled=True)
+    assert tick['started'] is False
+    connection = real_client.get('/api/auto-sources').json()['items'][0]
+    assert connection['readiness'] == 'adapter_unavailable'
+
+
 def test_auto_scheduler_pause_and_missing_adapter_fail_closed(real_client, tmp_path):
     _owner(real_client)
-    assert _save(real_client, tmp_path, automatic=True).status_code == 200
+    assert _save(real_client, tmp_path, automatic=False).status_code == 200
     assert real_client.post('/api/auto-sources/wechat/catalog').status_code == 503
     set_extractor(lambda mail: {'is_activity': False, 'events': []})
     try:
-        # No adapter: a scheduled tick starts a run, but it fails closed.
-        tick = sync_tick(real_client.app.state.settings, scheduled=True)
-        assert tick['started'] is True
+        # No adapter: manual sync still starts but fails closed.
+        assert real_client.post('/api/sync', json={'connection_id': 'wechat-auto'}).status_code == 202
         failed = _wait(real_client)
         assert failed['status'] == 'failed'
         assert failed['error']['code'] == 'AUTO_SOURCE_ADAPTER_UNAVAILABLE'
 
-        set_auto_reader(lambda source_type, config, settings: (
+        assert _save(real_client, tmp_path, revision=1, automatic=True).status_code == 409
+        set_auto_reader(lambda source_type, config, settings, allowed_folders=None: (
             [_message(1)], {'messages_seen': 1}, {'notice@chatroom': '合成通知群'},
         ))
+        assert _save(real_client, tmp_path, revision=1, automatic=True).status_code == 200
         assert real_client.post('/api/sync', json={'connection_id': 'wechat-auto'}).status_code == 202
         succeeded = _wait(real_client)
         assert succeeded['status'] == 'succeeded'

@@ -34,8 +34,11 @@ def sync_tick(settings: Settings, *, scheduled: bool = False) -> dict[str, Any]:
                 eligible.append((name, settings.sync_seconds))
         for row in conn.execute("SELECT source_type,interval_seconds FROM local_source_connections WHERE automatic=1"):
             eligible.append((row["source_type"] + "-file", row["interval_seconds"]))
-        for row in conn.execute("SELECT source_type,interval_seconds FROM auto_source_connections WHERE automatic=1"):
-            eligible.append((row["source_type"] + "-auto", row["interval_seconds"]))
+        from .auto_sources import reader_available
+
+        if reader_available():
+            for row in conn.execute("SELECT source_type,interval_seconds FROM auto_source_connections WHERE automatic=1"):
+                eligible.append((row["source_type"] + "-auto", row["interval_seconds"]))
         due = []
         for name, interval in eligible:
             if name.endswith("-file"):

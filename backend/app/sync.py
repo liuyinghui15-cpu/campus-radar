@@ -165,7 +165,7 @@ def stop_auto_sync(settings, source_type, expected_job):
 
 
 def _auto_worker(settings, job_id):
-    from .auto_sources import AutoSourceError, account_id, configured, read_rows
+    from .auto_sources import AutoSourceError, account_id, configured, read_rows, selected_folders
     from .source_groups import group_allowed, register_group
 
     conn = connect(settings.db_path)
@@ -180,7 +180,10 @@ def _auto_worker(settings, job_id):
         config = json.loads(configuration["config_json"])
         if stop.is_set():
             raise InterruptedError
-        rows, _report, rooms = read_rows(source_type, config, settings)
+        rows, _report, rooms = read_rows(
+            source_type, config, settings,
+            allowed_folders=selected_folders(conn, source_type),
+        )
         account = account_id(source_type)
         if stop.is_set():
             raise InterruptedError
