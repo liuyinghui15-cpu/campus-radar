@@ -20,6 +20,7 @@
   "source_type": "wechat",
   "connection_id": "wechat-auto",
   "mode": "auto",
+  "config": {},
   "configured": false,
   "supported": true,
   "readiness": "not_configured",
@@ -39,11 +40,25 @@
 }
 ```
 
-- `wechat`（B2）配置字段：`wechat_dir`（绝对路径）、`self_wxid`、`lookback_hours`、`poster_ocr_conversations`、`node`、`automatic`、`interval_seconds`、`consent`、`revision`。
-- `wecom`（B1）配置字段：`account_dir`（绝对路径）、`expected_self_id`、`expected_corp_id`、`expected_corp_name`、`groups_only`（必须 true）、`allowed_conversations`、`lookback_hours`、`poster_ocr_conversations`、`automatic`、`interval_seconds`、`consent`、`revision`。
+- `put` 请求（最终形状，与现有 `local-sources` 一致）：
+
+```json
+{
+  "config": {"wechat_dir": "C:/...", "self_wxid": "...", "lookback_hours": 72,
+             "poster_ocr_conversations": ["*"], "node": "node"},
+  "automatic": false,
+  "interval_seconds": 300,
+  "revision": 0,
+  "consent": true
+}
+```
+
+- 响应对象把同一 `config` 原样放在顶层 `config`，`automatic`/`interval_seconds`/`revision` 在对象顶层；不返回密钥。`PUT` 校验保存后返回连接对象。
+- `wechat`（B2）配置 `config` 字段：`wechat_dir`（绝对路径）、`self_wxid`、`lookback_hours`、`poster_ocr_conversations`、`node`。
+- `wecom`（B1）配置 `config` 字段：`account_dir`（绝对路径）、`expected_self_id`、`expected_corp_id`、`expected_corp_name`、`groups_only`（必须 true）、`allowed_conversations`、`lookback_hours`、`poster_ocr_conversations`。
 - 配置中**不出现数据库密钥/图片 AES 密钥/密码**；密钥只在内存中使用，不能写入响应、日志或仓库。
 - 保存校验：路径为绝对目录、`consent=true`、`interval_seconds ∈ [60, 86400]`、`revision` 乐观锁；运行中修改配置返回 `409`，不覆盖正在运行的任务。
-- `requires_admin`：**B1 与 B2 均需管理员辅助进程/管理员 PowerShell**，对齐现有 `ARCHITECTURE.md`、`README.md`、`HANDOFF.md` 与 B2 P2 的管理员 PowerShell 执行记录；产品后端不能静默提权，也不能直接读取 Weixin/WXWork 进程内存。A 页面在未满足时显示 `readiness=needs_admin`，不启动自动任务；由覃授权后运行管理员 helper。若未来加入动态探测，必须先有可复现证据和独立测试再改这段契约；未提供前保持 `requires_admin=true`。客户端不可用或密钥不可取得时另返回 `client_unavailable`/`key_unavailable`/`key_scan_denied`。
+- `requires_admin`：**B1 与 B2 均需管理员辅助进程/管理员 PowerShell**，对齐现有 `ARCHITECTURE.md`、`README.md`、`HANDOFF.md` 与 B2 P2 的管理员 PowerShell 执行记录；产品后端不能静默提权，也不能直接读取 Weixin/WXWork 进程内存。没有 reader 时返回 `adapter_unavailable`；**reader 已存在、但仍需管理员 helper 时才显示 `readiness=needs_admin`**，由覃授权后运行管理员 helper。若未来加入动态探测，必须先有可复现证据和独立测试再改这段契约；未提供前保持 `requires_admin=true`。客户端不可用或密钥不可取得时另返回 `client_unavailable`/`key_unavailable`/`key_scan_denied`。
 
 ### 建议 API（B 侧契约）
 
@@ -89,16 +104,20 @@
 
 ## 5. A 页面状态与证据展示（前端契约）
 
+- `readiness` 只使用下列枚举：`not_configured`、`not_implemented`、`adapter_unavailable`、`needs_admin`、`client_unavailable`、`paused`、`syncing`、`connected`、`error`、`recovering`。**`ready` 仅用于 capabilities/能力键，不作为 readiness 状态。** 无 reader 时必须是 `adapter_unavailable`（fixture 为 `not_implemented`），不能报 `needs_admin`；只有 reader 已存在且仍需管理员 helper 时才出现 `needs_admin`。
+
 | `readiness`/状态 | 页面含义 | 可用动作 |
 |---|---|---|
 | `not_configured` | 尚未保存本机配置 | 配置/保存 |
-| `needs_admin` | B1/B2 需要管理员辅助进程/管理员 PowerShell | 查看步骤、授权后重新检测；不伪装成已连接 |
-| `client_unavailable` | Weixin/WXWork 未运行或不可读 | 打开客户端、重新检测 |
+| `not_implemented` | fixture/能力未实现 | 不启动真实读取 |
+| `adapter_unavailable` | 当前没有本机读取器（无 reader） | 显示适配器未接入；不能误导成管理员即可用 |
+| `needs_admin` | reader 已存在，但 B1/B2 仍需管理员辅助进程/管理员 PowerShell | 查看步骤、授权后重新检测；不伪装成已连接 |
+| `client_unavailable` | reader 存在但 Weixin/WXWork 未运行或不可读 | 打开客户端、重新检测 |
 | `paused` | 配置已保存、自动计划关闭 | 手动同步、恢复自动；显示最后成功/未完成 |
 | `syncing` | 自动/手动同步运行中 | 停止、查看已入库计数；不显示旧成功为当前成功 |
 | `connected` | 最近一次运行成功 | 查看来源/事项、调整群范围、暂停 |
 | `error` | 最近运行失败，保留错误码/可操作提示 | 重试；不得隐藏旧错误或重复写事项 |
-| `recovering` | 重启后发现中断任务 | 显示 `SYNC_INTERRUPTED`/待重试；手动/自动恢复 |
+| `recovering` | 重启后发现中断任务（`SYNC_INTERRUPTED`） | 显示待重试；手动/自动恢复 |
 
 - 页面至少显示：连接账号别名/本地客户端、群范围（已选/总数/未保存）、自动计划（开启/暂停、间隔、下次检查）、最近成功时间、最近运行状态/错误、来源数/事项数/待处理数。不得显示密钥、路径正文或真实群名以外的未授权内容。
 - 证据展示复用来源详情：`channel_label`、`body_text`、`coverage_note`、OCR 标记、`review_status`、来源 ID/时间；V2 媒体另按 6 节的 `media` 结构显示状态与“需人工核对”，不把图片路径、密钥或未授权内容放进页面/响应。
