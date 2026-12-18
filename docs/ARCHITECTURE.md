@@ -34,7 +34,7 @@ flowchart LR
 | 来源 | 入口 | 当前边界 |
 | --- | --- | --- |
 | 邮箱 | `app.mail`、`POST /api/sync` | IMAP 只读读取，支持正文和声明支持的附件。客户端专用密码只在本机配置。 |
-| 公开网站 | `app.sources website`、`website-public` | 只读公开 HTTP 页面，按 URL 去重。当前由显式同步触发。 |
+| 公开网站 | `app.sources website`、`website-public` | 只读公开 HTTP 页面，按 URL 去重。支持显式同步，也可按 `CAMPUS_RADAR_SYNC_SECONDS` 周期调度。 |
 | 手动消息 | `app.sources manual` | 读取规范化 JSON，不连接外部服务。 |
 | 微信/企业微信导出 | `app.sources import --source-type ...` | 用户提供本地 JSON，先发现群目录，再选择群范围。不是自动读取。 |
 | 企业微信本地 CLI | `app.wecom_local` | 真实环境需管理员 PowerShell、固定账号和授权群范围。密钥只在内存使用。 |
