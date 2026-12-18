@@ -7,7 +7,7 @@
 - 新增 `checks/auto-sources.mjs` 合成浏览器回归并加入 `test:controlled`，覆盖本机适配器不可用、显式授权、只读器可用时群范围、准确暂停任务、重启恢复状态、断网核查失败与恢复、明确手动重试和 390px 布局。另扩充 Web Push 受控检查，覆盖离线时通知点击仍可到事项重试、多设备/失效订阅展示、单设备撤销与 API 离线后的状态恢复。
 - 这些检查只用合成 API/本地 Service Worker，不能替代微信/企微真实客户端、账号/密钥、断网重连或 Web Push 锁屏/离线真机验收。`wechat`/`wecom` 能力仍由服务端维持 `not_implemented`。
 - 团队复审：A 已批准并合入 #100（merge `30096cd`）；C 对该 head 的批准与 CI success 已确认。A 对 #101 提交 `CHANGES_REQUESTED`，原因是公开模板使用了真实交接记录中的缓存文件名。A 对 #102 提交 `CHANGES_REQUESTED`，要求在读取边界施加群范围并避免 adapter unavailable 的自动计划制造周期失败。B 修正后需按新 head 复审；#101/#102 均未合并。
-- 验证：`pnpm test:controlled` 全部 16 套通过；`pnpm check`、`pnpm build`、`pnpm test:contracts`（14 项 + 日期/DST 场景）通过。新增检查使用合成 API/本地 Service Worker；没有真实 WeChat/WXWork 读取、账户/密钥或 V2 OCR。PR 状态已通过 GitHub API 核验，分支 PR 仍待推送创建。
+- 验证：`pnpm test:controlled` 全部 16 套通过；`pnpm check`、`pnpm build`、`pnpm test:contracts`（14 项 + 日期/DST 场景）通过。新增检查使用合成 API/本地 Service Worker；没有真实 WeChat/WXWork 读取、账户/密钥或 V2 OCR。A 的分支 `codex/baymuse-auto-sync-frontend` 已推送，Draft PR #103 面向 `main`，head `5095ec7`；B/C 已收到 #103 审查请求。#101/#102 的新审查请求因 GitHub HTTPS 连接重置未能确认送达，现有正式 review 状态以 PR 页面为准。
 
 ---
 
