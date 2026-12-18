@@ -33,6 +33,91 @@ def _mail(data, filename, mime='application/octet-stream', disposition='attachme
     return parse_message(message.as_bytes(), 1, 1, None)
 
 
+def _xlsx_bytes(overrides=None):
+    files = {
+        "xl/workbook.xml": '''<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+ <sheets><sheet name="通知" sheetId="1" r:id="rId1"/></sheets>
+</workbook>''',
+        "xl/_rels/workbook.xml.rels": '''<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>''',
+        "xl/sharedStrings.xml": '''<?xml version="1.0" encoding="UTF-8"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>合成表头</t></si><si><t>合成内容</t></si></sst>''',
+        "xl/worksheets/sheet1.xml": '''<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+ <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>合成通知</t></is></c></row>
+ <row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><v>2026-12-31</v></c></row>
+</sheetData></worksheet>''',
+    }
+    if overrides:
+        files.update(overrides)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as book:
+        for name, content in files.items():
+            book.writestr(name, content)
+    return output.getvalue()
+
+
+def test_xlsx_invalid_shared_string_indexes_are_not_used():
+    sheet = '''<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+ <row r="1"><c r="A1" t="s"><v>-1</v></c><c r="B1" t="s"><v>99</v></c><c r="C1" t="inlineStr"><is><t>合成正常文本</t></is></c></row>
+</sheetData></worksheet>'''
+    parsed = _mail(_xlsx_bytes({"xl/worksheets/sheet1.xml": sheet}), "索引.xlsx")
+    supplement = attachments.attachment_body(parsed.attachments)
+    assert "A1=" not in supplement and "B1=" not in supplement
+    assert "C1=合成正常文本" in supplement
+    assert "合成内容" not in supplement
+
+
+def test_xlsx_formula_cache_and_date_serial_are_output_as_values():
+    sheet = '''<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+ <row r="1"><c r="C1"><f>1+1</f><v>2</v></c><c r="D1"><v>46000</v></c></row>
+</sheetData></worksheet>'''
+    parsed = _mail(_xlsx_bytes({"xl/worksheets/sheet1.xml": sheet}), "日期.xlsx")
+    supplement = attachments.attachment_body(parsed.attachments)
+    assert "C1=2" in supplement
+    assert "D1=46000" in supplement
+
+
+def test_xlsx_limits_fail_closed(monkeypatch):
+    monkeypatch.setattr(attachments, "MAX_XLSX_EXPANDED_BYTES", 1)
+    assert _mail(_xlsx_bytes(), "展开.xlsx").attachments[0]["status"] == "parse_failed"
+    monkeypatch.setattr(attachments, "MAX_XLSX_EXPANDED_BYTES", 30_000_000)
+    monkeypatch.setattr(attachments, "MAX_XLSX_ROWS", 1)
+    assert _mail(_xlsx_bytes(), "行数.xlsx").attachments[0]["status"] == "parse_failed"
+    monkeypatch.setattr(attachments, "MAX_XLSX_ROWS", 10_000)
+    monkeypatch.setattr(attachments, "MAX_XLSX_CELLS", 1)
+    assert _mail(_xlsx_bytes(), "单元格.xlsx").attachments[0]["status"] == "parse_failed"
+
+
+def test_xlsx_doctype_and_entity_are_rejected():
+    workbook = '''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE workbook [<!ENTITY xxe "合成">]>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+ <sheets><sheet name="通知" sheetId="1" r:id="rId1"/></sheets>
+</workbook>'''
+    assert _mail(_xlsx_bytes({"xl/workbook.xml": workbook}), "DOCTYPE.xlsx").attachments[0]["status"] == "parse_failed"
+    shared = '''<?xml version="1.0" encoding="UTF-8"?>
+<!ENTITY xxe "合成">
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>合成</t></si></sst>'''
+    assert _mail(_xlsx_bytes({"xl/sharedStrings.xml": shared}), "ENTITY.xlsx").attachments[0]["status"] == "parse_failed"
+
+
+def test_xlsx_attachment_reads_shared_inline_and_numeric_cells():
+    parsed = _mail(_xlsx_bytes(), "成绩.xlsx(1)", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    assert parsed.attachments[0]["status"] == "parsed"
+    supplement = attachments.attachment_body(parsed.attachments)
+    assert "工作表 通知" in supplement
+    assert "A1=合成表头" in supplement and "B1=合成通知" in supplement
+    assert "A2=合成内容" in supplement and "B2=2026-12-31" in supplement
+
+
 def _group(conn, folder='one@chatroom', body='合成讲座通知', source_type='wechat', account='synthetic'):
     return upsert_source_message(conn, source_type=source_type, account=account, folder=folder,
                                  external_id=body, channel_label=folder, subject='',

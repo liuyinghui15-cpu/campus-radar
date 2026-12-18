@@ -7,7 +7,14 @@
 - **真实本机读取器尚未接入**：默认 `read_rows` 返回 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，启动/目录预读均 fail-closed；测试通过 `set_auto_reader` 注入 fake reader。`wechat`/`wecom` 能力仍为 `not_implemented`，不能因配置了 auto 连接就显示 `ready`。
 - B1/B2 均暴露 `access.requires_admin=true`。`readiness` 统一枚举：无 reader=`adapter_unavailable`（fixture=`not_implemented`），reader 存在但需管理员=`needs_admin`，自动关闭=`paused`，运行中=`syncing`，中断恢复=`recovering`，失败=`error`，成功=`connected`；不再返回 `ready`。A 页面据 `readiness/access/group_scope/schedule/run` 展示状态。
 - **读取阶段群范围**：`read_rows(..., allowed_folders=...)`；无保存范围传 None（全部授权群），保存后传选中群列表；`_auto_worker` 和目录预读均在 reader 边界传范围，不再先读全量再过滤。无 reader 时 `sync_tick` 跳过 auto 连接；无 reader 保存 `automatic=true` 返回 409，避免周期性失败任务；手动同步仍 fail-closed。
-- 测试：`tests/test_auto_sources.py` 覆盖配置/owner/revision、目录与群范围、**读取边界未选群不返回**、手动同步、自动调度、暂停、无 reader 适配器不可用/不自动调度、needs_admin/connected/recovering 状态、缺适配器 fail-closed；全量 `pytest -q` → **412 passed, 1 warning, 5 subtests passed**。接口契约见 #101。
+- 测试：`tests/test_auto_sources.py` 覆盖配置/owner/revision、目录与群范围、**读取边界未选群不返回**、手动同步、自动调度、暂停、无 reader 适配器不可用/不自动调度、needs_admin/connected/recovering 状态、缺适配器 fail-closed；合并 main 后全量 `pytest -q` → **417 passed, 1 warning, 5 subtests passed**。接口契约见 #101。
+---
+
+## 2026-12-18｜XLSX 邮件附件文本读取（B 记录）
+
+- 新增 `_xlsx_segments`：读取工作表单元格文本，支持 sharedStrings、inlineStr、数值/公式缓存值；位置写为「工作表 <名称>」，单元格以 `A1=值` 保留。无新依赖（标准库 zip/XML）。
+- 边界：不计算公式、不处理宏/图表/加密工作簿；日期/时间暂按 Excel 序列号输出，不解析样式格式；shared string 索引必须 `0 <= index < len`，负数/越界索引不引用；展开后 XML 上限 30MB、10000 行、200000 单元格；普通 XLSX 仍受 15MB 附件、180000 字符及整封预算限制；重复后缀（如 `book.xlsx(1)`）与 XLSX MIME 识别覆盖。
+- 测试：`tests/test_user_experience.py` 新增 shared string 负数/越界索引、公式缓存值、日期序列号、展开/行/单元格上限、DOCTYPE/ENTITY 拒绝，以及共享字符串/内联字符串/数值单元格测试；全量 `pytest -q` → **412 passed, 1 warning, 5 subtests passed**。旧版 `.xls`、XLSM、压缩包和加密文件仍按不支持/读取失败显示。
 
 ---
 
