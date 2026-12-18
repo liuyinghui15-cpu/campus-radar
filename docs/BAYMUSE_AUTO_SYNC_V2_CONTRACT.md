@@ -29,8 +29,8 @@
   "revision": 0,
   "access": {
     "client": "weixin",
-    "requires_admin": false,
-    "key_scan": "in_memory"
+    "requires_admin": true,
+    "key_scan": "admin_helper_only"
   },
   "group_scope": {"total": 0, "selected": 0, "saved": false},
   "schedule": null,
@@ -43,7 +43,7 @@
 - `wecom`（B1）配置字段：`account_dir`（绝对路径）、`expected_self_id`、`expected_corp_id`、`expected_corp_name`、`groups_only`（必须 true）、`allowed_conversations`、`lookback_hours`、`poster_ocr_conversations`、`automatic`、`interval_seconds`、`consent`、`revision`。
 - 配置中**不出现数据库密钥/图片 AES 密钥/密码**；密钥只在内存中使用，不能写入响应、日志或仓库。
 - 保存校验：路径为绝对目录、`consent=true`、`interval_seconds ∈ [60, 86400]`、`revision` 乐观锁；运行中修改配置返回 `409`，不覆盖正在运行的任务。
-- `requires_admin`：B1 真实 key scan 需要管理员 PowerShell；产品后端不能静默提权。A 页面必须显示“需要管理员辅助进程/管理员 PowerShell”，由覃授权后执行；未满足时 `readiness=needs_admin`，不启动自动任务。B2 在本机通常可在当前用户扫描 Weixin 内存，但若客户端不可用或密钥不可取得，返回 `key_unavailable`/`client_unavailable`。
+- `requires_admin`：**B1 与 B2 均需管理员辅助进程/管理员 PowerShell**，对齐现有 `ARCHITECTURE.md`、`README.md`、`HANDOFF.md` 与 B2 P2 的管理员 PowerShell 执行记录；产品后端不能静默提权，也不能直接读取 Weixin/WXWork 进程内存。A 页面在未满足时显示 `readiness=needs_admin`，不启动自动任务；由覃授权后运行管理员 helper。若未来加入动态探测，必须先有可复现证据和独立测试再改这段契约；未提供前保持 `requires_admin=true`。客户端不可用或密钥不可取得时另返回 `client_unavailable`/`key_unavailable`/`key_scan_denied`。
 
 ### 建议 API（B 侧契约）
 
@@ -92,7 +92,7 @@
 | `readiness`/状态 | 页面含义 | 可用动作 |
 |---|---|---|
 | `not_configured` | 尚未保存本机配置 | 配置/保存 |
-| `needs_admin` | B1 需要管理员辅助进程/管理员 PowerShell | 查看步骤、授权后重新检测；不伪装成已连接 |
+| `needs_admin` | B1/B2 需要管理员辅助进程/管理员 PowerShell | 查看步骤、授权后重新检测；不伪装成已连接 |
 | `client_unavailable` | Weixin/WXWork 未运行或不可读 | 打开客户端、重新检测 |
 | `paused` | 配置已保存、自动计划关闭 | 手动同步、恢复自动；显示最后成功/未完成 |
 | `syncing` | 自动/手动同步运行中 | 停止、查看已入库计数；不显示旧成功为当前成功 |
@@ -140,23 +140,32 @@ C 可在授权本机保留 V2 文件，只把**脱敏清单**交 B/团队；真�
 
 | 字段 | 说明 |
 |---|---|
-| `sample_id` | 样本 ID（脱敏） |
-| `group_hash` | B 的群 hash |
-| `source_id` | 可选；同帧 source ID |
-| `message_ts` | 消息时间（ISO） |
-| `xml_ref_hash` | XML `<md5>/<hdmd5>` 值（或空） |
-| `cache_class` | `md5` / `numeric` |
-| `cache_filename` | 仅 C 本机授权的缓存文件名（不进公开仓库） |
-| `numeric_timestamp` | 数字文件名的时间戳（如适用） |
-| `expected_decode` | `decoded` / `unsupported` / `key_unavailable`（C 的预期） |
-| `notes` | 人工备注 |
+| `sample_id` | **必填**；样本 ID（脱敏） |
+| `cache_class` | **必填**；`md5` / `numeric` |
+| `cache_filename` | **必填（仅私有清单）**；C 本机授权的缓存文件名，不进公开仓库 |
+| `expected_decode` | **必填**；完整的 `decode_status` 枚举：`decoded` / `unsupported_version` / `cache_missing` / `cache_mapping_missing` / `key_unavailable` / `key_scan_denied` / `truncated` / `size_limit` / `corrupt` / `io_error` |
+| `group_hash` | 可选；当前 C 清单暂无 |
+| `source_id` | 可选；同帧 source ID，当前 C 清单暂无 |
+| `message_ts` | 可选；消息时间（ISO），当前 C 清单暂无 |
+| `xml_ref_hash` | 可选；XML `<md5>/<hdmd5>` 值 |
+| `numeric_timestamp` | 可选；数字文件名的时间戳 |
+| `notes` | 可选；人工备注 |
 
-### 7.2 验收命令/输出（B 提供，待实现）
+**C 现阶段清单（2026-12-18，私有交接）**：共 52 条，10 条 md5 名、42 条数字名；52 条通过 V2 签名，47 条 XOR 后尾部为 JPEG `FFD9`；`group_hash`/`source_id`/`message_ts` 暂缺，账户级密钥暂无。清单和样本只通过私有授权交接，不放入仓库或群。**无密钥阶段 52 条 `expected_decode` 统一填 `key_unavailable`**；取得密钥后按实际探测结果使用上述完整枚举，不由报告方猜测。
+
+### 7.2 样本映射规则（B 提案）
+
+- **md5 类（10 条）**：缓存文件名主体（32 位十六进制）与同群 XML 的 `<md5>`/`<hdmd5>` 做大小写不敏感匹配；两者都有时优先 `hdmd5`。匹配不到或同 hash 多文件时标 `cache_mapping_missing`，不按顺序猜。
+- **数字类（42 条）**：文件名形如 `<数字ID>_<时间戳>_t.dat`。该形式本身不包含消息/分组映射，不能凭文件名时间戳或缓存顺序推断 `source_id`；必须由 C/B 的私有映射（`source_id`/`group_hash`/`message_ts` 或单独映射 CSV）确认。未提供映射前全部标 `cache_mapping_missing`。
+- **当前验收输出**：`group_hash`/`source_id`/`message_ts` 缺失时输出空值并统计未匹配数，不声明同帧对齐；10 条 md5 可在提供同群 XML 后尝试映射，42 条数字名在映射规则/数据未补齐前保持 `cache_mapping_missing`。
+- **密钥与图像**：没有账户级密钥时 52 条均为 `key_unavailable`，不执行解码/OCR；取得密钥后，52 条签名通过但其中 5 条不符合 JPEG 尾部，按实际结果输出 `corrupt`/`io_error` 等，不用期望值覆盖实测。
+
+### 7.3 验收命令/输出（B 提供，待实现）
 
 - 计划入口：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json>`；在 C 本机用 B 提供的代码运行，或由覃/B 在授权环境运行。
 - 输出只含 `sample_id`、`source_id`、`image_ref_hash`、`cache_class`、`decode_status`、`ocr_status`、`review_status`、`source_body_hash`、`error_code`、`coverage_note`；**不输出密钥、图片字节、原始群名/路径**。如 C 需要核对识别文字，另行以授权本机方式读取，不写入公开报告。
 - 验收矩阵：至少覆盖 `decoded+ok`、`decoded+empty`、`unsupported_version`、`key_unavailable`、`key_scan_denied`、`cache_missing`、`cache_mapping_missing`、`truncated/corrupt`、数字文件名映射成功/失败、OCR 需人工核对、重复二次运行幂等、无密钥/无路径泄露。
-- **当前 B 没有 C 的 V2 样本和账户级密钥，因此 6/7 是待实现契约；不能先写 `v2-accept` 通过或把 V2 OCR 设为 ready。** C 先给样本清单，B 获得样本/授权后实施解码和验收。
+- **当前 C 已备 52 条私有清单，但 B 尚未取得样本/账户级密钥，因此 6/7 是待实现契约；不能先写 `v2-accept` 通过或把 V2 OCR 设为 ready。** 清单和真实样本只通过私有授权交接；B 获得样本/授权后实施解码和验收。
 
 ## 8. 实施顺序与当前阻塞
 
@@ -165,4 +174,4 @@ C 可在授权本机保留 V2 文件，只把**脱敏清单**交 B/团队；真�
 3. **阶段 2（B/C）**：获得 C/覃的 V2 样本与授权环境后，B 实现 V2 解码、数字文件名映射、OCR 输出与 `v2-accept`；C 核验契约/引文/覆盖。
 4. **阶段 3（B/A/C）**：真实客户端持续读取、暂停/重启、断网/客户端不可用、真实 WAL 和 V2 OCR 验收；未通过前能力保持 `not_implemented`，不写已上线。
 
-当前明确未完成：B1 管理员 helper 产品化、`auto-sources` 后端、V2 解码/数字映射/OCR、真实断网重连、客户端持续读取、真实 WAL；本契约不改变这些状态。
+当前明确未完成：B1/B2 管理员 helper 产品化、`auto-sources` 后端、V2 解码/数字映射/OCR、真实断网重连、客户端持续读取、真实 WAL；本契约不改变这些状态。
