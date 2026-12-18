@@ -25,6 +25,24 @@ const sources = {
   s2: { source_id: 's2', subject: '第二条合成来源', channel_label: '合成通知二', sent_at: '2026-12-07T07:00:00+08:00', body_text: '完整补充来源。材料须在12月11日17:00前提交。' },
 };
 let failSource = false, badQuote = false;
+sources.s2.attachments = [
+  {
+    id: 'synthetic-xlsx', name: '合成课程.xlsx',
+    mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    size: 2048, status: 'parsed',
+    segments: [{ location: '工作表 截止表', method: 'text', text: 'A1=材料须在12月11日17:00前提交\nB1=46000\nC1=42' }],
+  },
+  {
+    id: 'synthetic-budget', name: '预算外.xlsx',
+    mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    size: 2048, status: 'mail_text_limit', segments: [],
+  },
+  {
+    id: 'synthetic-ocr', name: '合成扫描.pdf', mime: 'application/pdf', size: 1024, status: 'parsed',
+    segments: [{ location: '第 1 页', method: 'ocr', text: '合成扫描文字' }],
+  },
+];
+sources.s2.body_text = '[附件 合成课程.xlsx / 工作表 截止表]\nA1=材料须在12月11日17:00前提交\nB1=46000\nC1=42';
 const paths = [], errors = [], results = [];
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -71,6 +89,19 @@ try {
   assert.match(await page.locator('.source-panel h3').innerText(), /第二条/);
   assert.ok(paths.includes('/api/sources/s2'));
   results.push('Evidence opens its own source_id and highlights only the matching quote');
+  await page.locator('[data-source-close]').click();
+  await page.locator('[data-evidence="0"]').click();
+  await page.waitForSelector('.source-body mark');
+  const attachmentDetails = page.locator('.source-panel .source-attachments details');
+  await attachmentDetails.nth(0).locator('summary').click();
+  assert.match(await attachmentDetails.nth(0).innerText(),/工作表 截止表/);
+  assert.match(await page.locator('.source-body').innerText(),/B1=46000\s+C1=42/);
+  assert.doesNotMatch(await attachmentDetails.nth(0).innerText(),/本机识别/);
+  assert.match(await attachmentDetails.nth(1).innerText(),/超过整封邮件附件文字预算/);
+  await attachmentDetails.nth(2).locator('summary').click();
+  assert.match(await attachmentDetails.nth(2).innerText(),/本机识别，需人工核对/);
+  assert.equal(await page.locator('.source-body mark').first().innerText(),'材料须在12月11日17:00前提交');
+  results.push('XLSX source-panel worksheet/cell values retain raw date serials, whole-mail budget status and neighboring OCR review labels');
   await page.locator('[data-source-close]').click();
   await page.locator('[data-evidence="1"]').click(); await page.waitForSelector('.source-panel h3 mark');
   assert.equal(await page.locator('.source-panel h3 mark').innerText(), '第二条合成来源');

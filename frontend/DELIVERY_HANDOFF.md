@@ -1,5 +1,48 @@
 # A 当前交付与接续入口
 
+## 2026-12-18｜A 补齐 XLSX 实际解析到来源展示的回归
+
+- 在现有 Draft PR #104 上追加 `checks/serve-xlsx-sources.py` 与 `checks/xlsx-sources-http.mjs`。本轮直接调用 #100 已合入的 MIME/XLSX 解析、来源持久化与 `/api/sources/{id}`，再通过构建后的页面打开附件来源。输入为内存生成的 MIME/XLSX，事项草稿为合成夹具，运行于新临时数据库及明确的 fixture Settings。
+- **8 组 HTTP/浏览器回归通过**。6 类实际解析结果逐一与数据库、HTTP 元数据及来源页核对，包括 `parsed`、`parse_failed`、`no_readable_text`、`mail_text_limit`、`text_limit`、`too_large`。另核查双主题、390px 展开内容、键盘打开/关闭，以及页面请求全部为 GET、事项/日程/提醒读取前后一致。
+- 正常工作簿覆盖共享富文本、内联文本、两个工作表、同名附件的独立 ID、`.xlsx(1)` 文件名、MIME/大小、原始日期序号 `46000`、公式缓存值 `42`、无缓存公式留空，以及文件名/工作表/单元格内 HTML 字符的文本展示。来源正文 SHA-256 与解析结果一致，预算外及失败来源的引文保持核查失败。
+- 大小与字符预算用生产默认值生成边界数据，覆盖超过 15 MB、超过 180,000 字符，以及前一个 TXT 附件占用整封邮件预算后 XLSX 被排除。临时数据库、样本和 manifest 位于系统临时目录，结果 JSON 位于已忽略的 `checks/artifacts/xlsx-sources-http-results.json`。
+- 本机 API 模式构建、类型检查、14 项契约与日期/DST 检查通过。后端附件/XLSX 定向复跑为 **14 passed、15 deselected、1 warning**，warning 为现有 Starlette 测试依赖弃用提示。新增 `xlsx_sources_http` CI 作业执行真实解析/HTTP/页面链路，前端及邮件解析、来源存储/API 相关变更会触发该工作流。
+
+```powershell
+cd frontend
+$env:VITE_DATA_MODE = 'api'
+pnpm build
+pnpm test:xlsx-sources:http
+```
+
+默认使用本 checkout 的 backend 与 venv，也支持已有 `BAYMUSE_HTTP_BACKEND` / `BAYMUSE_HTTP_PYTHON`。测试服务明确屏蔽 dotenv 自动载入，使用随机 loopback 端口，fixture Settings 的同步/发送循环为 0。获授权真实邮件样本的人工验收仍待配合。
+
+## 2026-12-18｜A 自动来源 HTTP 联调与 XLSX 引文回归
+
+- A 为刘颖辉。本轮分支 `codex/a-auto-sync-http-xlsx` 以 #103 `50083fd` 为基础，复用 #102 `0a4de39` 的真实后端路由。main 核实为 `30096cd`，#100 已合入。#101 `8fe006c`、#102 `0a4de39` 均已有 A/C 对相同 head 的批准，仍待 B 按团队安排合并。#103 保持 Draft，B/C 对 `50083fd` 的新 head 复审待完成。
+- 新增 `checks/auto-sources-http.mjs` 与 `checks/serve-auto-sources.py`。构建后的原页面通过随机 loopback 端口访问 FastAPI，同进程挂载静态页面。每轮新建临时数据库及合成 owner，明确注入 Settings 并屏蔽 dotenv 自动载入，使用合成 reader/extractor 与读取范围审计记录。
+- 真实 HTTP 联调 **8 组通过**，覆盖 owner 401、微信/企微配置和 adapter unavailable、目录与实际群选择页、空范围 `[]`、选中群传入 reader、稳定外部 ID 重复同步去重、自动计划开启和暂停、配置竞争 409、运行任务停止、强制结束测试进程后的 `SYNC_INTERRUPTED` 恢复与重新登录、合成客户端错误、浏览器离线后 GET 核查及明确重试。两项能力始终核实为 `not_implemented`。这轮只验证短时同步与合成客户端，真实 WAL、长时间运行及客户端断网重连待验收。
+- 扩展来源面板回归，核查 XLSX 工作表、单元格、原始日期序号 `46000`、公式缓存结果 `42`、整封邮件字符预算状态及相邻 OCR 的“本机识别，需人工核对”。Muse 新增两组 XLSX 引文回归，正文可核实才展示回复，预算外正文的引文保持核查失败。Muse 当前 **32 组通过**，来源阅读 **12 组通过**。这些浏览器附件数据为合成响应，XLSX 实际解析由 #100/#102 的后端测试覆盖。
+- #102 后端隔离全量复跑 **417 passed、1 warning、5 subtests passed**。warning 为 Starlette 测试客户端依赖弃用提示。前端 **16 套受控回归全部通过**，`pnpm test:preview`、`pnpm check`、API 模式 `pnpm build`、`pnpm test:contracts`（14 项及日期/DST 检查）均通过。新增 HTTP 联调在最终脚本上复跑通过。
+- `git diff --check` 通过。已对本轮 6 个变更/新增文件扫描私钥、GitHub token、模型 key、长 Bearer token 等模式，发现 0 项。HTTP owner 使用专门的合成密码，临时数据库和审计输出均位于 Git 忽略范围。
+- 工作区已与 #103 `50083fd` 对齐，前次依赖访问卡顿已恢复。检查时本机 `8790` 端口未监听，部署目录仍有历史 `5000998` 状态记录，本轮验收使用独立临时实例。部署真实实例前须完成一致性备份并核查真实账号配置。
+- V2 的 52 条私有样本与账户级密钥仍待私密授权交接。真实 V2 解码/OCR、长期同步、Web Push 锁屏/离线/多设备真机、真实 SMTP 限流的验收记录待环境配合。
+
+### 复跑 HTTP 联调
+
+先安装现有前后端依赖并构建 API 模式页面，后端需包含 #102。PowerShell 可使用以下命令，路径按本机 checkout 调整。
+
+```powershell
+cd frontend
+$env:VITE_DATA_MODE = 'api'
+pnpm build
+$env:BAYMUSE_HTTP_BACKEND = 'C:\path\to\pr102\backend'
+$env:BAYMUSE_HTTP_PYTHON = 'C:\path\to\backend\.venv\Scripts\python.exe'
+pnpm test:auto-sources:http
+```
+
+默认使用本 checkout 的 backend 与其 venv。结果写入已忽略的 `checks/artifacts/auto-sources-http-results.json`，其中记录临时数据库和合成 reader 审计路径。结束或失败均清理本轮测试进程，Windows 同时结束 venv 的子解释器。`pnpm test:controlled` 和 `pnpm test:preview` 顺序运行，避免 Vite 对相同项目的进程锁冲突。
+
 ## PR #101/#102 重签与 #103 readiness 修正
 
 - A 已按 #101 `8fe006c`、#102 `0a4de39` 完成重新复审并提交 `APPROVED`。模板使用纯合成文件名；worker/catalog 将已保存群范围传给 reader，空列表表示不读取群消息；无 reader 时拒绝开启自动计划，调度器跳过 auto 连接。#102 隔离全量测试为 **417 passed、1 warning、5 subtests passed**，C 对相同 head 的批准和 CI success 均已核实。按团队安排由 B 合并 #101/#102。
