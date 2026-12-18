@@ -1,11 +1,13 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
-## 2026-12-18｜邮件附件预算、群聊状态核查与 Web Push 订阅边界
+## 2026-12-18｜B1/B2/SMTP 24h 长测终态（B 记录）
 
-- 邮件附件文字有每个附件 180000 字符及每封邮件合计 180000 字符上限。按完整附件文本（含位置和文件名标记）计数；超过剩余预算的附件保留元数据但不进入提取。预算耗尽时跳过后续解析/OCR。前端明确提示该附件未纳入提取，邮件正文继续保留。
-- `GET /api/sync/status` 为 `wechat-file`/`wecom-file` 增加已保存的 automatic、interval_seconds、revision 与 next_check_at 快照。页面校验响应来源、状态、计数、时间及配置 revision，坏响应会移除旧状态；错误恢复只执行 GET 核查。界面解释同步失败原因和等待的调度条件。尚无同步任务时计划时间取当前时间加 5 秒；已有任务时按任务 started_at 加配置间隔计算。共享的单任务调度可能使实际启动更晚，这个时间不代表来源已读取或下一次运行保证启动。
-- Web Push 在查询活跃订阅与开始派发前清理浏览器报告已过期的订阅，不计失败次数。每个设备实际发送前重新读取状态，已撤销的设备跳过。`dispatch_due` 收到空 handler 集合时不领取任何提醒，避免将没有可用渠道的提醒误计为派发尝试。
-- 新增合成回归覆盖邮件预算、订阅过期与撤销、推送错误脱敏、无可用 handler、群聊状态快照及失败恢复。后端全量 403 passed、1 warning、5 subtests passed；C 八个 intelligence 模块 102 passed；前端类型检查、14 项连接契约与日期检查、15 套受控浏览器回归、合成预览和生产构建均通过。上述测试不代表真实锁屏/离线/多设备场景或长期同步已经验收。
+- 起止：SMTP `2026-12-17 00:25 → 12-18 00:25`；B2 `12-17 00:51 → 12-18 00:51`；B1 `12-17 01:16 → 12-18 01:16`。长测代码版本：B1/B2 使用本地 main `1ed6842`（未包含已合入远端的 WAL 代码），SMTP 为 `longrun_smtp.py`。
+- **SMTP**：86401.5s；10 条提醒全部 `submitted`，其中 `in_app` 8 条 `delivered`、`email` 2 条 `submitted/unknown`，attempts=1、无 last_error；通知记录 8；每轮 claimed=1/delivered=1/failed=0；`tick_error_types` 为空；SMTP 配置为 true。**2 封真实邮件已由用户确认收到**（此前系统 `delivery_status=unknown`）。
+- **B2**：`wechat-longrun.db` 5423 个来源、20 个活跃群；`PRAGMA integrity_check=ok`；唯一 source_id 5423、唯一 content_hash 5396（存在跨群同内容）；全部 `pending`（长测只 sync、未 extract）、failed=0；`sent_at` 范围 `2026-12-14T00:52 → 12-17T23:53`；日志无 ERROR/Exception。B2 真实 OCR 0（V2 未支持）。
+- **B1**：`wecom-longrun.db` 175 个来源、14 个活跃群；`integrity_check=ok`；唯一 source_id/hash 175；全部 `pending`（长测只 sync、未 extract）、failed=0；`sent_at` 范围 `2026-12-14T09:09 → 12-17T19:39`；日志无错误。B1 仅 1 条真实 OCR，且 OCR 文本不可读。
+- 隔离验证：B2 副本连续两次全新进程 sync 成功、幂等（4153 条/4981 源，第三轮无新增）；无效配置 exit 2 后有效配置恢复成功；提取失败重试/IMAP 失败既有测试 2 passed。长测本身每小时启动全新进程，未出现同步失败或重复入库。
+- **仍未验收**：客户端持续读取、真实增量/断网重连、B2 OCR V2、真实 WAL 差异、长期重启/限流全场景。B1/B2 的 `pending` 只表示完成了 24h 同步长测、未做这些来源的提取；不是提取成功/失败结论。SMTP 2 封真实邮件已由用户确认收到，系统 `delivery_status` 仍为 `unknown`。这些边界保持，不写成完成。
 
 ---
 
