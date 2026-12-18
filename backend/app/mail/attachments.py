@@ -163,12 +163,14 @@ def _xlsx_segments(data: bytes) -> list[dict]:
                         value = "".join(node.text or "" for node in cell.findall(f".//{{{namespace}}}t"))
                     else:
                         raw = cell.find(f"{{{namespace}}}v")
-                        value = raw.text or "" if raw is not None else ""
+                        value = (raw.text or "") if raw is not None else ""
                         if cell_type == "s" and value:
                             try:
-                                value = shared_strings[int(value)]
-                            except (ValueError, IndexError):
+                                index = int(value)
+                            except ValueError:
                                 value = ""
+                            else:
+                                value = shared_strings[index] if 0 <= index < len(shared_strings) else ""
                     if value.strip():
                         reference = cell.attrib.get("r", "")
                         values.append(f"{reference}={value}" if reference else value)

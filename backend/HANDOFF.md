@@ -3,8 +3,8 @@
 ## 2026-12-18｜XLSX 邮件附件文本读取（B 记录）
 
 - 新增 `_xlsx_segments`：读取工作表单元格文本，支持 sharedStrings、inlineStr、数值/公式缓存值；位置写为「工作表 <名称>」，单元格以 `A1=值` 保留。无新依赖（标准库 zip/XML）。
-- 边界：不计算公式、不处理宏/图表/加密工作簿；展开后 XML 上限 30MB、10000 行、200000 单元格；普通 XLSX 仍受 15MB 附件、180000 字符及整封预算限制；重复后缀（如 `book.xlsx(1)`）与 XLSX MIME 识别覆盖。
-- 测试：`tests/test_user_experience.py` 新增共享字符串/内联字符串/数值单元格测试；全量 `pytest -q` → **408 passed, 1 warning, 5 subtests passed**。旧版 `.xls`、XLSM、压缩包和加密文件仍按不支持/读取失败显示。
+- 边界：不计算公式、不处理宏/图表/加密工作簿；日期/时间暂按 Excel 序列号输出，不解析样式格式；shared string 索引必须 `0 <= index < len`，负数/越界索引不引用；展开后 XML 上限 30MB、10000 行、200000 单元格；普通 XLSX 仍受 15MB 附件、180000 字符及整封预算限制；重复后缀（如 `book.xlsx(1)`）与 XLSX MIME 识别覆盖。
+- 测试：`tests/test_user_experience.py` 新增 shared string 负数/越界索引、公式缓存值、日期序列号、展开/行/单元格上限、DOCTYPE/ENTITY 拒绝，以及共享字符串/内联字符串/数值单元格测试；全量 `pytest -q` → **412 passed, 1 warning, 5 subtests passed**。旧版 `.xls`、XLSM、压缩包和加密文件仍按不支持/读取失败显示。
 
 ---
 
