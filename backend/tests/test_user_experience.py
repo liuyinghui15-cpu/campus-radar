@@ -33,6 +33,41 @@ def _mail(data, filename, mime='application/octet-stream', disposition='attachme
     return parse_message(message.as_bytes(), 1, 1, None)
 
 
+def _xlsx_bytes():
+    files = {
+        "xl/workbook.xml": '''<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+ <sheets><sheet name="通知" sheetId="1" r:id="rId1"/></sheets>
+</workbook>''',
+        "xl/_rels/workbook.xml.rels": '''<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>''',
+        "xl/sharedStrings.xml": '''<?xml version="1.0" encoding="UTF-8"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>合成表头</t></si><si><t>合成内容</t></si></sst>''',
+        "xl/worksheets/sheet1.xml": '''<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+ <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>合成通知</t></is></c></row>
+ <row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><v>2026-12-31</v></c></row>
+</sheetData></worksheet>''',
+    }
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as book:
+        for name, content in files.items():
+            book.writestr(name, content)
+    return output.getvalue()
+
+
+def test_xlsx_attachment_reads_shared_inline_and_numeric_cells():
+    parsed = _mail(_xlsx_bytes(), "成绩.xlsx(1)", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    assert parsed.attachments[0]["status"] == "parsed"
+    supplement = attachments.attachment_body(parsed.attachments)
+    assert "工作表 通知" in supplement
+    assert "A1=合成表头" in supplement and "B1=合成通知" in supplement
+    assert "A2=合成内容" in supplement and "B2=2026-12-31" in supplement
+
+
 def _group(conn, folder='one@chatroom', body='合成讲座通知', source_type='wechat', account='synthetic'):
     return upsert_source_message(conn, source_type=source_type, account=account, folder=folder,
                                  external_id=body, channel_label=folder, subject='',
