@@ -67,7 +67,8 @@ def test_auto_config_requires_owner_revision_and_keeps_capability_closed(real_cl
     assert _save(real_client, tmp_path, revision=1, config={**cfg, 'api_key': 'NO'}).status_code == 422
     saved = _save(real_client, tmp_path, revision=1, automatic=True).json()
     assert saved['revision'] == 2 and saved['automatic'] is True
-    assert saved['readiness'] == 'adapter_unavailable'
+    assert saved['readiness'] == 'needs_admin'
+    assert saved['access']['requires_admin'] is True
     wecom = _save(real_client, tmp_path, 'wecom').json()
     assert wecom['access']['requires_admin'] is True
     assert wecom['readiness'] == 'needs_admin'

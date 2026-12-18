@@ -186,10 +186,8 @@ def public_connection(conn, settings, source_type: str):
         readiness = "syncing"
     elif run is not None and run["status"] == "failed":
         readiness = "error"
-    elif source_type == "wecom" and not reader_available():
-        readiness = "needs_admin"
     elif not reader_available():
-        readiness = "adapter_unavailable"
+        readiness = "needs_admin"
     else:
         readiness = "ready"
     return {
@@ -206,8 +204,8 @@ def public_connection(conn, settings, source_type: str):
         "updated_at": row["updated_at"] if row else None,
         "access": {
             "client": "weixin" if source_type == "wechat" else "wxwork",
-            "requires_admin": source_type == "wecom",
-            "key_scan": "in_memory",
+            "requires_admin": True,
+            "key_scan": "admin_helper_only",
             "adapter_available": reader_available(),
         },
         "group_scope": {"total": total, "selected": selected, "saved": saved},
