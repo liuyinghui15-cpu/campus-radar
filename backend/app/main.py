@@ -178,6 +178,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .local_sources import router as local_sources_router
 
     app.include_router(local_sources_router)
+    from .auto_sources import router as auto_sources_router
+
+    app.include_router(auto_sources_router)
 
     app.add_middleware(
         CORSMiddleware,

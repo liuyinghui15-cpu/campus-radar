@@ -86,6 +86,10 @@ def _sync_status_payload(
         from .local_sources import current_run
 
         run = current_run(conn, connection_id.removesuffix("-file"))
+    elif connection_id is not None and connection_id.endswith("-auto"):
+        from .auto_sources import current_run
+
+        run = current_run(conn, connection_id.removesuffix("-auto"))
     running = run if run is not None and run["status"] == "running" else None
     if running is not None:
         status = "running"
@@ -112,6 +116,10 @@ def _sync_status_payload(
         from .local_sources import current_success
 
         success = current_success(conn, connection_id.removesuffix("-file"))
+    elif connection_id is not None and connection_id.endswith("-auto"):
+        from .auto_sources import current_success
+
+        success = current_success(conn, connection_id.removesuffix("-auto"))
     result = {
         "status": status,
         "last_success_at": success,
@@ -128,6 +136,10 @@ def _sync_status_payload(
         from .local_sources import schedule_snapshot
 
         result["schedule"] = schedule_snapshot(conn, reason_connection.removesuffix("-file"), run)
+    elif reason_connection.endswith("-auto"):
+        from .auto_sources import schedule_snapshot
+
+        result["schedule"] = schedule_snapshot(conn, reason_connection.removesuffix("-auto"), run)
     return result
 
 
@@ -498,7 +510,7 @@ def trigger_sync(request: Request, payload: dict | None = None) -> dict:
         if not isinstance(connection_id, str) or not connection_id.strip():
             raise api_error(422, "INVALID_SYNC_REQUEST", "connection_id must be a nonempty string")
     try:
-        if connection_id.endswith("-file"):
+        if connection_id.endswith(("-file", "-auto")):
             from .local_account import check_local_request, require_owner
 
             check_local_request(request)
