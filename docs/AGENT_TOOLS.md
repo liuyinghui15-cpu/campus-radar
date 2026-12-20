@@ -11,9 +11,9 @@
 3. `PUT /api/agent/wechat/config`
 4. `POST /api/agent/wechat/catalog`
 5. 展示 `groups_detail`、`messages_seen`、`messages_in_window`、`messages_outside_window`、`messages_without_time` 和 `files_seen`。
-6. `PUT /api/agent/wechat/groups`
-7. 将选择结果和消息数量展示给用户，等待明确确认。
-8. 只有收到确认后调用 `POST /api/agent/wechat/sync`，正文为 `{ "confirmed": true, "revision": <当前版本> }`。
+6. `PUT /api/agent/wechat/groups`，正文为 `{ "selected_ids": [...], "revision": <当前版本> }`。
+7. 保存群范围会原子校验并提升配置 revision；使用响应中的新 revision 展示选择结果并等待明确确认。
+8. 只有收到确认后调用 `POST /api/agent/wechat/sync`，正文为 `{ "confirmed": true, "revision": <群范围保存后的版本> }`。
 9. 轮询 `GET /api/agent/wechat/sync-status`，报告 `sources_seen`、`items_written`、失败错误和待人工核对状态。
 
 ## 配置示例
@@ -39,6 +39,7 @@
 - 每个工具都要求本机 owner 会话和本机来源请求。
 - `catalog` 只读文件并写群目录，不调用模型、不写来源、不启动同步。
 - `sync` 没有 `confirmed=true` 时返回 `CONFIRMATION_REQUIRED`。
+- 群范围保存必须提交当前 revision，成功后 revision 增加 1；旧 revision 返回 `GROUPS_CHANGED`，旧版本不会启动同步。
 - 配置 revision 变化返回 `LOCAL_SOURCE_CHANGED`。
 - 运行中重复同步沿用现有单任务冲突保护。
 - 重复文件和重复消息沿用稳定 `external_id`、来源唯一键和内容哈希，不产生重复来源或事项。

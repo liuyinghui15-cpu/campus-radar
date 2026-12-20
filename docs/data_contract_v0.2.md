@@ -18,8 +18,8 @@
 - `GET /api/agent/wechat/status` 返回是否已配置、来源 revision、当前群选择和文件/文件夹消息统计。
 - `PUT /api/agent/wechat/config` 保存 `{config:{import_path,account_alias,lookback_hours},automatic,interval_seconds,revision,consent:true}`。`import_path` 兼容单个 `.json` 或文件夹。
 - `POST /api/agent/wechat/catalog` 只读取并更新群目录，返回文件数、消息数、时间范围统计和群详情。
-- `PUT /api/agent/wechat/groups` 保存 `{selected_ids:[...]}`，只更新微信来源群范围。
-- `POST /api/agent/wechat/sync` 必须提交 `{confirmed:true,revision:<当前版本>}`，否则不启动同步。
+- `PUT /api/agent/wechat/groups` 保存 `{selected_ids:[...],revision:<当前版本>}`；只更新当前文件账号的微信来源群范围，并在同一事务中把配置 revision 增加 1，返回新的 `revision`。
+- `POST /api/agent/wechat/sync` 必须提交群范围保存后返回的 `{confirmed:true,revision:<当前版本>}`，否则不启动同步；旧 revision 返回 409。
 - `GET /api/agent/wechat/sync-status` 返回现有 `wechat-file` 任务的真实状态。
 
 文件夹按文件名顺序发现 `.json` 文件。每个文件最多 20 MB，文件夹最多 500 个文件、100 MB 总大小和 20000 条消息。文件在读取期间变化、权限不足、格式错误和范围错误会失败并保留上一轮已入库结果。稳定 `external_id`、来源唯一键和内容哈希继续由现有存储逻辑处理重复导入和更新。

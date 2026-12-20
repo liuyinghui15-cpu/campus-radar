@@ -120,8 +120,11 @@ def catalog(request: Request):
 def groups(request: Request, payload: dict):
     _owner(request)
     selected = payload.get("selected_ids") if isinstance(payload, dict) else None
-    if set(payload) != {"selected_ids"} or not isinstance(selected, list) or any(not isinstance(item, str) for item in selected):
-        raise _error("INVALID_GROUP_SELECTION", "selected_ids 必须是群目录中的字符串列表")
+    revision = payload.get("revision") if isinstance(payload, dict) else None
+    if (set(payload) != {"selected_ids", "revision"} or not isinstance(selected, list)
+            or any(not isinstance(item, str) for item in selected)
+            or type(revision) is not int or revision < 0):
+        raise _error("INVALID_GROUP_SELECTION", "selected_ids 必须是群目录中的字符串列表，并提交当前 revision")
     conn = connect(request.app.state.settings.db_path)
     try:
         try:
@@ -129,12 +132,16 @@ def groups(request: Request, payload: dict):
             if row is None:
                 raise _error("LOCAL_SOURCE_MISSING", "请先配置微信群导出文件或文件夹", 409)
             config = json.loads(row["config_json"])
-            result = save_groups_for_source(conn, "wechat", account_id("wechat", config), selected)
+            result, new_revision = save_groups_for_source(
+                conn, "wechat", account_id("wechat", config), selected,
+                expected_revision=revision,
+            )
         except ValueError as exc:
             raise _error("GROUPS_CHANGED", str(exc), 409) from None
     finally:
         conn.close()
-    return {"items": result, "selected_ids": selected, "confirmed_required": True, "next_action": "confirm_then_sync"}
+    return {"items": result, "selected_ids": selected, "revision": new_revision,
+            "confirmed_required": True, "next_action": "confirm_then_sync"}
 
 
 @router.post("/sync")

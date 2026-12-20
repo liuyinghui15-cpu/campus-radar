@@ -255,10 +255,11 @@ def test_agent_folder_flow_requires_confirmation_and_discovers_new_exports(real_
     assert catalog.status_code == 200 and catalog.json()['groups'] == 2
     groups = catalog.json()['groups_detail']
     selected = [groups[0]['id']]
-    assert real_client.put('/api/agent/wechat/groups', json={'selected_ids': selected}).status_code == 200
-    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': False, 'revision': 1}).status_code == 422
+    saved_scope = real_client.put('/api/agent/wechat/groups', json={'selected_ids': selected, 'revision': 1})
+    assert saved_scope.status_code == 200 and saved_scope.json()['revision'] == 2
+    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': False, 'revision': 2}).status_code == 422
     set_extractor(lambda mail: {'is_activity': False, 'events': []})
-    started = real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1})
+    started = real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 2})
     assert started.status_code == 200 and started.json()['connection_id'] == 'wechat-file'
     assert wait_run(real_client)['status'] == 'succeeded'
     conn = connect(real_client.app.state.settings.db_path)
@@ -266,15 +267,16 @@ def test_agent_folder_flow_requires_confirmation_and_discovers_new_exports(real_
     conn.close()
 
     (folder / 'export-002.json').write_text(json.dumps({'messages': [message(3)]}), encoding='utf-8')
-    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1}).status_code == 200
+    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 2}).status_code == 200
     assert wait_run(real_client)['status'] == 'succeeded'
     conn = connect(real_client.app.state.settings.db_path)
     assert conn.execute('SELECT COUNT(*) FROM sources').fetchone()[0] == 1
     conn.close()
     groups = real_client.post('/api/agent/wechat/catalog').json()['groups_detail']
     all_selected = [group['id'] for group in groups]
-    assert real_client.put('/api/agent/wechat/groups', json={'selected_ids': all_selected}).status_code == 200
-    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1}).status_code == 200
+    saved_scope = real_client.put('/api/agent/wechat/groups', json={'selected_ids': all_selected, 'revision': 2})
+    assert saved_scope.status_code == 200 and saved_scope.json()['revision'] == 3
+    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 3}).status_code == 200
     assert wait_run(real_client)['status'] == 'succeeded'
     conn = connect(real_client.app.state.settings.db_path)
     assert conn.execute('SELECT COUNT(*) FROM sources').fetchone()[0] == 3
@@ -312,7 +314,8 @@ def test_agent_group_scope_isolated_from_auto_account(real_client, tmp_path):
     conn.close()
     real_client.post('/api/agent/wechat/catalog')
     groups = real_client.post('/api/agent/wechat/catalog').json()['groups_detail']
-    assert real_client.put('/api/agent/wechat/groups', json={'selected_ids':[groups[0]['id']]}).status_code == 200
+    saved_scope = real_client.put('/api/agent/wechat/groups', json={'selected_ids':[groups[0]['id']], 'revision': 1})
+    assert saved_scope.status_code == 200 and saved_scope.json()['revision'] == 2
     conn = connect(real_client.app.state.settings.db_path)
     assert conn.execute("SELECT selected FROM source_groups WHERE account='wechat-local'").fetchone()['selected'] == 1
     conn.close()
@@ -336,6 +339,21 @@ def test_agent_running_sync_returns_conflict(real_client, tmp_path):
     finally:
         release.set()
     assert wait_run(real_client)['status'] == 'succeeded'
+
+
+def test_agent_group_scope_revision_is_locked_and_advanced(real_client, tmp_path):
+    owner(real_client)
+    cfg = config(tmp_path)
+    save(real_client, cfg)
+    catalog = real_client.post('/api/agent/wechat/catalog').json()
+    selected = [catalog['groups_detail'][0]['id']]
+    stale = real_client.put('/api/agent/wechat/groups', json={'selected_ids': selected, 'revision': 0})
+    assert stale.status_code == 409 and stale.json()['error']['code'] == 'GROUPS_CHANGED'
+    saved_scope = real_client.put('/api/agent/wechat/groups', json={'selected_ids': selected, 'revision': 1})
+    assert saved_scope.status_code == 200 and saved_scope.json()['revision'] == 2
+    assert real_client.get('/api/agent/wechat/status').json()['revision'] == 2
+    old_sync = real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1})
+    assert old_sync.status_code == 409 and old_sync.json()['error']['code'] == 'LOCAL_SOURCE_CHANGED'
 
 
 def test_folder_limits_fail_closed_without_large_fixtures(tmp_path, monkeypatch):
