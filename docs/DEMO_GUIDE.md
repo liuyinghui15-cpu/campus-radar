@@ -85,7 +85,11 @@ pnpm dev
 
 ## 群聊文件同步
 
-当前可用的群聊文件入口读取用户明确提供的规范化 JSON。进入「设置 → 群聊文件同步」，填写绝对路径、账号别名和回看范围。第一次同步建立群目录，随后在「选择群聊」保存范围。
+当前可用的群聊文件入口读取用户明确提供的规范化 JSON 文件或文件夹。首次使用时可以直接对 Agent 说“帮我配置微信群聊”，也可以进入「设置 → 群聊文件同步」。Agent 或页面会先检查来源、读取群目录、统计群数、时间范围和消息数，用户选择群聊并明确确认后才开始同步。
+
+Agent 工具复用现有 owner API：`GET /api/agent/wechat/status`、`PUT /api/agent/wechat/config`、`POST /api/agent/wechat/catalog`、`PUT /api/agent/wechat/groups`、`POST /api/agent/wechat/sync`、`GET /api/agent/wechat/sync-status`。群聊选择提交当前 `revision` 并在保存时提升版本；同步使用保存响应中的新 `revision` 和 `confirmed=true`，重复调用、任务运行中和版本变化会保持原有冲突保护。
+
+文件夹按文件名顺序发现新增 `.json` 文件。单文件最大 20 MB，文件夹最多 500 个 JSON、100 MB 总大小和 20000 条消息。重复 `external_id`、相同内容哈希和重复文件不会产生重复来源或事项。文件正在写入、权限不足或格式错误会保留上一轮成功结果并返回明确错误。每 60 秒以上的自动检查仍由原有周期任务负责。
 
 每条消息至少提供 `container_id`、`external_id` 和 `body_text`，并建议填写 `channel_label`、`sent_at`、`links` 和 `coverage_note`。微信会话使用 `@chatroom`，企业微信会话使用 `R:`。单个文件最大 20 MB、20000 条消息。用户提供的导出文件不会被项目自动扩展成客户端实时读取。
 

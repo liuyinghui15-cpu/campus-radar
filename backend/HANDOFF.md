@@ -1,5 +1,14 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-20｜A Agent 群聊导入编排与文件夹来源
+
+- 新增 `app.agent_tools`，提供 owner 保护的 `/api/agent/wechat/*` 工具层：状态检查、文件/文件夹配置、目录和统计、群选择、确认后同步、同步状态读取。
+- `local_sources.read_rows` 继续作为唯一规范化导入入口。`import_path` 兼容单个 `.json`，也支持文件夹中的新增 `.json` 文件，按文件名排序合并。单文件 20 MB、文件夹最多 500 个 JSON、总大小 100 MB、总消息数 20000。
+- 文件在读取期间变化、权限不足、无效 UTF-8 JSON、空文件夹、超限、私聊或非法群格式会返回明确错误。重复 `external_id` 和现有 `content_hash` 继续由原有存储/提取流水线去重，新增文件只产生新增来源。
+- Agent 群范围接口要求 `{selected_ids, revision}`；保存群范围与 revision 校验/递增在同一事务内完成，并按文件账号隔离，不会清除 `wechat-local` 自动同步范围。同步必须使用群范围保存响应中的新 revision 和 `confirmed=true`；旧 revision、运行中重复任务和服务重启恢复沿用现有 409/`SYNC_INTERRUPTED` 语义。确认之前的状态与目录工具只读，不调用模型或同步。
+- 新增 `tests/test_local_sources.py` 文件夹 Agent 流程、重复同步、新文件发现、未确认阻断、群范围 revision 乐观锁、账号隔离、空文件夹和无效 JSON 回归；全量后端回归为 **423 passed、1 warning、5 subtests passed**。真实微信客户端仍未接入，当前仍是用户明确授权的规范化导出文件连接。
+
+
 ## 2026-12-18｜auto-sources 阶段 1（B 记录）
 
 - 新增 `auto_source_connections` 表与 `/api/auto-sources`：`wechat-auto`/`wecom-auto` 的配置、目录预读、群范围（复用 `source_groups`/`group_scopes`，账号 `wechat-local`/`wecom-local`）、同步状态、计划、停止/暂停和重启恢复。

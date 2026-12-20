@@ -34,6 +34,7 @@ await page.route('**/api/**',async route=>{
 try{
  await page.goto(base+'#settings/imports',{waitUntil:'networkidle'});
  const form=page.locator('[data-local-source=wechat]');await form.waitFor();
+ assert.match(await form.locator('[name=import_path]').getAttribute('placeholder'),/文件夹/);
  assert.equal(await form.locator('[data-local-sync]').isDisabled(),true);
  await form.locator('[name=import_path]').fill('C:\\synthetic\\groups.json');
  await form.locator('[name=account_alias]').fill('synthetic-owner');
