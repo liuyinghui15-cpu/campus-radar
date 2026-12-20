@@ -35,7 +35,10 @@ from .store import (
     upsert_source_message,
 )
 
-CONNECTIONS = ("email-primary", "website-public", "wechat-file", "wecom-file")
+CONNECTIONS = (
+    "email-primary", "website-public", "wechat-file", "wecom-file",
+    "wechat-auto", "wecom-auto",
+)
 
 _start_lock = threading.Lock()
 _local_stops: dict[tuple[str, str], threading.Event] = {}
@@ -78,13 +81,26 @@ def start_sync(settings: Settings, connection_id: str = "email-primary", *, sche
             configuration = configured(conn, connection_id.removesuffix("-file"))
             if configuration is None or (scheduled and not configuration["automatic"]):
                 raise SyncDisabled("请先保存本机导出文件连接配置")
+        if connection_id.endswith("-auto"):
+            from .auto_sources import configured as auto_configured
+
+            configuration = auto_configured(conn, connection_id.removesuffix("-auto"))
+            if configuration is None or (scheduled and not configuration["automatic"]):
+                raise SyncDisabled("请先保存本机自动读取配置")
         running = active_run(conn)
         if running is not None:
             raise SyncConflict(running["id"], running["connection_id"])
         job_id = create_run(conn, settings.mode, connection_id)
-        if connection_id.endswith("-file"):
+        if connection_id.endswith(("-file", "-auto")):
             _local_stops[(str(settings.db_path), job_id)] = threading.Event()
-    target = {"email-primary": _worker, "website-public": _website_worker}.get(connection_id, _local_worker)
+    target = {
+        "email-primary": _worker,
+        "website-public": _website_worker,
+        "wechat-file": _local_worker,
+        "wecom-file": _local_worker,
+        "wechat-auto": _auto_worker,
+        "wecom-auto": _auto_worker,
+    }[connection_id]
     thread = threading.Thread(
         target=target, args=(settings, job_id), name=f"sync-{job_id}", daemon=True
     )
@@ -122,6 +138,109 @@ def stop_local_sync(settings, source_type, expected_job):
                     "stopping": running is not None}
         finally:
             conn.close()
+
+
+def stop_auto_sync(settings, source_type, expected_job):
+    from .api import api_error
+
+    with _start_lock:
+        conn = connect(settings.db_path)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            running = active_run(conn, source_type + "-auto")
+            if running is not None and running["id"] != expected_job:
+                raise api_error(409, "SYNC_CHANGED", "当前任务已变化，请刷新状态后停止")
+            conn.execute(
+                "UPDATE auto_source_connections SET automatic=0,revision=revision+1 WHERE source_type=?",
+                (source_type,),
+            )
+            conn.commit()
+            event = _local_stops.get((str(settings.db_path), running["id"])) if running else None
+            if event is not None:
+                event.set()
+            return {"automatic": False, "job_id": running["id"] if running else None,
+                    "stopping": running is not None}
+        finally:
+            conn.close()
+
+
+def _auto_worker(settings, job_id):
+    from .auto_sources import AutoSourceError, account_id, configured, read_rows, selected_folders
+    from .source_groups import group_allowed, register_group
+
+    conn = connect(settings.db_path)
+    stop = _local_stops[(str(settings.db_path), job_id)]
+    seen, written, failed = 0, 0, 0
+    try:
+        run = conn.execute("SELECT connection_id FROM sync_runs WHERE id=?", (job_id,)).fetchone()
+        source_type = run["connection_id"].removesuffix("-auto")
+        configuration = configured(conn, source_type)
+        if configuration is None:
+            raise AutoSourceError("AUTO_SOURCE_MISSING", "本机自动读取配置已缺失")
+        config = json.loads(configuration["config_json"])
+        if stop.is_set():
+            raise InterruptedError
+        rows, _report, rooms = read_rows(
+            source_type, config, settings,
+            allowed_folders=selected_folders(conn, source_type),
+        )
+        account = account_id(source_type)
+        if stop.is_set():
+            raise InterruptedError
+        for folder, label in rooms.items():
+            register_group(conn, source_type, account, folder, label)
+        conn.commit()
+        source_ids = []
+        for row in rows:
+            if stop.is_set():
+                raise InterruptedError
+            if not group_allowed(conn, source_type, account, row["folder"]):
+                continue
+            message = dict(row)
+            message["source_type"] = source_type
+            message["account"] = account
+            stored = upsert_source_message(conn, **message, synced_at=utc_now_iso())
+            source_ids.append(stored["source_id"])
+            seen += 1
+        conn.execute("UPDATE sync_runs SET sources_seen=? WHERE id=?", (seen, job_id))
+        conn.commit()
+        for source_id in dict.fromkeys(source_ids):
+            if stop.is_set():
+                raise InterruptedError
+            count, errors = process_pending(conn, limit=1, source_ids=[source_id])
+            written += count
+            failed += errors
+            conn.execute("UPDATE sync_runs SET events_written=? WHERE id=?", (written, job_id))
+            conn.commit()
+        if stop.is_set():
+            raise InterruptedError
+        finish_run(
+            conn, job_id, status="failed" if failed else "succeeded",
+            error_code="PARTIAL_EXTRACTION_FAILED" if failed else None,
+            error_message=f"{failed} 条来源提取失败，可核对模型配置后重试" if failed else None,
+            sources_seen=seen, events_written=written,
+        )
+    except InterruptedError:
+        finish_run(
+            conn, job_id, status="failed", error_code="SYNC_CANCELLED",
+            error_message="同步已停止，已完成的来源和提取结果保留",
+            sources_seen=seen, events_written=written,
+        )
+    except AutoSourceError as exc:
+        finish_run(
+            conn, job_id, status="failed", error_code=exc.code, error_message=str(exc),
+            sources_seen=seen, events_written=written,
+        )
+    except Exception:
+        finish_run(
+            conn, job_id, status="failed", error_code="AUTO_SOURCE_READ_FAILED",
+            error_message="本机自动读取失败，请核对客户端、账号、密钥和读取权限",
+            sources_seen=seen, events_written=written,
+        )
+    finally:
+        conn.close()
+        with _start_lock:
+            _local_stops.pop((str(settings.db_path), job_id), None)
 
 
 def _local_worker(settings, job_id):

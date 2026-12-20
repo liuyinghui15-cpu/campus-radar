@@ -34,12 +34,21 @@ def sync_tick(settings: Settings, *, scheduled: bool = False) -> dict[str, Any]:
                 eligible.append((name, settings.sync_seconds))
         for row in conn.execute("SELECT source_type,interval_seconds FROM local_source_connections WHERE automatic=1"):
             eligible.append((row["source_type"] + "-file", row["interval_seconds"]))
+        from .auto_sources import reader_available
+
+        if reader_available():
+            for row in conn.execute("SELECT source_type,interval_seconds FROM auto_source_connections WHERE automatic=1"):
+                eligible.append((row["source_type"] + "-auto", row["interval_seconds"]))
         due = []
         for name, interval in eligible:
             if name.endswith("-file"):
                 from .local_sources import current_run
 
                 run = current_run(conn, name.removesuffix("-file"))
+            elif name.endswith("-auto"):
+                from .auto_sources import current_run
+
+                run = current_run(conn, name.removesuffix("-auto"))
             else:
                 run = latest_run(conn, name)
             started = datetime.fromisoformat(run["started_at"]).timestamp() if run else 0
@@ -56,7 +65,7 @@ def sync_tick(settings: Settings, *, scheduled: bool = False) -> dict[str, Any]:
     try:
         if selected == "email-primary":
             job_id = start_sync(settings)
-        elif selected.endswith("-file") and scheduled:
+        elif (selected.endswith("-file") or selected.endswith("-auto")) and scheduled:
             job_id = start_sync(settings, selected, scheduled=True)
         else:
             job_id = start_sync(settings, selected)

@@ -19,6 +19,15 @@ CREATE TABLE IF NOT EXISTS local_source_connections (
     updated_at TEXT NOT NULL DEFAULT '',
     run_floor INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS auto_source_connections (
+    source_type TEXT PRIMARY KEY CHECK(source_type IN ('wechat','wecom')),
+    config_json TEXT NOT NULL,
+    automatic INTEGER NOT NULL DEFAULT 0,
+    interval_seconds INTEGER NOT NULL DEFAULT 300,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL DEFAULT '',
+    run_floor INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS database_mode (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     mode TEXT NOT NULL CHECK (mode IN ('fixture', 'real'))
