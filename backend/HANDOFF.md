@@ -8,6 +8,11 @@
 - Agent 群范围接口要求 `{selected_ids, revision}`；保存群范围与 revision 校验/递增在同一事务内完成，并按文件账号隔离，不会清除 `wechat-local` 自动同步范围。同步必须使用群范围保存响应中的新 revision 和 `confirmed=true`；旧 revision、运行中重复任务和服务重启恢复沿用现有 409/`SYNC_INTERRUPTED` 语义。确认之前的状态与目录工具只读，不调用模型或同步。
 - 新增 `tests/test_local_sources.py` 文件夹 Agent 流程、重复同步、新文件发现、未确认阻断、群范围 revision 乐观锁、账号隔离、空文件夹和无效 JSON 回归；全量后端回归为 **423 passed、1 warning、5 subtests passed**。真实微信客户端仍未接入，当前仍是用户明确授权的规范化导出文件连接。
 
+## A 协调入口｜真实 reader、V2 OCR 与长期验收
+
+- 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
+- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `.dat` 解码/OCR、真实 WAL 差异、断网重连、重启/限流和 Web Push 真机未验收。
+
 
 ## 2026-12-18｜auto-sources 阶段 1（B 记录）
 

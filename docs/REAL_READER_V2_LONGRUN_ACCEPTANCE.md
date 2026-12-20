@@ -1,0 +1,120 @@
+# 真实 reader、V2 OCR 与长期验收协调清单
+
+本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `3b57d25`。这份清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
+
+## 当前结论
+
+| 范围 | 当前状态 | 可以写成已验收的证据 |
+| --- | --- | --- |
+| `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
+| B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
+| B2 个人微信 | 有历史首轮和全量提取记录；WeChat 4.1 V2 `.dat` OCR、真实 WAL 差异和长期场景仍未完成 | 本人授权账号、`@chatroom` 范围、账户级密钥、真实样本和运行证据 |
+| V2 OCR | 未支持真实验收 | 合成解码回环 + 授权真实样本解码、数字文件名映射、XML/消息关联和 OCR 输出 |
+| Web Push / SMTP | 受控或单次成功记录存在 | 锁屏/离线/多设备/失效订阅或真实限流场景的独立记录 |
+
+## 角色和权限
+
+- **A（刘颖辉）**：协调、检查授权范围、维护证据矩阵和状态；不替代客户端账号授权。
+- **B**：提供管理员 helper、读取边界和 fail-closed 路径；不接收或提交密钥。
+- **C**：通过私密渠道提供 V2 样本清单和账户级密钥，并复核解码/OCR 输出。
+- **覃**：历史记录中的实际管理员环境提供者。使用已授权的 Windows 账号和管理员 PowerShell：B1 为固定企微账号及已确认 `R:` 群，B2 为本人微信账号的 `@chatroom` 群，排除私聊和其他账号。
+
+管理员 PowerShell 只表示读取客户端进程和密钥所需的本机权限，不代表已经获得新的校方审批。任何额外的企业账号或群范围授权必须在记录中明确写出。
+
+## 执行顺序
+
+### 0. 安全和备份
+
+1. 确认执行机器、客户端版本、账号标识、授权群范围和执行人。
+2. 停止会改写数据库的操作，创建本机一致性备份；原始客户端数据库不写入。
+3. 密钥只在进程内存中使用；不得写入 Git、日志、manifest 或聊天群。
+4. 真实消息、解密副本和 OCR 原图只留在获授权环境；回传只用脱敏统计、错误类型和哈希。
+
+### 1. 合成和离线门槛
+
+先完成，不依赖真实账号：
+
+- B1/B2 reader 未注册时，目录、手动同步和自动计划均 fail-closed。
+- 选中群范围在 reader 边界生效，未选群不进入来源表。
+- 相同 `external_id` 重复同步幂等；内容哈希变化只更新原来源并触发原有重提取流程。
+- 运行中重复同步返回 409；暂停后任务在安全边界退出；服务重启显示 `SYNC_INTERRUPTED` 并保留已完成结果。
+- 自动检查保持 60 秒及以上配置；没有 reader 时不制造周期性失败任务。
+
+现有合成回归命令：
+
+```powershell
+cd backend
+.venv\Scripts\python.exe -m pytest -q
+cd ..\frontend
+pnpm check
+pnpm test:contracts
+pnpm test:controlled
+```
+
+### 2. B1/B2 真实 reader
+
+覃在管理员 PowerShell 运行 B 提供的 helper。每一轮至少记录：
+
+- `code_commit`、helper 版本、客户端版本和执行时间；
+- 账号标识的脱敏值、允许的群范围、回看窗口；
+- 读取器状态、来源数、消息数、跳过/失败数量和错误代码；
+- `external_id`、`content_hash` 唯一性和重复同步差异；
+- 原库未修改、临时解密副本已清理、密钥未落盘；
+- 是否读取 WAL、只合并已提交帧的结果及 `PRAGMA integrity_check`。
+
+真实读取失败时保留明确状态（例如 `needs_admin`、`client_unavailable`、`error`、`recovering`），不得回退为成功或空数据。
+
+### 3. V2 OCR
+
+C 通过私密渠道交接 manifest 和账户级密钥。manifest 只记录脱敏标识，例如：
+
+```text
+sample_id,source_hash,account_alias,conversation_hash,filename_kind,authorized_at
+v2-001,<sha256>,<alias>,<chatroom-sha256>,numeric_timestamp_t,2026-12-xx
+```
+
+验收顺序：
+
+1. 合成 V2 头、AES-128-ECB 明文段/XOR 段样本，验证解码回环和错误枚举。
+2. 验证数字文件名与 XML md5、消息附件引用的关联；缺失或歧义时 fail-closed。
+3. 用授权真实样本验证解码、图片完整性和 OCR；结果正文必须带“本机识别，需人工核对”。
+4. 记录成功、不可用、密钥拒绝、映射缺失和 OCR 失败的数量；不能以 0 命中推断“没有缓存”。
+
+### 4. 长期场景矩阵
+
+| 场景 | 最小记录 | 当前状态 |
+| --- | --- | --- |
+| 60 秒自动检查 | 连续窗口、每轮开始/结束、重复数、失败数 | 合成已覆盖，真实未验收 |
+| 新消息/新导出文件 | 新增来源数、同 external_id 内容变化、事项变化 | 合成已覆盖，真实未验收 |
+| 暂停 | 停止请求、退出边界、已完成结果保留 | 合成已覆盖，真实未验收 |
+| 服务重启 | 中断任务状态、恢复后是否重复入库 | 合成已覆盖，真实未验收 |
+| 断网重连 | 断网时间、失败状态、恢复后的明确重试结果 | 未验收 |
+| 真实 WAL | DB/WAL 快照、提交帧、校验、来源差异 | 未验收 |
+| 网站来源泛化 | 至少多个真实页面、可见文本和失败页 | 未验收 |
+| Web Push 真机 | 锁屏、离线、多设备、失效订阅 | 未验收 |
+| SMTP 限流 | 受控测试邮箱、服务端限流响应和退避 | 未验收，不触发校园账号风控 |
+
+## 证据回传模板
+
+```text
+run_id:
+code_commit:
+operator: 覃 / B / C
+machine_and_client_version:
+authorized_account_scope:
+authorized_group_scope:
+lookback_window:
+reader_status:
+started_at / finished_at:
+files_or_databases_read:
+messages_seen / sources_written / items_written:
+duplicates / content_hash_changes:
+restart_or_network_event:
+wal_integrity_result:
+ocr_result_and_manual_review_count:
+error_codes:
+artifacts_location: <private, not Git>
+known_gaps:
+```
+
+A 只在证据齐全后更新验收结论。真实 reader、V2 OCR、`wechat/wecom` 能力状态和长期场景在此之前保持原有未验收边界。
