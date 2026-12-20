@@ -545,6 +545,8 @@ def extract_messages(
     config: WeChatConfig,
     since: int,
     until: int,
+    *,
+    allowed_folders: Sequence[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int], int, int]:
     contact_db = _readonly_connect(Path(snapshot_dir) / "contact/contact.db")
     contacts: dict[str, sqlite3.Row] = {}
@@ -561,6 +563,9 @@ def extract_messages(
             str(row[0]) for row in session_db.execute("select username from SessionTable")
             if str(row[0]).endswith("@chatroom")
         ]
+        if allowed_folders is not None:
+            allowed = set(allowed_folders)
+            usernames = [username for username in usernames if username in allowed]
     finally:
         session_db.close()
     message_db = _readonly_connect(Path(snapshot_dir) / "message/message_0.db")
@@ -771,6 +776,50 @@ def sync_local(
 
 # ---------------------------------------------------------------------------
 # CLI
+
+
+def read_source_rows(
+    config: WeChatConfig,
+    *,
+    allowed_folders: Sequence[str] | None = None,
+    keys: dict[str, Any] | None = None,
+    now: Any = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, str]]:
+    """Read-only helper boundary: snapshot, extract selected groups, no DB writes."""
+    if not config.enabled:
+        raise WeChatSourceError("WeChat local adapter is disabled")
+    if not config.wechat_dir.is_dir():
+        raise WeChatSourceError("configured WeChat database directory does not exist")
+    if config.self_wxid not in config.wechat_dir.parent.name:
+        raise WeChatSourceError("WeChat account directory/self_wxid mismatch")
+    current = now or dt.datetime.now(SHANGHAI)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=SHANGHAI)
+    since = int((current - dt.timedelta(hours=config.lookback_hours)).timestamp())
+    until = int(current.timestamp())
+    with tempfile.TemporaryDirectory(prefix="wechat-helper-") as temp_dir:
+        snapshots = snapshot_account(config.wechat_dir, temp_dir, keys=keys)
+        messages, decode_counts, group_count, seen = extract_messages(
+            temp_dir, config, since, until, allowed_folders=allowed_folders
+        )
+        if config.poster_ocr_conversations:
+            enrich_wechat_images(
+                messages, config.wechat_dir.parent, config.poster_ocr_conversations
+            )
+        rows, ingest_stats = build_source_messages(messages, config)
+        rooms = {row["folder"]: row["channel_label"] for row in rows}
+        report = {
+            "source": "wechat-local",
+            "lookback_hours": config.lookback_hours,
+            "group_count": group_count,
+            "messages_seen": seen,
+            "decode_counts": decode_counts,
+            "ingest_stats": ingest_stats,
+            "snapshot_integrity": {
+                name: value.get("integrity") for name, value in snapshots.items()
+            },
+        }
+        return rows, report, rooms
 
 
 def main(argv: list[str] | None = None) -> int:

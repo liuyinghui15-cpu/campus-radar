@@ -275,6 +275,15 @@ def test_extract_reads_all_group_chats_and_excludes_private(tmp_path):
     assert image["body_text"] == "[微信图片消息]" and image["media_xml"] == IMAGE_XML.decode()
     assert any(message["kind"] == "media" for message in messages)
     assert any("[文件]" in message["body_text"] for message in messages)
+    scoped, _, scoped_groups, scoped_seen = extract_messages(
+        snapshot, config, BASE_TS - 10, BASE_TS + 10, allowed_folders=[GROUP1]
+    )
+    assert scoped_groups == 1 and scoped_seen == 4
+    assert {message["folder"] for message in scoped} == {GROUP1}
+    empty, _, empty_groups, empty_seen = extract_messages(
+        snapshot, config, BASE_TS - 10, BASE_TS + 10, allowed_folders=[]
+    )
+    assert empty == [] and empty_groups == 0 and empty_seen == 0
 
 
 def test_ocr_candidates_and_annotation_on_authorized_group(tmp_path, monkeypatch):
