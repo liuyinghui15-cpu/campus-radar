@@ -1,4 +1,24 @@
 # A 当前交付与接续入口
+
+## PR #101/#102 重签与 #103 readiness 修正
+
+- A 已按 #101 `8fe006c`、#102 `0a4de39` 完成重新复审并提交 `APPROVED`。模板使用纯合成文件名；worker/catalog 将已保存群范围传给 reader，空列表表示不读取群消息；无 reader 时拒绝开启自动计划，调度器跳过 auto 连接。#102 隔离全量测试为 **417 passed、1 warning、5 subtests passed**，C 对相同 head 的批准和 CI success 均已核实。按团队安排由 B 合并 #101/#102。
+- #103 移除 `key_unavailable`、`key_scan_denied` 两个契约外 readiness 标签；V2 解码状态仍须按 `decode_status` 契约处理。新增微信/企微各两种非法 readiness 的浏览器回归，检查操作禁用、只 GET 核查和合法状态恢复。
+- 本轮后端隔离测试已通过；前端本机依赖读取及 Git 工作区核查发生卡顿，改用 GitHub 提交接口发布 #103 修复并以新 head CI 验证。下方 16 套通过记录属于前一版；本轮新 head 的检查结论以 GitHub Checks 为准。本机分支需在 Git 恢复后与远端对齐。
+- V2 的 52 条私有样本及账户级密钥尚待私密授权交接，真实解码、OCR 与客户端端到端验收待完成。#103 等依赖合入及新 head 复审后再推进合并。
+
+## 2026-12-18｜B 自动来源阶段 1 前端接入（A 记录，待 C 复审）
+
+- 基于 `main` `5000998` 接入 B #101/#102 契约的 `#settings/auto-sync` 页面，沿用现有设置布局与主题。展示微信/企微配置、明确授权、账号/群范围/回看时间、自动计划、管理员要求、最近运行、最近成功时间与待提取来源数。
+- `readiness` 按契约逐项显示 `not_configured`、`not_implemented`、`adapter_unavailable`、`needs_admin`、`client_unavailable`、`paused`、`syncing`、`connected`、`error`、`recovering`。只有读取器状态允许时才开放目录读取、单次同步与自动计划；adapter unavailable 时保存的配置明确显示不会读取客户端或启动同步。
+- 使用 `/api/auto-sources`、`/api/sync/status?connection_id=wechat-auto|wecom-auto`、现有 `/api/source-groups` 选择页、`POST /api/sync` 与 `POST /api/auto-sources/{source_type}/stop`。配置/任务 revision、connection/job 身份和状态响应均校验。同步失败不会自动重发，需用户明确重试。V2 `.dat` 继续提示未支持与 OCR 人工核对。
+- 新增 `checks/auto-sources.mjs` 合成浏览器回归并加入 `test:controlled`，覆盖本机适配器不可用、显式授权、只读器可用时群范围、准确暂停任务、重启恢复状态、断网核查失败与恢复、明确手动重试和 390px 布局。另扩充 Web Push 受控检查，覆盖离线时通知点击仍可到事项重试、多设备/失效订阅展示、单设备撤销与 API 离线后的状态恢复。
+- 这些检查只用合成 API/本地 Service Worker，不能替代微信/企微真实客户端、账号/密钥、断网重连或 Web Push 锁屏/离线真机验收。`wechat`/`wecom` 能力仍由服务端维持 `not_implemented`。
+- 团队复审：A 已批准并合入 #100（merge `30096cd`）；C 对该 head 的批准与 CI success 已确认。A 对 #101 提交 `CHANGES_REQUESTED`，原因是公开模板使用了真实交接记录中的缓存文件名。A 对 #102 提交 `CHANGES_REQUESTED`，要求在读取边界施加群范围并避免 adapter unavailable 的自动计划制造周期失败。B 修正后需按新 head 复审；#101/#102 均未合并。
+- 验证：`pnpm test:controlled` 全部 16 套通过；`pnpm check`、`pnpm build`、`pnpm test:contracts`（14 项 + 日期/DST 场景）通过。新增检查使用合成 API/本地 Service Worker；没有真实 WeChat/WXWork 读取、账户/密钥或 V2 OCR。A 的分支 `codex/baymuse-auto-sync-frontend` 已推送，Draft PR #103 面向 `main`，head `5095ec7`；B/C 已收到 #103 审查请求。#101/#102 的新审查请求因 GitHub HTTPS 连接重置未能确认送达，现有正式 review 状态以 PR 页面为准。
+
+---
+
 ## 2026-12-17 A 最终前端回归
 
 - 基于主干 `1ed6842` 的前端 `pnpm check`、`pnpm build` 通过。
