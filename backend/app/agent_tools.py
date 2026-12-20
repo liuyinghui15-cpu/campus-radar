@@ -14,6 +14,7 @@ from .local_sources import (
     catalog_source,
     configured,
     connection_id,
+    export_paths,
     public_connection,
     read_rows,
     save_connection_record,
@@ -72,7 +73,12 @@ def status(request: Request):
         conn = connect(request.app.state.settings.db_path)
         try:
             row = configured(conn, "wechat")
-            _rows, report, rooms = read_rows("wechat", json.loads(row["config_json"]))
+            config = json.loads(row["config_json"])
+            rows, report, rooms = read_rows("wechat", config)
+            paths = export_paths(config["import_path"])
+            timestamps = sorted(item["sent_at"] for item in rows if item.get("sent_at"))
+            report = {**report, "files_seen": len(paths), "file_names": [path.name for path in paths],
+                      "time_start": timestamps[0] if timestamps else None, "time_end": timestamps[-1] if timestamps else None}
         finally:
             conn.close()
         state["discovery"] = {"groups": len(rooms), **report}
@@ -101,7 +107,7 @@ def configure(request: Request, payload: dict):
 def catalog(request: Request):
     _owner(request)
     try:
-        result = catalog_source(request.app.state.settings, "wechat")
+        result = catalog_source(request.app.state.settings, "wechat", include_agent_stats=True)
     except RuntimeError as exc:
         raise _error(str(exc), "请先配置微信群导出文件或文件夹", 409) from None
     except (OSError, ValueError, TypeError) as exc:

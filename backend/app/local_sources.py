@@ -295,7 +295,7 @@ def save_connection_record(settings, source_type, payload):
         conn.close()
 
 
-def catalog_source(settings, source_type):
+def catalog_source(settings, source_type, *, include_agent_stats=False):
     """Read a configured export and update only its group catalog."""
     conn = connect(settings.db_path)
     try:
@@ -303,7 +303,17 @@ def catalog_source(settings, source_type):
         if row is None:
             raise RuntimeError("LOCAL_SOURCE_MISSING")
         config, revision = json.loads(row["config_json"]), row["revision"]
-        _rows, report, rooms = read_rows(source_type, config)
+        rows, report, rooms = read_rows(source_type, config)
+        if include_agent_stats:
+            paths = export_paths(config["import_path"])
+            timestamps = sorted(row["sent_at"] for row in rows if row.get("sent_at"))
+            report = {
+                **report,
+                "files_seen": len(paths),
+                "file_names": [path.name for path in paths],
+                "time_start": timestamps[0] if timestamps else None,
+                "time_end": timestamps[-1] if timestamps else None,
+            }
         conn.execute("BEGIN IMMEDIATE")
         if configured(conn, source_type)["revision"] != revision:
             raise RuntimeError("LOCAL_SOURCE_CHANGED")
