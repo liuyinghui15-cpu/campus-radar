@@ -374,6 +374,10 @@ def test_folder_limits_fail_closed_without_large_fixtures(tmp_path, monkeypatch)
     monkeypatch.setattr(local_sources, 'MAX_EXPORT_FILE_BYTES', 1)
     with pytest.raises(ValueError, match='超过 20 MB'):
         read_rows('wechat', {'import_path': str(folder / '0.json'), 'account_alias': 'limits', 'lookback_hours': 72})
+    monkeypatch.setattr(local_sources, 'MAX_EXPORT_FILE_BYTES', 20_000_000)
+    monkeypatch.setattr(local_sources, 'MAX_EXPORT_TOTAL_BYTES', 1)
+    with pytest.raises(ValueError, match='超过 100 MB'):
+        read_rows('wechat', cfg)
 
 
 def test_catalog_allows_group_selection_before_ingestion_or_model_calls(real_client, tmp_path):
