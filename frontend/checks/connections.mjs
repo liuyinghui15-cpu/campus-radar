@@ -39,6 +39,37 @@ try{
   assert.match(await page.locator('.connection-row').nth(0).innerText(),/尚无成功读取记录/);
   assert.equal(await page.locator('.connection-row').count(),6);
  });results.push('All five connection states and unknown status remain distinct; timestamps use Asia/Shanghai');
+ await scenario({
+  mode:'real',
+  features:{items:'ready',schedule:'ready',website:'ready'},
+  rows:[connection('connected',{last_success_at:'2026-12-18T09:30:00+08:00'}),{
+   id:'website-public',source_type:'website',label:'Public websites',status:'connected',
+   last_success_at:'2026-12-18T09:31:00+08:00',
+   coverage_note:'Read-only website sync completed for the configured pages. Public page visible text only; images, audio and attachments are not recognised. Configured pages: 3.',
+  }],
+ },async page=>{
+  const website=page.locator('[data-connection-id=website-public]');
+  assert.equal(await website.count(),1);
+  assert.match(await website.innerText(),/Public websites/);
+  assert.match(await website.locator('.connection-status').innerText(),/已连接/);
+  assert.match(await website.locator('.connection-coverage').innerText(),/Configured pages: 3/);
+  assert.match(await website.locator('.connection-coverage').innerText(),/images, audio and attachments are not recognised/);
+  assert.equal(await website.locator('[data-sync-start=website-public]').isDisabled(),false);
+ });results.push('Website sources show their own connected status, configured-page count and visible-text-only coverage without claiming attachment recognition');
+ await scenario({
+  mode:'real',
+  features:{items:'ready',website:'ready'},
+  rows:[{
+   id:'website-public',source_type:'website',label:'Public websites',status:'error',
+   last_success_at:'2026-12-18T09:31:00+08:00',
+   coverage_note:'Latest website sync failed; previous successful coverage may be incomplete. Configured pages: 3.',
+  }],
+ },async page=>{
+  const website=page.locator('[data-connection-id=website-public]');
+  assert.match(await website.locator('.connection-status').innerText(),/读取出错/);
+  assert.match(await website.locator('.connection-coverage').innerText(),/previous successful coverage may be incomplete/);
+  assert.equal(await website.locator('[data-sync-start=website-public]').isDisabled(),false);
+ });results.push('Website fetch failure preserves the last-read caveat and leaves only explicit retry available');
  await scenario({},async(page,state)=>{
   assert.match(await page.locator('.connection-mode').innerText(),/合成演示数据.*不代表真实邮箱已连接/);
   assert.match(await page.locator('.connection-features').innerText(),/尚未实现/);
