@@ -19,8 +19,8 @@ from .local_sources import (
     read_rows,
     save_connection_record,
 )
-from .source_groups import list_groups, save_groups_for_source
-from .sync import start_sync
+from .source_groups import list_groups_for_account, save_groups_for_source
+from .sync import SyncConflict, SyncDisabled, start_sync
 
 router = APIRouter(prefix="/api/agent/wechat")
 
@@ -48,7 +48,7 @@ def _state(request: Request) -> dict:
         if row is None:
             return {"configured": False, "source_type": "wechat", "connection_id": connection_id("wechat"), "next_action": "choose_authorized_json_file_or_folder"}
         config = json.loads(row["config_json"])
-        groups = [group for group in list_groups(conn) if group["source_type"] == "wechat"]
+        groups = list_groups_for_account(conn, "wechat", account_id("wechat", config))
         return {
             "configured": True,
             "source_type": "wechat",
@@ -125,7 +125,11 @@ def groups(request: Request, payload: dict):
     conn = connect(request.app.state.settings.db_path)
     try:
         try:
-            result = save_groups_for_source(conn, "wechat", selected)
+            row = configured(conn, "wechat")
+            if row is None:
+                raise _error("LOCAL_SOURCE_MISSING", "请先配置微信群导出文件或文件夹", 409)
+            config = json.loads(row["config_json"])
+            result = save_groups_for_source(conn, "wechat", account_id("wechat", config), selected)
         except ValueError as exc:
             raise _error("GROUPS_CHANGED", str(exc), 409) from None
     finally:
@@ -149,9 +153,12 @@ def sync(request: Request, payload: dict):
         conn.close()
     try:
         job_id = start_sync(request.app.state.settings, "wechat-file")
+    except SyncConflict as exc:
+        raise _error("SYNC_CONFLICT", "已有同步任务正在运行，请先读取当前任务状态", 409) from None
+    except SyncDisabled as exc:
+        raise _error("SYNC_DISABLED", str(exc), 409) from None
     except Exception as exc:
-        code = getattr(exc, "code", "SYNC_FAILED")
-        raise _error(code, str(exc), 409 if code in {"SYNC_CONFLICT", "SYNC_DISABLED"} else 422) from None
+        raise _error("SYNC_FAILED", str(exc), 422) from None
     return {"job_id": job_id, "status": "running", "connection_id": "wechat-file", "next_action": "poll_sync_status"}
 
 

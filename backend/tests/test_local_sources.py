@@ -13,7 +13,7 @@ from app.db import SHANGHAI, connect
 from app.extraction_adapter import set_extractor
 from app.local_sources import account_id, read_rows
 from app.periodic import sync_tick
-from app.source_groups import list_groups, save_groups
+from app.source_groups import list_groups, register_group, save_groups
 from app.store import create_run, finish_run
 
 
@@ -296,6 +296,66 @@ def test_agent_folder_errors_are_understandable(real_client, tmp_path):
     bad.write_text('{unfinished', encoding='utf-8')
     response = real_client.post('/api/agent/wechat/catalog')
     assert response.status_code == 422 and '不是有效的 UTF-8 JSON' in response.json()['error']['message']
+
+
+def test_agent_group_scope_isolated_from_auto_account(real_client, tmp_path):
+    owner(real_client)
+    folder = tmp_path / 'exports'
+    folder.mkdir()
+    (folder / 'one.json').write_text(json.dumps({'messages': [message(1)]}), encoding='utf-8')
+    save(real_client, {'import_path': str(folder), 'account_alias': 'file-account', 'lookback_hours': 72})
+    conn = connect(real_client.app.state.settings.db_path)
+    register_group(conn, 'wechat', 'wechat-local', 'auto@chatroom', '自动账号群')
+    conn.commit()
+    auto_row = conn.execute("SELECT selected FROM source_groups WHERE account='wechat-local'").fetchone()
+    assert auto_row['selected'] == 1
+    conn.close()
+    real_client.post('/api/agent/wechat/catalog')
+    groups = real_client.post('/api/agent/wechat/catalog').json()['groups_detail']
+    assert real_client.put('/api/agent/wechat/groups', json={'selected_ids':[groups[0]['id']]}).status_code == 200
+    conn = connect(real_client.app.state.settings.db_path)
+    assert conn.execute("SELECT selected FROM source_groups WHERE account='wechat-local'").fetchone()['selected'] == 1
+    conn.close()
+
+
+def test_agent_running_sync_returns_conflict(real_client, tmp_path):
+    owner(real_client)
+    cfg = config(tmp_path)
+    save(real_client, cfg)
+    entered, release = threading.Event(), threading.Event()
+    def extract(_mail):
+        entered.set()
+        assert release.wait(5)
+        return {'is_activity': False, 'events': []}
+    set_extractor(extract)
+    started = real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1})
+    assert started.status_code == 200 and entered.wait(3)
+    try:
+        conflict = real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1})
+        assert conflict.status_code == 409 and conflict.json()['error']['code'] == 'SYNC_CONFLICT'
+    finally:
+        release.set()
+    assert wait_run(real_client)['status'] == 'succeeded'
+
+
+def test_folder_limits_fail_closed_without_large_fixtures(tmp_path, monkeypatch):
+    from app import local_sources
+    folder = tmp_path / 'limits'
+    folder.mkdir()
+    for index in range(2):
+        (folder / f'{index}.json').write_text(json.dumps({'messages': [message(index+1)]}), encoding='utf-8')
+    cfg = {'import_path': str(folder), 'account_alias': 'limits', 'lookback_hours': 72}
+    monkeypatch.setattr(local_sources, 'MAX_EXPORT_FILES', 1)
+    with pytest.raises(ValueError, match='超过 1 个'):
+        read_rows('wechat', cfg)
+    monkeypatch.setattr(local_sources, 'MAX_EXPORT_FILES', 500)
+    monkeypatch.setattr(local_sources, 'MAX_EXPORT_MESSAGES', 1)
+    with pytest.raises(ValueError, match='超过 1 条'):
+        read_rows('wechat', cfg)
+    monkeypatch.setattr(local_sources, 'MAX_EXPORT_MESSAGES', 20_000)
+    monkeypatch.setattr(local_sources, 'MAX_EXPORT_FILE_BYTES', 1)
+    with pytest.raises(ValueError, match='超过 20 MB'):
+        read_rows('wechat', {'import_path': str(folder / '0.json'), 'account_alias': 'limits', 'lookback_hours': 72})
 
 
 def test_catalog_allows_group_selection_before_ingestion_or_model_calls(real_client, tmp_path):
