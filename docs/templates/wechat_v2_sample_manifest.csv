@@ -1,0 +1,3 @@
+sample_id,group_hash,source_id,message_ts,xml_ref_hash,cache_class,cache_filename,numeric_timestamp,expected_decode,notes
+synthetic-001,grp_SYNTHETIC,src_SYNTHETIC,2026-01-01T00:00:00+08:00,0123456789abcdef0123456789abcdef,md5,0123456789abcdef0123456789abcdef_t.dat,,decoded,占位示例；真实文件名仅由 C 本机清单保留
+synthetic-002,,,,,numeric,0000000000_1000000000_t.dat,1000000000,key_unavailable,占位示例；纯合成文件名；无密钥先 key_unavailable；有密钥但无消息映射时标 cache_mapping_missing
