@@ -79,6 +79,16 @@ try{
   assert.equal(await page.locator('.candidate').count(),1);
   assert.doesNotMatch(await page.locator('.conversation').innerText(),/本周/);
  });results.push('The recommendation shortcut explicitly selects the recommendation endpoint and labels its actual scope');
+ await scenario({warnings:['使用可解释的本地规则排序；未调用模型，也未保存安排。']},async(page,state)=>{
+  await page.locator('[data-muse-prompt]').click();await settled(page);
+  assert.match(await page.locator('.muse-warning').innerText(),/使用可解释的本地规则排序/);
+  assert.match(await page.locator('.muse-warning').innerText(),/未调用模型/);
+  assert.equal(state.posts.length,1);
+  assert.equal(state.posts[0].path,'/api/assistant/recommend');
+  assert.equal(await page.locator('[data-muse-plan]').count(),1);
+  assert.equal(state.entries.length,0);
+  assert.equal(state.posts.some(post=>post.path==='/api/schedule'),false);
+ });results.push('Recommendation exposes the deterministic rule baseline and model-unavailable reason without writing a schedule');
  await scenario({features:{items:'ready',schedule:'ready',chat:'unavailable',recommend:'ready'}},async(page,state)=>{
   assert.equal(await page.locator('#chat-input').isDisabled(),true);
   assert.equal(await page.locator('[data-muse-prompt]').isEnabled(),true);
