@@ -1,5 +1,14 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-20｜Helper rows 接入 auto 同步/提取链（B 记录）
+
+- 新增 `app.rows_bridge`：读取覃本机 `reader_helper --rows-out` 的私有 rows 文件，接入现有 `wechat-auto`/`wecom-auto` worker、`sync_runs`、群范围和提取链；不读客户端、不持久化密钥、stdout 只输出计数/状态/错误码。
+- 命令：`python -m app.rows_bridge run --source wechat|wecom --rows <private.json> --config <real-config.json> --db <product.db> --allowed-folder ...`；`acceptance` 在临时 DB 依次运行 initial → incremental → pause → restart_recovery → offline → offline_retry。
+- 测试：新增 `test_rows_bridge.py` 覆盖显式范围/报告脱敏、run_once、增量/暂停/重启/断网序列；全量 `pytest -q` → **426 passed, 1 warning, 5 subtests passed**。
+- **真实覃 rows 文件当前不在 B 可访问路径，真实 sequence 运行证据待覃执行后补；本工具不能替代管理员 helper 或真实长期验收。** `wechat`/`wecom` 保持 `not_implemented`。
+
+---
+
 ## 2026-12-20｜A Agent 群聊导入编排与文件夹来源
 
 - 新增 `app.agent_tools`，提供 owner 保护的 `/api/agent/wechat/*` 工具层：状态检查、文件/文件夹配置、目录和统计、群选择、确认后同步、同步状态读取。
