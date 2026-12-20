@@ -62,3 +62,22 @@ def save_groups(conn, selected: list[str]) -> list[dict]:
         conn.rollback()
         raise
     return list_groups(conn)
+
+
+def save_groups_for_source(conn, source_type: str, selected: list[str]) -> list[dict]:
+    """Persist a selection for one Agent-managed source without touching another source."""
+    groups = [group for group in list_groups(conn) if group["source_type"] == source_type]
+    known = {group["id"] for group in groups}
+    if len(selected) != len(set(selected)) or set(selected) - known:
+        raise ValueError("群列表已变化，请重新读取后选择")
+    accounts = {group["id"]: group for group in groups}
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("INSERT OR IGNORE INTO group_scopes(source_type,account) SELECT DISTINCT source_type,account FROM source_groups WHERE source_type=?", (source_type,))
+        conn.execute("UPDATE source_groups SET selected=0 WHERE source_type=?", (source_type,))
+        conn.executemany("UPDATE source_groups SET selected=1 WHERE id=?", [(value,) for value in selected])
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return [group for group in list_groups(conn) if group["source_type"] == source_type]

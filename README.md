@@ -113,6 +113,19 @@ pnpm build
 
 2026-12-18 的全新依赖安装、升级副本与真实附件抽查结果见 [安装与附件验证记录](docs/INSTALLATION_VERIFICATION_2026-12-18.md)。
 
+### Agent 编排群聊导入
+
+部署完成并登录本机个人空间后，Agent 会先检查微信群导出来源。已经配置来源时，它会读取当前文件或文件夹中的规范化 JSON，展示群聊数量、回看时间、消息数量和实际文件范围，随后等待用户选择群聊。只有用户确认后，Agent 才会调用同步接口，执行现有的群目录选择、稳定 `external_id` 去重、内容哈希更新、事项提取和原文引用关联。
+
+首次没有来源时，用户只需对 Agent 说“帮我配置微信群聊”。Agent 会提示选择一个获授权的 JSON 文件或文件夹，校验格式、读取群目录和统计信息，展示选择结果，等待确认后再开始同步。用户也可以继续使用「设置 → 群聊文件同步」页面完成相同配置。
+
+Agent 工具路径为 `GET /api/agent/wechat/status`、`PUT /api/agent/wechat/config`、`POST /api/agent/wechat/catalog`、`PUT /api/agent/wechat/groups`、`POST /api/agent/wechat/sync` 和 `GET /api/agent/wechat/sync-status`。同步工具需要 `confirmed=true` 和当前配置 `revision` 才启动，接口保留本机 owner 权限检查。 详细调用顺序和 JSON 示例见 [`docs/AGENT_TOOLS.md`](docs/AGENT_TOOLS.md)。
+
+文件可以是一个 `.json`，也可以是一个文件夹。文件夹按文件名顺序读取新增 `.json` 文件，单文件上限 20 MB，文件夹最多 500 个 JSON、总大小 100 MB、总消息数 20000。正在写入、权限不足、无效 JSON、群会话格式错误和时间范围无效会返回清晰失败状态。重复文件不会生成重复来源或重复事项，文件内容变化会通过内容哈希触发原有更新流程。自动检查保留现有 60 秒至 86400 秒间隔，服务重启后沿用已保存配置和运行状态。
+
+当前连接仍是用户明确提供的规范化群聊导出文件或文件夹，不是微信客户端实时登录、实时数据库读取或官方微信接口。Agent 只读取用户明确授权的本地路径，模型处理正文前必须完成授权确认。
+
+
 ## 检查
 
 ```powershell

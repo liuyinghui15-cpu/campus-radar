@@ -236,6 +236,68 @@ def test_restart_preserves_pause_and_recovers_interrupted_file_run(real_client, 
         assert stored['revision'] == 1
 
 
+def test_agent_folder_flow_requires_confirmation_and_discovers_new_exports(real_client, tmp_path):
+    owner(real_client)
+    folder = tmp_path / 'wechat-exports'
+    folder.mkdir()
+    first = [message(1), message(2, container_id='course@chatroom')]
+    (folder / 'export-001.json').write_text(json.dumps({'messages': first}), encoding='utf-8')
+    assert real_client.get('/api/agent/wechat/status').json()['configured'] is False
+    saved = real_client.put('/api/agent/wechat/config', json={
+        'config': {'import_path': str(folder), 'account_alias': 'agent-account', 'lookback_hours': 72},
+        'automatic': True, 'interval_seconds': 60, 'revision': 0, 'consent': True,
+    })
+    assert saved.status_code == 200 and saved.json()['next_action'] == 'read_catalog_then_select_groups'
+    state = real_client.get('/api/agent/wechat/status').json()
+    assert state['configured'] is True
+    assert state['discovery']['files_seen'] == 1 and state['discovery']['messages_seen'] == 2
+    catalog = real_client.post('/api/agent/wechat/catalog')
+    assert catalog.status_code == 200 and catalog.json()['groups'] == 2
+    groups = catalog.json()['groups_detail']
+    selected = [groups[0]['id']]
+    assert real_client.put('/api/agent/wechat/groups', json={'selected_ids': selected}).status_code == 200
+    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': False, 'revision': 1}).status_code == 422
+    set_extractor(lambda mail: {'is_activity': False, 'events': []})
+    started = real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1})
+    assert started.status_code == 200 and started.json()['connection_id'] == 'wechat-file'
+    assert wait_run(real_client)['status'] == 'succeeded'
+    conn = connect(real_client.app.state.settings.db_path)
+    assert conn.execute('SELECT COUNT(*) FROM sources').fetchone()[0] == 1
+    conn.close()
+
+    (folder / 'export-002.json').write_text(json.dumps({'messages': [message(3)]}), encoding='utf-8')
+    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1}).status_code == 200
+    assert wait_run(real_client)['status'] == 'succeeded'
+    conn = connect(real_client.app.state.settings.db_path)
+    assert conn.execute('SELECT COUNT(*) FROM sources').fetchone()[0] == 1
+    conn.close()
+    groups = real_client.post('/api/agent/wechat/catalog').json()['groups_detail']
+    all_selected = [group['id'] for group in groups]
+    assert real_client.put('/api/agent/wechat/groups', json={'selected_ids': all_selected}).status_code == 200
+    assert real_client.post('/api/agent/wechat/sync', json={'confirmed': True, 'revision': 1}).status_code == 200
+    assert wait_run(real_client)['status'] == 'succeeded'
+    conn = connect(real_client.app.state.settings.db_path)
+    assert conn.execute('SELECT COUNT(*) FROM sources').fetchone()[0] == 3
+    conn.close()
+
+
+def test_agent_folder_errors_are_understandable(real_client, tmp_path):
+    owner(real_client)
+    folder = tmp_path / 'empty-exports'
+    folder.mkdir()
+    config_payload = {
+        'config': {'import_path': str(folder), 'account_alias': 'agent-account', 'lookback_hours': 72},
+        'automatic': False, 'interval_seconds': 60, 'revision': 0, 'consent': True,
+    }
+    assert real_client.put('/api/agent/wechat/config', json=config_payload).status_code == 200
+    response = real_client.post('/api/agent/wechat/catalog')
+    assert response.status_code == 422 and '没有 .json 文件' in response.json()['error']['message']
+    bad = folder / 'bad.json'
+    bad.write_text('{unfinished', encoding='utf-8')
+    response = real_client.post('/api/agent/wechat/catalog')
+    assert response.status_code == 422 and '不是有效的 UTF-8 JSON' in response.json()['error']['message']
+
+
 def test_catalog_allows_group_selection_before_ingestion_or_model_calls(real_client, tmp_path):
     owner(real_client)
     cfg = config(tmp_path)

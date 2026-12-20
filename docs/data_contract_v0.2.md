@@ -10,6 +10,20 @@
 - 错误为非 2xx + `{"error":{"code":"...","message":"..."}}`，不以空列表掩盖异常。未实现用 501 `NOT_IMPLEMENTED`；依赖不可用用 503。冲突用 409，格式错误 422，未找到 404。
 - 首版单用户、本机单进程，默认 localhost；公开多用户部署前补认证和隔离。本文不是账号授权设计。
 
+
+### Agent 群聊导入工具
+
+真实模式 owner 会话可使用 `/api/agent/wechat/*` 包装层编排现有 `local_sources`、`source_groups` 和 `sync` 流程。状态和目录读取不会调用模型或启动同步。
+
+- `GET /api/agent/wechat/status` 返回是否已配置、来源 revision、当前群选择和文件/文件夹消息统计。
+- `PUT /api/agent/wechat/config` 保存 `{config:{import_path,account_alias,lookback_hours},automatic,interval_seconds,revision,consent:true}`。`import_path` 兼容单个 `.json` 或文件夹。
+- `POST /api/agent/wechat/catalog` 只读取并更新群目录，返回文件数、消息数、时间范围统计和群详情。
+- `PUT /api/agent/wechat/groups` 保存 `{selected_ids:[...]}`，只更新微信来源群范围。
+- `POST /api/agent/wechat/sync` 必须提交 `{confirmed:true,revision:<当前版本>}`，否则不启动同步。
+- `GET /api/agent/wechat/sync-status` 返回现有 `wechat-file` 任务的真实状态。
+
+文件夹按文件名顺序发现 `.json` 文件。每个文件最多 20 MB，文件夹最多 500 个文件、100 MB 总大小和 20000 条消息。文件在读取期间变化、权限不足、格式错误和范围错误会失败并保留上一轮已入库结果。稳定 `external_id`、来源唯一键和内容哈希继续由现有存储逻辑处理重复导入和更新。
+
 ## 2. 统一来源 Source（B → C / B → A）
 
 | 字段 | 含义 |

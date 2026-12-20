@@ -20,6 +20,10 @@ CONFIG_FIELDS = {
     "wechat": {"import_path", "account_alias", "lookback_hours"},
     "wecom": {"import_path", "account_alias", "lookback_hours"},
 }
+MAX_EXPORT_FILE_BYTES = 20_000_000
+MAX_EXPORT_FILES = 500
+MAX_EXPORT_TOTAL_BYTES = 100_000_000
+MAX_EXPORT_MESSAGES = 20_000
 
 
 def connection_id(source_type):
@@ -80,13 +84,59 @@ def config_object(source_type, payload):
     path = payload["import_path"]
     alias = payload["account_alias"]
     hours = payload["lookback_hours"]
+    path_object = Path(path) if isinstance(path, str) else Path(".")
+    path_is_file = path_object.suffix.lower() == ".json"
     if (not isinstance(path, str) or len(path) > 2000 or any(value in path for value in ("\0", "\r", "\n"))
-            or not Path(path).is_absolute() or Path(path).suffix.lower() != ".json"
+            or not path_object.is_absolute() or (not path_is_file and path_object.exists() and not path_object.is_dir())
             or not isinstance(alias, str) or not alias.strip() or len(alias) > 80
             or any(value in alias for value in ("\0", "\r", "\n"))
             or type(hours) is not int or not 1 <= hours <= 720):
         raise ValueError("invalid path, account alias or lookback")
     return payload
+
+
+def export_paths(import_path: str) -> list[Path]:
+    """Return deterministic JSON exports for a selected file or folder."""
+    path = Path(import_path)
+    if not path.exists():
+        raise ValueError("授权导出文件或文件夹不存在")
+    if path.is_file():
+        if path.suffix.lower() != ".json":
+            raise ValueError("导出文件必须是 .json")
+        return [path]
+    if not path.is_dir():
+        raise ValueError("导出路径不是文件或文件夹")
+    files = sorted((item for item in path.iterdir() if item.is_file() and item.suffix.lower() == ".json"), key=lambda item: item.name.casefold())
+    if not files:
+        raise ValueError("导出文件夹中没有 .json 文件")
+    if len(files) > MAX_EXPORT_FILES:
+        raise ValueError(f"导出文件夹中的 JSON 文件超过 {MAX_EXPORT_FILES} 个")
+    return files
+
+
+def _read_export_file(path: Path) -> list[dict]:
+    try:
+        before = path.stat()
+        if before.st_size > MAX_EXPORT_FILE_BYTES:
+            raise ValueError(f"导出文件 {path.name} 超过 20 MB")
+        with path.open("rb") as file:
+            raw = file.read(MAX_EXPORT_FILE_BYTES + 1)
+            after = os.fstat(file.fileno())
+        current = path.stat()
+    except PermissionError:
+        raise ValueError(f"没有权限读取导出文件 {path.name}") from None
+    except FileNotFoundError:
+        raise ValueError(f"导出文件 {path.name} 在读取时消失") from None
+    if len(raw) > MAX_EXPORT_FILE_BYTES or (before.st_size, before.st_mtime_ns, before.st_ino) != (after.st_size, after.st_mtime_ns, after.st_ino) or (after.st_size, after.st_mtime_ns, after.st_ino) != (current.st_size, current.st_mtime_ns, current.st_ino):
+        raise ValueError(f"导出文件 {path.name} 正在写入或读取期间发生变化，请稍后重试")
+    try:
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError(f"导出文件 {path.name} 不是有效的 UTF-8 JSON") from None
+    entries = payload if isinstance(payload, list) else payload.get("messages") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"导出文件 {path.name} 必须是消息数组或包含 messages 数组的对象")
+    return entries
 
 
 def public_connection(conn, settings, source_type):
@@ -119,23 +169,16 @@ def read_rows(source_type, config):
     from .sources import export_message
 
     config_object(source_type, config)
-    path = Path(config["import_path"])
-    with path.open("rb") as file:
-        before = os.fstat(file.fileno())
-        if before.st_size > 20_000_000:
-            raise ValueError("export exceeds 20 MB")
-        raw = file.read(20_000_001)
-        after = os.fstat(file.fileno())
-    current = path.stat()
-    if (len(raw) > 20_000_000 or (before.st_size, before.st_mtime_ns, before.st_ino)
-            != (after.st_size, after.st_mtime_ns, after.st_ino)
-            or (after.st_size, after.st_mtime_ns, after.st_ino)
-            != (current.st_size, current.st_mtime_ns, current.st_ino)):
-        raise ValueError("export changed while reading")
-    payload = json.loads(raw.decode("utf-8-sig"))
-    entries = payload if isinstance(payload, list) else payload.get("messages") if isinstance(payload, dict) else None
-    if not isinstance(entries, list) or len(entries) > 20000:
-        raise ValueError("export must contain at most 20000 messages")
+    paths = export_paths(config["import_path"])
+    entries = []
+    total_bytes = 0
+    for path in paths:
+        total_bytes += path.stat().st_size
+        if total_bytes > MAX_EXPORT_TOTAL_BYTES:
+            raise ValueError("导出文件夹总大小超过 100 MB")
+        entries.extend(_read_export_file(path))
+        if len(entries) > MAX_EXPORT_MESSAGES:
+            raise ValueError(f"导出消息总数超过 {MAX_EXPORT_MESSAGES} 条")
     rows, rooms, identities = [], {}, {}
     outside_window = 0
     missing_time = 0
@@ -169,13 +212,17 @@ def read_rows(source_type, config):
             missing_time += 1
             row["coverage_note"] += " 原始发送时间未提供，该条按导出内容纳入，时间覆盖需核对。"
         rows.append(row)
-    return rows, {
+    report = {
         "messages_seen": len(entries),
         "messages_in_window": len(rows),
         "messages_outside_window": outside_window,
         "messages_without_time": missing_time,
         "messages_duplicate": duplicates,
-    }, rooms
+    }
+    if Path(config["import_path"]).is_dir():
+        report["files_seen"] = len(paths)
+        report["file_names"] = [path.name for path in paths]
+    return rows, report, rooms
 
 
 def connection_snapshot(conn, settings, source_type):
@@ -214,6 +261,61 @@ def _owner(request):
         raise api_error(409, "SYNC_DISABLED", "请在真实本机实例配置群聊来源")
 
 
+def save_connection_record(settings, source_type, payload):
+    """Persist a validated local export connection for API and Agent callers."""
+    from .store import active_run
+
+    config = payload.get("config")
+    if (set(payload) != {"config", "automatic", "interval_seconds", "revision", "consent"}
+            or not isinstance(config, dict) or set(config) - CONFIG_FIELDS[source_type]
+            or type(payload["automatic"]) is not bool or payload["consent"] is not True
+            or type(payload["interval_seconds"]) is not int or not 60 <= payload["interval_seconds"] <= 86400
+            or type(payload["revision"]) is not int or payload["revision"] < 0
+            or len(json.dumps(config)) > 16000):
+        raise ValueError("请提交完整配置，并核对 60 至 86400 秒间隔及来源授权")
+    config_object(source_type, config)
+    conn = connect(settings.db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        previous = configured(conn, source_type)
+        revision = previous["revision"] if previous else 0
+        if revision != payload["revision"]:
+            raise RuntimeError("LOCAL_SOURCE_CHANGED")
+        if active_run(conn, connection_id(source_type)):
+            raise RuntimeError("SYNC_RUNNING")
+        run_floor = conn.execute("SELECT COALESCE(MAX(rowid),0) FROM sync_runs WHERE connection_id=?", (connection_id(source_type),)).fetchone()[0]
+        conn.execute(
+            "INSERT INTO local_source_connections(source_type,config_json,automatic,interval_seconds,revision,updated_at,run_floor) VALUES (?,?,?,?,?,?,?) "
+            "ON CONFLICT(source_type) DO UPDATE SET config_json=excluded.config_json,automatic=excluded.automatic,interval_seconds=excluded.interval_seconds,revision=excluded.revision,updated_at=excluded.updated_at,run_floor=excluded.run_floor",
+            (source_type, json.dumps(config, ensure_ascii=False), int(payload["automatic"]), payload["interval_seconds"], revision + 1, utc_now_iso(), run_floor),
+        )
+        conn.commit()
+        return public_connection(conn, settings, source_type)
+    finally:
+        conn.close()
+
+
+def catalog_source(settings, source_type):
+    """Read a configured export and update only its group catalog."""
+    conn = connect(settings.db_path)
+    try:
+        row = configured(conn, source_type)
+        if row is None:
+            raise RuntimeError("LOCAL_SOURCE_MISSING")
+        config, revision = json.loads(row["config_json"]), row["revision"]
+        _rows, report, rooms = read_rows(source_type, config)
+        conn.execute("BEGIN IMMEDIATE")
+        if configured(conn, source_type)["revision"] != revision:
+            raise RuntimeError("LOCAL_SOURCE_CHANGED")
+        from .source_groups import register_group
+        for folder, label in rooms.items():
+            register_group(conn, source_type, account_id(source_type, config), folder, label)
+        conn.commit()
+        return {"source_type": source_type, "groups": len(rooms), "data_mode": "real", **report}
+    finally:
+        conn.close()
+
+
 @router.get("")
 def list_connections(request: Request):
     _owner(request)
@@ -227,44 +329,19 @@ def list_connections(request: Request):
 @router.put("/{source_type}")
 def save_connection(source_type: str, request: Request, payload: dict):
     from .api import api_error
-    from .store import active_run
-
     _owner(request)
     if source_type not in SOURCE_TYPES:
         raise api_error(404, "CONNECTION_NOT_FOUND", "未知本地来源")
     if set(payload) != {"config", "automatic", "interval_seconds", "revision", "consent"}:
         raise api_error(422, "INVALID_LOCAL_SOURCE", "请提交完整的本地来源配置")
-    config = payload["config"]
-    if (not isinstance(config, dict) or set(config) - CONFIG_FIELDS[source_type]
-            or type(payload["automatic"]) is not bool or payload["consent"] is not True
-            or type(payload["interval_seconds"]) is not int or not 60 <= payload["interval_seconds"] <= 86400
-            or type(payload["revision"]) is not int or payload["revision"] < 0
-            or len(json.dumps(config)) > 16000):
-        raise api_error(422, "INVALID_LOCAL_SOURCE", "请核对账号、读取范围、60 至 86400 秒间隔及来源授权")
     try:
-        config_object(source_type, config)
+        return save_connection_record(request.app.state.settings, source_type, payload)
+    except RuntimeError as exc:
+        if str(exc) == "LOCAL_SOURCE_CHANGED":
+            raise api_error(409, str(exc), "配置已变化，请重新读取后保存") from None
+        raise api_error(409, str(exc), "请先停止并等待当前同步结束，再修改配置") from None
     except (ValueError, TypeError):
         raise api_error(422, "INVALID_LOCAL_SOURCE", "请核对本机目录、账号标识及群聊范围") from None
-    conn = connect(request.app.state.settings.db_path)
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        previous = configured(conn, source_type)
-        revision = previous["revision"] if previous else 0
-        if revision != payload["revision"]:
-            raise api_error(409, "LOCAL_SOURCE_CHANGED", "配置已变化，请重新读取后保存")
-        if active_run(conn, connection_id(source_type)):
-            raise api_error(409, "SYNC_RUNNING", "请先停止并等待当前同步结束，再修改配置")
-        run_floor = conn.execute("SELECT COALESCE(MAX(rowid),0) FROM sync_runs WHERE connection_id=?", (connection_id(source_type),)).fetchone()[0]
-        conn.execute(
-            "INSERT INTO local_source_connections(source_type,config_json,automatic,interval_seconds,revision,updated_at,run_floor) "
-            "VALUES (?,?,?,?,?,?,?) ON CONFLICT(source_type) DO UPDATE SET config_json=excluded.config_json,"
-            "automatic=excluded.automatic,interval_seconds=excluded.interval_seconds,revision=excluded.revision,updated_at=excluded.updated_at,run_floor=excluded.run_floor",
-            (source_type, json.dumps(config, ensure_ascii=False), int(payload["automatic"]), payload["interval_seconds"], revision + 1, utc_now_iso(), run_floor),
-        )
-        conn.commit()
-        return public_connection(conn, request.app.state.settings, source_type)
-    finally:
-        conn.close()
 
 
 @router.post("/{source_type}/stop")
@@ -281,27 +358,12 @@ def stop_connection(source_type: str, request: Request, payload: dict):
 @router.post("/{source_type}/catalog")
 def discover_groups(source_type: str, request: Request):
     from .api import api_error
-    from .source_groups import register_group
-
     _owner(request)
     if source_type not in SOURCE_TYPES:
         raise api_error(404, "CONNECTION_NOT_FOUND", "未知本地来源")
-    conn = connect(request.app.state.settings.db_path)
     try:
-        row = configured(conn, source_type)
-        if row is None:
-            raise api_error(409, "LOCAL_SOURCE_MISSING", "请先保存文件连接配置")
-        config, revision = json.loads(row["config_json"]), row["revision"]
-        try:
-            _rows, report, rooms = read_rows(source_type, config)
-        except (OSError, ValueError, TypeError):
-            raise api_error(422, "LOCAL_SOURCE_READ_FAILED", "请核对导出文件路径、格式、读取权限及群会话") from None
-        conn.execute("BEGIN IMMEDIATE")
-        if configured(conn, source_type)["revision"] != revision:
-            raise api_error(409, "LOCAL_SOURCE_CHANGED", "配置已变化，请重新读取群目录")
-        for folder, label in rooms.items():
-            register_group(conn, source_type, account_id(source_type, config), folder, label)
-        conn.commit()
-        return {"source_type": source_type, "groups": len(rooms), "data_mode": "real", **report}
-    finally:
-        conn.close()
+        return catalog_source(request.app.state.settings, source_type)
+    except RuntimeError as exc:
+        raise api_error(409, str(exc), "请先保存文件连接配置或重新读取群目录") from None
+    except (OSError, ValueError, TypeError) as exc:
+        raise api_error(422, "LOCAL_SOURCE_READ_FAILED", str(exc)) from None
