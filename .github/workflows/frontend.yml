@@ -4,11 +4,17 @@ on:
   pull_request:
     paths:
       - 'frontend/**'
+      - 'backend/app/mail/**'
+      - 'backend/app/store.py'
+      - 'backend/app/api.py'
       - '.github/workflows/frontend.yml'
   push:
     branches: [main]
     paths:
       - 'frontend/**'
+      - 'backend/app/mail/**'
+      - 'backend/app/store.py'
+      - 'backend/app/api.py'
       - '.github/workflows/frontend.yml'
   workflow_dispatch:
 
@@ -20,6 +26,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  xlsx_sources_http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      VITE_DATA_MODE: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: |
+          python -m venv ../backend/.venv
+          ../backend/.venv/bin/python -m pip install -r ../backend/requirements.txt
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:xlsx-sources:http
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xlsx-source-http-synthetic-checks
+          path: frontend/checks/artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15

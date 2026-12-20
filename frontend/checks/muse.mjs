@@ -27,7 +27,7 @@ async function scenario(options,run){
   }else if(path.startsWith('/api/sources/')){
    const id=decodeURIComponent(path.split('/').at(-1));
    if(state.sourceFailure){status=503;json={error:{message:'SOURCE_FAILURE'}};}
-   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':state.quoteInSubject?quote:'[合成] 指定来源 '+id,body_text:state.quoteMissing||state.quoteInSubject?'合成正文没有相应引文。':quote+'。另一条完整合成信息。',sent_at:null,attachments:state.attachments||[]};
+   else json={source_id:state.sourceMismatch?'wrong-source':id,subject:state.sourceMismatch?'WRONG_SOURCE_MUST_NOT_RENDER':state.quoteInSubject?quote:'[合成] 指定来源 '+id,body_text:state.sourceBody??(state.quoteMissing||state.quoteInSubject?'合成正文没有相应引文。':quote+'。另一条完整合成信息。'),sent_at:null,attachments:state.attachments||[]};
   }else if(path.startsWith('/api/assistant/')){
    state.posts.push({path,body:route.request().postDataJSON()});
    if(state.delay)await new Promise(resolve=>setTimeout(resolve,state.delay));
@@ -266,6 +266,45 @@ try{
   assert.match(await page.locator('.source-attachments').innerText(),/第 2 页.*未识别/);
   assert.match(await page.locator('.source-attachments').innerText(),/本机识别/);
  });results.push('Attachment page/OCR metadata and unreadable-page status remain visible beside citations');
+ const xlsx = {
+  id: 'xlsx-synthetic', name: '合成活动.xlsx',
+  mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  size: 2048, status: 'parsed',
+  segments: [{ location: '工作表 活动表', method: 'text', text: 'A1=' + quote + '\nB1=46000\nC1=42' }],
+ };
+ await scenario({
+  attachments: [xlsx],
+  sourceBody: '[附件 合成活动.xlsx / 工作表 活动表]\nA1=' + quote + '\nB1=46000\nC1=42',
+ }, async (page, state) => {
+  await ask(page);
+  await settled(page);
+  await page.locator('[data-muse-citation]').click();
+  await page.waitForSelector('.muse-source-view .source-body mark');
+  assert.equal(await page.locator('.muse-source-view .source-body mark').innerText(), quote);
+  await page.locator('.source-attachments summary').click();
+  assert.match(await page.locator('.source-attachments').innerText(), /合成活动.xlsx.*已读取/s);
+  assert.match(await page.locator('.source-attachments').innerText(), /工作表 活动表/);
+  assert.match(await page.locator('.muse-source-view .source-body').innerText(), /B1=46000\s+C1=42/);
+  assert.doesNotMatch(await page.locator('.source-attachments').innerText(), /本机识别/);
+  assert.deepEqual(state.posts.map(post => post.path), ['/api/assistant/chat']);
+ });
+ results.push('XLSX worksheet/cell evidence is verified in source body; raw date serial and cached value stay literal without schedule writes');
+ await scenario({
+  attachments: [{ ...xlsx, status: 'mail_text_limit', segments: [] }],
+  sourceBody: '预算外 XLSX 正文未并入此来源。',
+ }, async (page, state) => {
+  await ask(page);
+  await settled(page);
+  assert.doesNotMatch(await page.locator('.conversation').innerText(), /依据指定的合成通知/);
+  assert.equal(await page.locator('.candidate').count(), 0);
+  assert.equal(await page.locator('[data-muse-recheck]').count(), 1);
+  await page.locator('[data-muse-citation]').click();
+  await page.waitForSelector('.muse-source-view [role=alert]');
+  assert.match(await page.locator('.muse-source-view [role=alert]').innerText(), /引文未出现在指定来源/);
+  assert.equal(await page.locator('.muse-source-view mark').count(), 0);
+  assert.deepEqual(state.posts.map(post => post.path), ['/api/assistant/chat']);
+ });
+ results.push('XLSX over the whole-mail budget cannot validate an assistant citation from metadata alone');
  await scenario({delay:650},async page=>{
   await ask(page);await page.waitForSelector('.muse-thinking');
   assert.match(await page.locator('.muse-thinking').innerText(),/正在思考/);
