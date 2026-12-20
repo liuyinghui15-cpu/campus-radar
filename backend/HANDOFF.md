@@ -5,7 +5,7 @@
 - 新增 `app.reader_helper`：管理员 PowerShell 下的 B1/B2 只读 helper；`status` 只检查管理员/配置，`read` 要求显式 `--allowed-folder`，不写产品数据库、不联网、不持久化密钥；stdout 只返回计数/完整性报告，`--rows-out` 可选私有本机文件。
 - B2/B1 增加 `read_source_rows()` 只读入口；`extract_messages()` 支持 `allowed_folders` 并在读取边界过滤未选群；空范围不读取任何群。B1 只接受 `R:`，B2 只接受 `@chatroom`。
 - fail-closed：非管理员 `ADMIN_REQUIRED`、无范围 `SCOPE_REQUIRED`、非法范围 `INVALID_SCOPE`、配置/读取失败结构化错误；helper 不静默提权、不读取客户端或密钥。
-- 测试：`test_reader_helper.py` 覆盖管理员/范围/状态只读/输出脱敏/rows-out/CLI fail-closed；B1/B2 边界测试覆盖显式范围与空范围。全量 `pytest -q` → **428 passed, 1 warning, 5 subtests passed**（以实际执行结果为准）。
+- 测试：`test_reader_helper.py` 覆盖管理员/范围/状态只读/输出脱敏/rows-out/CLI fail-closed/输出写入失败；B1/B2 边界测试覆盖显式范围与空范围。全量 `pytest -q` → **429 passed, 1 warning, 5 subtests passed**（以实际执行结果为准）。
 - **真实验收仍需覃**：管理员环境、授权账号、B1 固定 `R:` 群/B2 `@chatroom` 群；本轮未在真实客户端运行 helper，也不改变 `wechat`/`wecom=not_implemented`。
 
 ---

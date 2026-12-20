@@ -108,7 +108,13 @@ def read(
             code = "READER_FAILED"
         raise HelperError(code, "reader failed; check authorized client, config and administrator session") from exc
     if rows_out is not None:
-        rows_out.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        try:
+            rows_out.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        except OSError as exc:
+            raise HelperError(
+                "OUTPUT_WRITE_FAILED",
+                "could not write private rows output; no raw rows were returned on stdout",
+            ) from exc
     return {
         "source": source,
         "scope": folders,

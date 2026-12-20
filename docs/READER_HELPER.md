@@ -48,7 +48,7 @@ B1：
 - 配置沿用现有 `wechat_config.json` / `wecom_config.json`：B2 需要 `wechat_dir`、`self_wxid`、`lookback_hours` 等；B1 需要 `account_dir`、`expected_self_id`、`expected_corp_id`、`expected_corp_name`、`groups_only=true`、`allowed_conversations` 等。不要包含密钥。
 - `status`：返回 `source`、`requires_admin`、`admin`、`ready`，不读取来源、不调用模型。
 - `read`：stdout 只返回 `source`、`scope`、`report`（计数、decode/integrity）、`rooms`、`rows_out`、`rows_written`；不返回正文。`--rows-out` 才写本机私有 rows 文件。
-- 失败码：`ADMIN_REQUIRED`、`SCOPE_REQUIRED`、`INVALID_SCOPE`、`INVALID_SOURCE`、`INVALID_CONFIG`、`INVALID_OUTPUT`、`KEY_UNAVAILABLE`、`READER_FAILED`；失败时不读取未授权范围、不伪造结果。
+- 失败码：`ADMIN_REQUIRED`、`SCOPE_REQUIRED`、`INVALID_SCOPE`、`INVALID_SOURCE`、`INVALID_CONFIG`、`INVALID_OUTPUT`、`OUTPUT_WRITE_FAILED`、`KEY_UNAVAILABLE`、`READER_FAILED`；失败时不读取未授权范围、不伪造结果。
 
 ## 真实验收清单（需覃）
 

@@ -73,3 +73,21 @@ def test_cli_returns_structured_failure_without_admin(monkeypatch, capsys, tmp_p
     ])
     assert code == 2
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "ADMIN_REQUIRED"
+
+
+def test_cli_rows_output_write_failure_is_structured(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(reader_helper, "is_admin", lambda: True)
+    monkeypatch.setattr(reader_helper, "_load_config", lambda source, path: object())
+    monkeypatch.setattr(
+        reader_helper, "_read_source_rows",
+        lambda source, config, folders: ([{"body_text": "synthetic"}], {"messages_seen": 1}, {}),
+    )
+    missing_parent = tmp_path / "missing" / "rows.json"
+    code = reader_helper.main([
+        "read", "--source", "wechat", "--config", str(tmp_path / "config.json"),
+        "--allowed-folder", "1001@chatroom", "--rows-out", str(missing_parent),
+    ])
+    assert code == 2
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["error"]["code"] == "OUTPUT_WRITE_FAILED"
+    assert "synthetic" not in json.dumps(payload, ensure_ascii=False)
