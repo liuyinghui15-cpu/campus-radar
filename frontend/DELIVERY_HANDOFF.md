@@ -1,5 +1,12 @@
 # A 当前交付与接续入口
 
+## 2026-12-18｜main 同步与 PR 复审状态
+
+- #101、#102 已合入 `main`，当前 main 为 `2c53dfa`。
+- #103 已同步 main，当前 head 为 `d33784e`。#104 已对齐更新后的 #103，当前 head 为 `a19d775c`。C 已被请求按新 head 重签。
+- #104 的 XLSX HTTP CI 和前端 CI 在上一 head 均通过，新的合并 head 需再次以 GitHub Checks 为准。两条 PR 保持 Draft，待 C 重签后由团队决定转为 ready 并合并。
+- #105 的 Muse 验收矩阵由 A 提交 `CHANGES_REQUESTED`。待修订内容包括合成与真实验收状态拆分、LLM 不得绕过确定性约束，以及引文失败时与当前 fail-closed 行为一致的降级状态。
+
 ## 2026-12-18｜A 补齐 XLSX 实际解析到来源展示的回归
 
 - 在现有 Draft PR #104 上追加 `checks/serve-xlsx-sources.py` 与 `checks/xlsx-sources-http.mjs`。本轮直接调用 #100 已合入的 MIME/XLSX 解析、来源持久化与 `/api/sources/{id}`，再通过构建后的页面打开附件来源。输入为内存生成的 MIME/XLSX，事项草稿为合成夹具，运行于新临时数据库及明确的 fixture Settings。
@@ -25,7 +32,7 @@ pnpm test:xlsx-sources:http
 - 扩展来源面板回归，核查 XLSX 工作表、单元格、原始日期序号 `46000`、公式缓存结果 `42`、整封邮件字符预算状态及相邻 OCR 的“本机识别，需人工核对”。Muse 新增两组 XLSX 引文回归，正文可核实才展示回复，预算外正文的引文保持核查失败。Muse 当前 **32 组通过**，来源阅读 **12 组通过**。这些浏览器附件数据为合成响应，XLSX 实际解析由 #100/#102 的后端测试覆盖。
 - #102 后端隔离全量复跑 **417 passed、1 warning、5 subtests passed**。warning 为 Starlette 测试客户端依赖弃用提示。前端 **16 套受控回归全部通过**，`pnpm test:preview`、`pnpm check`、API 模式 `pnpm build`、`pnpm test:contracts`（14 项及日期/DST 检查）均通过。新增 HTTP 联调在最终脚本上复跑通过。
 - `git diff --check` 通过。已对本轮 6 个变更/新增文件扫描私钥、GitHub token、模型 key、长 Bearer token 等模式，发现 0 项。HTTP owner 使用专门的合成密码，临时数据库和审计输出均位于 Git 忽略范围。
-- 工作区已与 #103 `50083fd` 对齐，前次依赖访问卡顿已恢复。检查时本机 `8790` 端口未监听，部署目录仍有历史 `5000998` 状态记录，本轮验收使用独立临时实例。部署真实实例前须完成一致性备份并核查真实账号配置。
+- 工作区已与 #104 当前 head `a19d775c` 对齐，#103 的同步合并 head 为 `d33784e`。检查时本机 `8790` 端口未监听，部署目录仍有历史状态记录，本轮验收使用独立临时实例。部署真实实例前须完成一致性备份并核查真实账号配置。
 - V2 的 52 条私有样本与账户级密钥仍待私密授权交接。真实 V2 解码/OCR、长期同步、Web Push 锁屏/离线/多设备真机、真实 SMTP 限流的验收记录待环境配合。
 
 ### 复跑 HTTP 联调
