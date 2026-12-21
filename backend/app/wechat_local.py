@@ -842,11 +842,15 @@ def main(argv: list[str] | None = None) -> int:
     v2_accept.add_argument("--cache-root", required=True, type=Path)
     v2_accept.add_argument("--out", required=True, type=Path)
     v2_accept.add_argument("--scan-image-key", action="store_true")
-    v2_accept.add_argument("--xor-key", type=lambda value: int(value, 0), default=0x88)
+    v2_accept.add_argument("--xor-key", type=lambda value: int(value, 0), default=None)
+    v2_accept.add_argument("--wxid", default=None)
+    v2_accept.add_argument("--stat-root", type=Path, default=None)
     v2_key = commands.add_parser(
         "v2-key-scan", help="scan running Weixin.exe memory for a V2 image key (never prints it)"
     )
     v2_key.add_argument("--sample", required=True, type=Path)
+    v2_key.add_argument("--wxid", default=None)
+    v2_key.add_argument("--stat-root", type=Path, default=None)
     args = parser.parse_args(argv)
     if args.command == "sync":
         try:
@@ -867,6 +871,7 @@ def main(argv: list[str] | None = None) -> int:
             report = accept_manifest(
                 args.manifest, args.cache_root, out_path=args.out,
                 scan_image_key_flag=args.scan_image_key, xor_key=args.xor_key,
+                wxid=args.wxid, stat_root=args.stat_root,
             )
         except (OSError, ValueError, csv.Error) as exc:
             print(f"[wechat-local ERROR] {exc}", file=sys.stderr)
@@ -882,7 +887,9 @@ def main(argv: list[str] | None = None) -> int:
         from .wechat_v2 import key_scan_report
 
         try:
-            report = key_scan_report(args.sample)
+            report = key_scan_report(
+                args.sample, wxid=args.wxid, stat_root=args.stat_root,
+            )
         except OSError as exc:
             print(f"[wechat-local ERROR] {exc}", file=sys.stderr)
             return 2

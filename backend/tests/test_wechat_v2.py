@@ -2,10 +2,10 @@
 
 import csv
 import ctypes
+import hashlib
 import json
 import struct
 
-from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from app import wechat_v2
@@ -15,16 +15,14 @@ KEY = b"0123456789abcdef"
 KEY32 = KEY + b"y" * 16
 
 
-def _v2_fixture():
+def _v2_fixture(key=KEY, xor_key=0x2A):
     image = b"\xff\xd8\xff\xe0" + bytes(range(1, 29))
     aes_plain = image[:16]
     raw = image[16:24]
     xor = image[24:]
-    padder = padding.PKCS7(128).padder()
-    padded = padder.update(aes_plain) + padder.finalize()
-    encryptor = Cipher(algorithms.AES(KEY), modes.ECB()).encryptor()
-    ciphertext = encryptor.update(padded) + encryptor.finalize()
-    xor_data = bytes(value ^ 0x88 for value in xor)
+    encryptor = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
+    ciphertext = encryptor.update(aes_plain) + encryptor.finalize()
+    xor_data = bytes(value ^ xor_key for value in xor)
     header = wechat_v2.V2_MAGIC + struct.pack("<II", len(ciphertext), len(xor_data)) + b"\x00"
     return header + ciphertext + raw + xor_data, ciphertext[:16], image
 
@@ -60,9 +58,45 @@ def test_decode_v2_bytes_roundtrip_and_error_statuses():
     assert result["decode_status"] == "decoded"
     assert result["image"] == image
     assert result["image_kind"] == "jpg"
+    assert wechat_v2._derive_xor_key(data) == 0x2A
     assert wechat_v2.decode_v2_bytes(data, b"fedcba9876543210")["decode_status"] == "corrupt"
     assert wechat_v2.decode_v2_bytes(b"bad", KEY)["decode_status"] == "truncated"
     assert wechat_v2.decode_v2_bytes(b"not-v2" + data[6:], KEY)["decode_status"] == "unsupported_version"
+
+
+def test_derive_image_key_from_readonly_statistic_names(tmp_path):
+    code = "3835416730"
+    wxid = "wxid_synthetic"
+    key = hashlib.md5(f"{code}{wxid}".encode("utf-8")).hexdigest()[:16].encode("ascii")
+    _data, ciphertext, _image = _v2_fixture(key=key)
+    stat_root = tmp_path / "stat"
+    kvcomm = stat_root / "net_1" / "kvcomm"
+    kvcomm.mkdir(parents=True)
+    (kvcomm / f"key_{code}_4065599755_1_1796308123_14443_3600_input.statistic").write_text("", encoding="utf-8")
+    found = wechat_v2.derive_image_key(ciphertext, wxid=wxid, stat_root=stat_root)
+    assert found["status"] == "derived"
+    assert found["key"] == key
+    assert found["candidates"] == 1
+
+
+def test_ocr_accepts_recognized_and_little_text_statuses(monkeypatch):
+    for status in ("recognized", "little-text"):
+        monkeypatch.setattr(
+            wechat_v2, "recognize_path_map",
+            lambda _paths, s=status: {"sample": {"status": s, "text": "合成 OCR 文本"}},
+        )
+        ocr_status, review, body, error = wechat_v2._ocr(
+            b"\xff\xd8\xff\xe0", "jpg", True,
+        )
+        assert ocr_status == "ok"
+        assert review == "needs_review"
+        assert "合成 OCR 文本" in body
+        assert error == ""
+    monkeypatch.setattr(
+        wechat_v2, "recognize_path_map",
+        lambda _paths: {"sample": {"status": "little-text", "text": ""}},
+    )
+    assert wechat_v2._ocr(b"\xff\xd8\xff\xe0", "jpg", True)[0] == "empty"
 
 
 def test_key_scanner_finds_key_in_memory_and_never_reports_it_in_public_fields():

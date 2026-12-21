@@ -2,9 +2,10 @@
 
 ## 2026-12-21｜微信 V2 图片验收入口（B 记录）
 
-- 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key]`；`v2-key-scan --sample <private.dat>` 扫描运行中的 `Weixin.exe` 内存并把图片 AES key 只留在进程内验证，不打印/不落盘；`v2-key-scan` 只输出状态/指纹。
-- `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 仅 `ocr_allowed=yes` 且解码成功后调用本机 Windows OCR，不输出 OCR 文本/图片字节/路径/密钥。
-- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、错误枚举、内存 key 候选验证、无密钥 manifest 和注入 key 的 md5 解码；全量 `pytest -q` → **438 passed, 1 warning, 5 subtests passed**。
+- 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key] [--wxid]`；`v2-key-scan --sample <private.dat>` 先读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 code，用 `MD5(str(code)+wxid)[:16]` 只在内存派生并验证；派生失败才回退 `Weixin.exe` 内存扫描；不打印/不落盘，只输出状态/指纹。
+- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；XOR key 从尾部 JPEG `FFD9` 推导、无效尾部回退 `0x2A`；OCR 接受 `recognized`/`little-text` 映射 `ocr_status=ok`（空文本 empty）。
+- `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
+- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态和扫描 NULL BaseAddress/fake kernel32；全量 `pytest -q` → **445 passed, 1 warning, 5 subtests passed**。
 - 真实 52 条样本仍需 C 私有 manifest + 覃本机 cache/账户级 key；当前没有真实 key/样本实测，不把合成通过写成真实 OCR 验收。`wechat`/`wecom` 保持 `not_implemented`。
 
 ---

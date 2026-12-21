@@ -13,6 +13,7 @@ import csv
 import ctypes
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
@@ -23,6 +24,7 @@ from typing import Any, Iterable
 from .wecom_local import recognize_path_map
 
 V2_MAGIC = b"\x07\x08V2\x08\x07"
+DEFAULT_XOR_KEY = 0x2A
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
 IMAGE_MAGICS = (
     (b"\xff\xd8\xff", "jpg"),
@@ -46,14 +48,16 @@ def _image_kind(data: bytes) -> str | None:
     return None
 
 
-def _unpad(data: bytes) -> bytes:
-    from cryptography.hazmat.primitives import padding
+def _derive_xor_key(data: bytes, default: int = DEFAULT_XOR_KEY) -> int:
+    if len(data) >= 2:
+        first = data[-2] ^ 0xFF
+        last = data[-1] ^ 0xD9
+        if first == last:
+            return first
+    return default
 
-    unpadder = padding.PKCS7(128).unpadder()
-    return unpadder.update(data) + unpadder.finalize()
 
-
-def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int = 0x88) -> dict[str, Any]:
+def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int | None = None) -> dict[str, Any]:
     """Decode V2 bytes in memory. Never writes the decoded image."""
     if isinstance(image_key, str):
         image_key = image_key.encode("ascii")[:16]
@@ -79,11 +83,13 @@ def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int = 0x88)
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
         decryptor = Cipher(algorithms.AES(image_key[:16]), modes.ECB()).decryptor()
-        aes_plain = _unpad(decryptor.update(data[offset:offset + aligned_aes_size]) + decryptor.finalize())
+        # Real 4.2.1.11 V2 samples have no PKCS7 padding in the AES segment.
+        aes_plain = decryptor.update(data[offset:offset + aligned_aes_size]) + decryptor.finalize()
     except Exception:
         return {"decode_status": "corrupt", "image": None, "image_kind": None}
+    used_xor = _derive_xor_key(data) if xor_key is None else (xor_key & 0xFF)
     raw = data[offset + aligned_aes_size:raw_end]
-    xor = bytes(value ^ (xor_key & 0xFF) for value in data[raw_end:])
+    xor = bytes(value ^ used_xor for value in data[raw_end:])
     image = aes_plain + raw + xor
     kind = _image_kind(image)
     if kind is None:
@@ -100,6 +106,63 @@ def _verify_image_key(key_: bytes, ciphertext: bytes) -> bool:
         return _image_kind(plain) is not None
     except Exception:
         return False
+
+
+def _wxid_candidates(wxid: str | None, cache_root: str | Path | None) -> list[str]:
+    values: list[str] = []
+
+    def add(value: str | None) -> None:
+        if value and value not in values:
+            values.append(value)
+
+    if wxid:
+        add(wxid)
+    if cache_root:
+        path = Path(cache_root).resolve()
+        for ancestor in [path, *path.parents]:
+            if ancestor.name.lower() == "attach" and ancestor.parent.name.lower() == "msg":
+                account = ancestor.parent.parent.name
+                add(account)
+                match = re.match(r"^(.*)_\d+$", account)
+                if match:
+                    add(match.group(1))
+                break
+    return values
+
+
+def derive_image_key(
+    ciphertext: bytes,
+    *,
+    wxid: str | None = None,
+    cache_root: str | Path | None = None,
+    stat_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Derive the 4.2.1.11 image key from read-only kvcomm statistic names."""
+    if len(ciphertext) < 16:
+        return {"status": "no_sample", "key": None, "candidates": 0}
+    wxids = _wxid_candidates(wxid, cache_root)
+    if not wxids:
+        return {"status": "no_wxid", "key": None, "candidates": 0}
+    if stat_root is None:
+        appdata = os.environ.get("APPDATA")
+        if not appdata:
+            return {"status": "no_stat_root", "key": None, "candidates": 0}
+        stat_root = Path(appdata) / "Tencent" / "xwechat"
+    root = Path(stat_root)
+    if not root.is_dir():
+        return {"status": "no_stat_root", "key": None, "candidates": 0}
+    candidates = 0
+    for path in sorted(root.glob("net*/kvcomm/key_*.statistic")):
+        match = re.match(r"key_(\d+)_", path.name)
+        if not match:
+            continue
+        code = match.group(1)
+        for account in wxids:
+            candidate = hashlib.md5(f"{code}{account}".encode("utf-8")).hexdigest()[:16].encode("ascii")
+            candidates += 1
+            if _verify_image_key(candidate, ciphertext[:16]):
+                return {"status": "derived", "key": candidate, "candidates": candidates}
+    return {"status": "not_found", "key": None, "candidates": candidates}
 
 
 def find_image_aes_key_in_chunks(ciphertext: bytes, chunks: Iterable[bytes]) -> dict[str, Any]:
@@ -312,10 +375,10 @@ def _ocr(
             return "failed", "not_applicable", "[微信图片消息]", "OCR_INPUT_WRITE_FAILED"
         result = recognize_path_map({"sample": str(path)}).get("sample", {})
     status = result.get("status", "ocr-failed")
-    if status == "ok" and str(result.get("text") or "").strip():
+    if status in ("recognized", "little-text", "ok") and str(result.get("text") or "").strip():
         text = f"海报OCR（本机识别，需人工核对）：{result['text']}"
         return "ok", "needs_review", text, ""
-    if status == "ok":
+    if status in ("recognized", "little-text", "ok"):
         return "empty", "not_applicable", "[微信图片消息]", ""
     if status == "ocr-unavailable":
         return "unavailable", "not_applicable", "[微信图片消息]", ""
@@ -325,7 +388,7 @@ def _ocr(
 def _result(
     row: dict[str, str], cache_class: str, image_ref_hash: str | None,
     decode_status: str, *, image: bytes | None = None, kind: str | None = None,
-    image_key: bytes | None = None, xor_key: int = 0x88, ocr_allowed: bool = False,
+    image_key: bytes | None = None, xor_key: int | None = None, ocr_allowed: bool = False,
 ) -> dict[str, Any]:
     ocr_status = "not_attempted"
     review_status = "not_applicable"
@@ -377,8 +440,10 @@ def accept_manifest(
     *,
     out_path: str | Path,
     scan_image_key_flag: bool = False,
-    xor_key: int = 0x88,
+    xor_key: int | None = None,
     image_key: bytes | None = None,
+    wxid: str | None = None,
+    stat_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run deidentified V2 acceptance over a private manifest/cache."""
     with Path(manifest_path).open(encoding="utf-8-sig", newline="") as handle:
@@ -405,12 +470,23 @@ def accept_manifest(
         if first is None:
             key_scan["status"] = "no_sample"
         else:
-            scan = scan_image_key(first)
-            image_key = scan.get("key")
-            key_scan = {
-                "status": scan["status"], "pids": scan.get("pids", 0),
-                "regions": scan.get("regions", 0), "candidates": scan.get("candidates", 0),
-            }
+            derived = derive_image_key(
+                first, wxid=wxid, cache_root=cache_root, stat_root=stat_root
+            )
+            if derived["status"] == "derived":
+                image_key = derived["key"]
+                key_scan = {
+                    "status": "derived", "pids": 0, "regions": 0,
+                    "candidates": derived.get("candidates", 0),
+                }
+            else:
+                scan = scan_image_key(first)
+                image_key = scan.get("key")
+                key_scan = {
+                    "status": scan["status"], "pids": scan.get("pids", 0),
+                    "regions": scan.get("regions", 0),
+                    "candidates": scan.get("candidates", 0),
+                }
             if image_key:
                 key_scan["key_fingerprint"] = key_fingerprint(image_key)
     for row in rows:
@@ -463,10 +539,23 @@ def accept_manifest(
     return report
 
 
-def key_scan_report(sample_path: str | Path) -> dict[str, Any]:
-    header, ciphertext = _read_header(Path(sample_path))
+def key_scan_report(
+    sample_path: str | Path,
+    *,
+    wxid: str | None = None,
+    stat_root: str | Path | None = None,
+) -> dict[str, Any]:
+    path = Path(sample_path)
+    header, ciphertext = _read_header(path)
     if header["status"] != "ok" or ciphertext is None:
         return {"status": header["status"], "pids": 0, "regions": 0, "candidates": 0}
+    derived = derive_image_key(ciphertext, wxid=wxid, cache_root=path, stat_root=stat_root)
+    if derived["status"] == "derived":
+        return {
+            "status": "derived", "pids": 0, "regions": 0,
+            "candidates": derived.get("candidates", 0),
+            "key_fingerprint": key_fingerprint(derived["key"]),
+        }
     scan = scan_image_key(ciphertext)
     report = {
         "status": scan["status"], "pids": scan.get("pids", 0),
