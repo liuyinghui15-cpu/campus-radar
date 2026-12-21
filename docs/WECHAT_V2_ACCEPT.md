@@ -35,7 +35,8 @@ cd backend
 - 失败分枚举：`cache_missing`、`cache_mapping_missing`、`key_unavailable`、`key_scan_denied`、`unsupported_version`、`truncated`、`size_limit`、`corrupt`、`io_error`。
 - 映射：md5 名需与 manifest `xml_ref_hash` 匹配；数字名必须另有 `source_id` + `group_hash`/`message_ts` 私有映射，当前 C manifest 的数字名在取得映射前保持 `cache_mapping_missing`，不猜顺序/时间戳。
 - OCR 仅在 `ocr_allowed=yes` 且解码成功后调用本机 Windows OCR；真实 `recognized` 映射 `ocr_status=ok`（`needs_review`），`little-text` 映射 `empty`，`image-unreadable`/`ocr-failed` 映射 `failed`，`ocr-unavailable` 映射 `unavailable`；输出 `ocr_status` 和 `review_status`，OCR 文本哈希进 `source_body_hash`，不把文字写进公开 JSON。否则 `not_attempted`。
-- 解码后调用 Pillow 做真实图片可读性校验：仅首部 magic 命中但 PIL 读不开的 6 类样本按 `corrupt` 处理，不判 `decoded`。
+- 解码后调用 Pillow 做整张图片完整性校验（`verify()` 后重新 `load()`）：仅首部 magic 命中但主体损坏/截断的样本按 `corrupt` 处理，不判 `decoded`。
+- `coverage_note` 的 key 状态使用本次实际结果；即使数字名因无映射返回 `cache_mapping_missing`，有 key 时也显示 `key=in-memory`。
 - `withdrawn_or_expired=yes` 的样本不读取，计入 `withdrawn`。
 
 ## 输出字段

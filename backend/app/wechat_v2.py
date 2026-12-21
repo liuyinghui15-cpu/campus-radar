@@ -52,6 +52,8 @@ def _image_readable(data: bytes) -> bool:
         return True
     try:
         with Image.open(io.BytesIO(data)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(data)) as image:
             image.load()
         return True
     except Exception:
@@ -555,18 +557,21 @@ def accept_manifest(
         cache_name = Path(row.get("cache_filename", "")).name
         paths = index.get(cache_name, [])
         if not paths:
-            results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, "cache_missing"))
+            results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, "cache_missing",
+                                   image_key=image_key))
             continue
         if len(paths) > 1:
-            results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, "cache_mapping_missing"))
+            results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, "cache_mapping_missing",
+                                   image_key=image_key))
             continue
         path = paths[0]
         header, ciphertext = _read_header(path)
         if header["status"] != "ok":
-            results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, header["status"]))
+            results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, header["status"],
+                                   image_key=image_key))
             continue
         if not row["_decode_allowed"]:
-            results.append(_result(row, cache_class, None, "cache_mapping_missing"))
+            results.append(_result(row, cache_class, None, "cache_mapping_missing", image_key=image_key))
             continue
         if image_key is None:
             status = "key_scan_denied" if key_scan["status"] in key_denied else "key_unavailable"
@@ -575,9 +580,9 @@ def accept_manifest(
         mapped, ref = _mapping(row, path)
         if not mapped:
             if key_scan["status"] in key_denied:
-                results.append(_result(row, cache_class, ref, "key_scan_denied"))
+                results.append(_result(row, cache_class, ref, "key_scan_denied", image_key=image_key))
             else:
-                results.append(_result(row, cache_class, ref, "cache_mapping_missing"))
+                results.append(_result(row, cache_class, ref, "cache_mapping_missing", image_key=image_key))
             continue
         decoded = decode_v2_bytes(path.read_bytes(), image_key, xor_key=xor_key)
         results.append(_result(

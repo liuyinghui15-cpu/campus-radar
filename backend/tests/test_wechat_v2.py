@@ -96,6 +96,13 @@ def test_decode_rejects_magic_only_unreadable_image():
     assert wechat_v2.decode_v2_bytes(data, KEY)["decode_status"] == "corrupt"
 
 
+def test_decode_rejects_truncated_real_jpeg_body():
+    valid = _jpeg_bytes()
+    broken = valid[:-10]
+    data, _cipher, _image = _v2_fixture(image=broken)
+    assert wechat_v2.decode_v2_bytes(data, KEY, xor_key=0x2A)["decode_status"] == "corrupt"
+
+
 def test_ocr_accepts_recognized_and_maps_little_text_to_empty(monkeypatch):
     monkeypatch.setattr(
         wechat_v2, "recognize_path_map",
@@ -248,6 +255,7 @@ def test_accept_manifest_with_injected_key_success_and_numeric_mapping_missing(t
     report = wechat_v2.accept_manifest(manifest, cache, out_path=tmp_path / "accept.json", image_key=KEY)
     assert report["results"][0]["decode_status"] == "decoded"
     assert report["results"][1]["decode_status"] == "cache_mapping_missing"
+    assert "key=in-memory" in report["results"][1]["coverage_note"]
 
 
 def test_process_binding_requires_explicit_pid_when_non_unique():
