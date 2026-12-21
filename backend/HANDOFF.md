@@ -1,16 +1,17 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
-## 2026-12-21｜微信 V2 图片验收入口（B 记录）
+## 2026-12-21｜微信 V2 入口与非合规诊断记录（B 记录，不要作为验收证据）
 
 - 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key] [--wxid]`；`v2-key-scan --sample <private.dat>` 先读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 code，用 `MD5(str(code)+wxid)[:16]` 只在内存派生并验证；派生失败才回退 `Weixin.exe` 内存扫描；不打印/不落盘，只输出状态/指纹。
 - 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；XOR key 从尾部 JPEG `FFD9` 推导、异常尾部显式 `corrupt`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
 - 隐私/绑定：内存扫描回退必须显式 `--authorized-pid`，未提供单进程 `pid_required`、多进程 `ambiguous_process`、未知 PID `process_not_found`；V2 CLI 文件系统错误输出路径无关结构化错误码；manifest flags 统一大小写归一化，空/畸形/重复 cache 路径有回归。
 - `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
 - 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **452 passed, 1 warning, 5 subtests passed**。
-- **V2 最终运行记录（2026-12-21，main `6ac7c18`，A 已核对）**：key 派生成功；10 条 md5 解码成功；42 条 numeric 尚未映射；OCR 输出 `ok` 4 条、`empty` 6 条（OCR wrapper 原始标签为 `little-text`）、`needs_review` 4 条。C 继续复核 42 条 numeric 映射、6 张坏图/5 条异常尾和 4 条 OCR 逐字核对；本轮只记录脱敏状态/计数，不含 key、原图、路径、群名或 OCR 文本。
+- **非合规诊断运行（2026-12-21，main `6ac7c18`，A 已复核）**：key 派生成功；10 条 md5 解码成功；42 条 numeric 尚未映射；OCR 输出 `ok` 4 条、`empty` 6 条（OCR wrapper 原始标签为 `little-text`）、`needs_review` 4 条。C 继续复核 42 条 numeric 映射、6 张坏图/5 条异常尾和 4 条 OCR 逐字核对；本轮只记录脱敏状态/计数，不含 key、原图、路径、群名或 OCR 文本。**本运行不具合规验收资格，不得作为 V2 验收证据。**
 - **OCR 准确性边界**：`OCR ok` 仅表示 OCR wrapper 判定有效字≥6 且标记 `needs_review`，不代表识别准确。A 人工查看的 4 条 `ok` 中 3 条接近乱码、1 条部分命中；4 条均需逐字人工核对，不能把 `ok` 写成准确或完成。
-- **样本授权边界**：A/C 核对 52/52 样本与 live attach 目录 `1342f5b4…` 逐字节一致；该样本群不在当前授权的两个群范围内。样本取自 12-17 B2 仍按“读取全部群”阶段；覃说明这可能是切到当前两群时的遗漏，未确认对该群单独授权。因此 `6ac7c18` 的 V2 结果**只作技术可行性记录，不作 V2 合规验收**；建议从当前授权两群重新取样，不能把该批样本的授权追溯到当前两群范围。
-- 真实 52 条样本由覃在授权本机运行、A 核对、B 记录；C 的最终复核仍待完成。`wechat`/`wecom` 保持 `not_implemented`，V2 不因本轮部分解码写成完整验收。
+- **样本授权边界**：A/C 核对 52/52 样本与 live attach 目录 `1342f5b4…` 逐字节一致；该样本群不在当前授权的两个群范围内。样本取自 12-17 B2 仍按“读取全部群”阶段；覃说明这可能是切到当前两群时的遗漏，未确认对该群单独授权。因此 `6ac7c18` 的 V2 结果**仅为非合规诊断运行，只保留为私密技术诊断记录，不作 V2 合规验收**；建议从当前授权两群重新取样，不能把该批样本的授权追溯到当前两群范围。
+- **重新取样计划（待 C/覃）**：C 先提供当前两个授权群的明确范围确认（群标识只走私密交接，不写仓库/团队群）；覃只在这两个授权群内使用管理员 PowerShell 重新运行 helper 与 `v2-accept --scan-image-key`，使用新的 run_id 和新的 manifest/cache，不复用本轮未确认授权样本；原始证据、样本和 key 只留覃本机，回传仅限脱敏统计、错误码和 OCR 人工核对数量。新结果单独记录，不能与本轮非合规诊断混用。
+- 本轮 52 条为未确认授权样本，只作为私密诊断；`wechat`/`wecom` 保持 `not_implemented`，V2 不因本轮部分解码写成完整验收。
 
 ---
 
