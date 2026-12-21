@@ -7,7 +7,8 @@
 - 隐私/绑定：内存扫描回退必须显式 `--authorized-pid`，未提供单进程 `pid_required`、多进程 `ambiguous_process`、未知 PID `process_not_found`；V2 CLI 文件系统错误输出路径无关结构化错误码；manifest flags 统一大小写归一化，空/畸形/重复 cache 路径有回归。
 - `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
 - 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **452 passed, 1 warning, 5 subtests passed**。
-- 真实 52 条样本仍需 C 私有 manifest + 覃本机 cache/账户级 key；当前没有真实 key/样本实测，不把合成通过写成真实 OCR 验收。`wechat`/`wecom` 保持 `not_implemented`。
+- **V2 最终运行记录（2026-12-21，main `6ac7c18`，A 已核对）**：key 派生成功；10 条 md5 解码成功；42 条 numeric 尚未映射；OCR 4 条有文本、6 条 little-text，4 条需要人工核对。C 继续复核 42 条 numeric 映射、6 张坏图/5 条异常尾和 4 条 OCR 逐字核对；本轮只记录脱敏状态/计数，不含 key、原图、路径、群名或 OCR 文本。
+- 真实 52 条样本由覃在授权本机运行、A 核对、B 记录；C 的最终复核仍待完成。`wechat`/`wecom` 保持 `not_implemented`，V2 不因本轮部分解码写成完整验收。
 
 ---
 
