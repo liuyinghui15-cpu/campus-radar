@@ -10,6 +10,7 @@ the authorized local machine.  The manifest/result contract is documented in
 from __future__ import annotations
 
 import csv
+import ctypes
 import hashlib
 import json
 import re
@@ -200,7 +201,6 @@ def _read_windows_region(kernel32, handle):
 def _scan_windows_memory(ciphertext: bytes) -> dict[str, Any]:
     if sys.platform != "win32":
         return {"status": "unavailable", "key": None, "pids": 0, "regions": 0, "candidates": 0}
-    import ctypes
     import ctypes.wintypes as wt
 
     pids = _weixin_pids()

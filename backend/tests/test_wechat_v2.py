@@ -1,6 +1,7 @@
 """Synthetic V2 image decoding and private manifest acceptance tests."""
 
 import csv
+import ctypes
 import json
 import struct
 
@@ -106,6 +107,66 @@ def test_scan_regions_all_null_terminates_without_read():
     )
     assert result["status"] == "not_found"
     assert calls == []
+
+
+class _FakeMBI(ctypes.Structure):
+    _fields_ = [
+        ("BaseAddress", ctypes.c_void_p),
+        ("RegionSize", ctypes.c_size_t),
+        ("State", ctypes.c_uint32),
+        ("Protect", ctypes.c_uint32),
+    ]
+
+
+class _FakeKernel32:
+    def __init__(self, regions):
+        self._regions = list(regions)
+        self.addresses = []
+
+    def VirtualQueryEx(self, _handle, address, mbi_ref, _size):
+        self.addresses.append(address.value or 0)
+        if not self._regions:
+            return 0
+        base, size, state, protect = self._regions.pop(0)
+        mbi = mbi_ref._obj
+        mbi.BaseAddress = base
+        mbi.RegionSize = size
+        mbi.State = state
+        mbi.Protect = protect
+        return 1
+
+
+def test_iter_windows_regions_handles_null_base_and_terminates():
+    kernel = _FakeKernel32([(None, 0, 0x1000, 0x04)])
+    regions = list(wechat_v2._iter_windows_regions(1, kernel, _FakeMBI))
+    assert regions == [(0, 0, 0x1000, 0x04)]
+    assert kernel.addresses == [0]
+
+
+def test_iter_windows_regions_advances_then_handles_null_region():
+    kernel = _FakeKernel32([
+        (0x1000, 0x1000, 0x1000, 0x04),
+        (None, 0, 0x1000, 0x04),
+    ])
+    regions = list(wechat_v2._iter_windows_regions(1, kernel, _FakeMBI))
+    assert regions == [(0x1000, 0x1000, 0x1000, 0x04), (0, 0, 0x1000, 0x04)]
+    assert kernel.addresses == [0, 0x2000]
+
+
+def test_read_windows_region_wrapper_reads_injected_process_bytes():
+    payload = b"----" + KEY32 + b"----"
+    calls = []
+
+    class Kernel:
+        def ReadProcessMemory(self, _handle, address, buffer, size, read_ref):
+            calls.append((address.value, size))
+            ctypes.memmove(buffer, payload, len(payload))
+            read_ref._obj.value = len(payload)
+            return True
+
+    read_region = wechat_v2._read_windows_region(Kernel(), 7)
+    assert read_region(0x1000, len(payload)) == payload
+    assert calls == [(0x1000, len(payload))]
 
 
 def test_accept_manifest_no_key_and_scope_output(tmp_path):
