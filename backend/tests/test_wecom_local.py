@@ -239,6 +239,15 @@ def test_extract_only_r_group_conversations_and_decodes_text(tmp_path):
     scoped, _, _, scoped_rooms = extract_messages(snapshot, allowed, BASE_TS - 10, BASE_TS + 10)
     assert scoped_rooms == {"R:group1": "班级通知群"}
     assert {message["folder"] for message in scoped} == {"R:group1"}
+    scoped, _, _, scoped_rooms = extract_messages(
+        snapshot, config, BASE_TS - 10, BASE_TS + 10, allowed_folders=["R:group1"]
+    )
+    assert scoped_rooms == {"R:group1": "班级通知群"}
+    assert {message["folder"] for message in scoped} == {"R:group1"}
+    empty, _, _, empty_rooms = extract_messages(
+        snapshot, config, BASE_TS - 10, BASE_TS + 10, allowed_folders=[]
+    )
+    assert empty == [] and empty_rooms == {}
 
 
 def test_extract_respects_time_window_and_config_bounds(tmp_path):

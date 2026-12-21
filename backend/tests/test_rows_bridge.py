@@ -37,6 +37,45 @@ def test_load_rows_applies_explicit_scope_and_reports_without_bodies(tmp_path):
     assert "合成 rows 正文" not in json.dumps(report, ensure_ascii=False)
 
 
+def test_load_rows_b1_b2_scope_validation(tmp_path):
+    path = tmp_path / "rows.json"
+    path.write_text(json.dumps([_row(1)], ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(rows_bridge.AutoSourceError) as exc:
+        rows_bridge.load_rows("wechat", path, [])
+    assert exc.value.code == "SCOPE_REQUIRED"
+    with pytest.raises(rows_bridge.AutoSourceError) as exc:
+        rows_bridge.load_rows("wechat", path, ["wxid_private"])
+    assert exc.value.code == "INVALID_SCOPE"
+    with pytest.raises(rows_bridge.AutoSourceError) as exc:
+        rows_bridge.load_rows("wecom", path, ["group@chatroom"])
+    assert exc.value.code == "INVALID_SCOPE"
+    rows_bridge.load_rows("wecom", path, ["R:group1"])
+
+
+def test_config_changes_require_revision_and_reject_running(tmp_path):
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    config = _config(tmp_path)
+    rows_bridge._ensure_auto_config(settings, "wechat", config)
+    data = json.loads(config.read_text(encoding="utf-8"))
+    data["node"] = "node-next"
+    config.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(rows_bridge.AutoSourceError) as exc:
+        rows_bridge._ensure_auto_config(settings, "wechat", config)
+    assert exc.value.code == "AUTO_SOURCE_CHANGED"
+    rows_bridge._ensure_auto_config(settings, "wechat", config, revision=1)
+
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.create_run(conn, "real", "wechat-auto")
+    finally:
+        conn.close()
+    data["node"] = "node-while-running"
+    config.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(rows_bridge.AutoSourceError) as exc:
+        rows_bridge._ensure_auto_config(settings, "wechat", config, revision=2)
+    assert exc.value.code == "SYNC_RUNNING"
+
+
 def test_acceptance_runs_incremental_pause_restart_and_offline(tmp_path):
     first = [_row(1)]
     second = [_row(1, body="合成 rows 正文变更"), _row(2)]

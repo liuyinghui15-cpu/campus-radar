@@ -23,7 +23,7 @@ from .auto_sources import (
 )
 from .config import Settings
 from .db import connect, init_db, utc_now_iso
-from .store import create_run, recover_interrupted_runs
+from .store import active_run, create_run, recover_interrupted_runs
 from .sync import start_sync, stop_auto_sync
 
 CONFIG_FIELDS = {
@@ -52,13 +52,34 @@ def _extract_auto_config(source: str, config_path: str | Path) -> dict:
     return config
 
 
-def _ensure_auto_config(settings: Settings, source: str, config_path: str | Path | None) -> None:
+def _validate_scope(source: str, allowed_folders, *, allow_empty: bool = False) -> list[str]:
+    if source not in ("wechat", "wecom"):
+        raise AutoSourceError("INVALID_SOURCE", "source must be wechat or wecom")
+    if not isinstance(allowed_folders, list):
+        raise AutoSourceError("INVALID_SCOPE", "allowed folders must be a list")
+    if not allowed_folders and not allow_empty:
+        raise AutoSourceError("SCOPE_REQUIRED", "explicit allowed folders are required")
+    folders = []
+    for folder in allowed_folders:
+        if not isinstance(folder, str) or not folder.strip() or any(c in folder for c in "\0\r\n"):
+            raise AutoSourceError("INVALID_SCOPE", "invalid group folder")
+        if source == "wechat" and not folder.strip().endswith("@chatroom"):
+            raise AutoSourceError("INVALID_SCOPE", "WeChat rows bridge only accepts @chatroom groups")
+        if source == "wecom" and not folder.strip().startswith("R:"):
+            raise AutoSourceError("INVALID_SCOPE", "WeCom rows bridge only accepts R: groups")
+        folders.append(folder.strip())
+    if len(folders) != len(set(folders)):
+        raise AutoSourceError("INVALID_SCOPE", "allowed folders must be unique")
+    return folders
+
+
+def _ensure_auto_config(settings: Settings, source: str, config_path: str | Path | None, revision: int | None = None) -> None:
     conn = connect(settings.db_path)
     try:
         init_db(conn, settings.mode)
         if config_path is None:
             if configured(conn, source) is None:
-                raise ValueError("auto-source config is missing; pass --config")
+                raise AutoSourceError("AUTO_SOURCE_MISSING", "auto-source config is missing; pass --config")
             return
         config = _extract_auto_config(source, config_path)
         conn.execute("BEGIN IMMEDIATE")
@@ -70,22 +91,31 @@ def _ensure_auto_config(settings: Settings, source: str, config_path: str | Path
                 "VALUES (?,?,?,?,?,?,?)",
                 (source, json.dumps(config, ensure_ascii=False), 0, 60, 1, utc_now_iso(), 0),
             )
-        else:
-            conn.execute(
-                "UPDATE auto_source_connections SET config_json=?,updated_at=? WHERE source_type=?",
-                (json.dumps(config, ensure_ascii=False), utc_now_iso(), source),
-            )
+            conn.commit()
+            return
+        if json.loads(previous["config_json"]) == config:
+            conn.commit()
+            return
+        if active_run(conn, source + "-auto"):
+            raise AutoSourceError("SYNC_RUNNING", "cannot change rows-bridge config while a sync is running")
+        if revision is None or revision != previous["revision"]:
+            raise AutoSourceError("AUTO_SOURCE_CHANGED", "auto-source config changed; pass the current revision")
+        conn.execute(
+            "UPDATE auto_source_connections SET config_json=?,revision=revision+1,updated_at=? WHERE source_type=?",
+            (json.dumps(config, ensure_ascii=False), utc_now_iso(), source),
+        )
         conn.commit()
     finally:
         conn.close()
 
 
-def load_rows(source: str, rows_path: str | Path, allowed_folders: list[str]) -> tuple[list[dict], dict, dict]:
+def load_rows(source: str, rows_path: str | Path, allowed_folders: list[str], *, allow_empty: bool = False) -> tuple[list[dict], dict, dict]:
+    folders = _validate_scope(source, allowed_folders, allow_empty=allow_empty)
     payload = json.loads(Path(rows_path).read_text(encoding="utf-8-sig"))
     rows = payload.get("rows") if isinstance(payload, dict) else payload
     if not isinstance(rows, list):
         raise ValueError("rows file must be a JSON array or an object with a rows array")
-    allowed = set(allowed_folders)
+    allowed = set(folders)
     scoped = []
     for row in rows:
         if not isinstance(row, dict):
@@ -111,11 +141,11 @@ def make_reader(rows_path: str | Path, scope_folders: list[str], *, delay: float
             raise AutoSourceError(error_code, "rows-bridge simulated reader failure")
         if delay:
             time.sleep(delay)
-        scope = list(scope_folders)
+        scope = _validate_scope(source_type, scope_folders, allow_empty=True)
         if allowed_folders is not None:
             requested = set(allowed_folders)
             scope = [folder for folder in scope if folder in requested]
-        rows, report, rooms = load_rows(source_type, rows_path, scope)
+        rows, report, rooms = load_rows(source_type, rows_path, scope, allow_empty=True)
         return rows, report, rooms
 
     return reader
@@ -167,13 +197,17 @@ def run_once(
     allowed_folders: list[str],
     *,
     config_path: str | Path | None = None,
+    revision: int | None = None,
     delay: float = 0,
     error_code: str | None = None,
 ) -> dict:
-    _ensure_auto_config(settings, source, config_path)
-    if not allowed_folders:
-        raise ValueError("explicit allowed folders are required")
-    set_auto_reader(make_reader(rows_path, allowed_folders, delay=delay, error_code=error_code))
+    try:
+        folders = _validate_scope(source, allowed_folders)
+        _ensure_auto_config(settings, source, config_path, revision)
+    except AutoSourceError as exc:
+        return {"status": "failed", "error": {"code": exc.code, "message": str(exc)},
+                "sources_seen": 0, "items_written": 0, "source_count": 0}
+    set_auto_reader(make_reader(rows_path, folders, delay=delay, error_code=error_code))
     try:
         job_id = start_sync(settings, source + "-auto")
         result = wait_for_run(settings, source, job_id)
@@ -194,21 +228,26 @@ def acceptance(
     *,
     next_rows_path: str | Path | None = None,
 ) -> dict:
+    try:
+        folders = _validate_scope(source, allowed_folders)
+    except AutoSourceError as exc:
+        return {"source": source, "scope": allowed_folders, "status": "failed",
+                "error": {"code": exc.code, "message": str(exc)}, "steps": []}
     with tempfile.TemporaryDirectory(prefix="rows-bridge-") as directory:
         settings = _settings(Path(directory) / "rows-bridge.db")
         steps = []
 
-        first = run_once(settings, source, rows_path, allowed_folders, config_path=config_path)
+        first = run_once(settings, source, rows_path, folders, config_path=config_path)
         steps.append({"step": "initial", **first})
 
         second = run_once(
-            settings, source, next_rows_path or rows_path, allowed_folders,
+            settings, source, next_rows_path or rows_path, folders,
             config_path=config_path,
         )
         steps.append({"step": "incremental", **second})
 
         # Pause: a slow reader leaves the worker alive long enough for stop.
-        set_auto_reader(make_reader(rows_path, allowed_folders, delay=0.4))
+        set_auto_reader(make_reader(rows_path, folders, delay=0.4))
         try:
             job_id = start_sync(settings, source + "-auto")
             deadline = time.monotonic() + 5
@@ -233,12 +272,12 @@ def acceptance(
 
         # Offline: reader fails before rows; existing sources stay.
         before = _run_summary(settings, source)["source_count"]
-        offline = run_once(settings, source, rows_path, allowed_folders, config_path=config_path,
+        offline = run_once(settings, source, rows_path, folders, config_path=config_path,
                            error_code="CLIENT_NOT_RUNNING")
         after = _run_summary(settings, source)["source_count"]
         steps.append({"step": "offline", "before_count": before, "after_count": after, **offline})
 
-        retry = run_once(settings, source, rows_path, allowed_folders, config_path=config_path)
+        retry = run_once(settings, source, rows_path, folders, config_path=config_path)
         steps.append({"step": "offline_retry", **retry})
         return {"source": source, "scope": allowed_folders, "steps": steps,
                 "scope_note": "rows are local/private; report contains counts only"}
@@ -251,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--source", required=True, choices=("wechat", "wecom"))
     run.add_argument("--rows", required=True, type=Path)
     run.add_argument("--config", type=Path, default=None)
+    run.add_argument("--revision", type=int, default=None)
     run.add_argument("--db", required=True, type=Path)
     run.add_argument("--allowed-folder", action="append", required=True)
     acceptance_parser = sub.add_parser("acceptance", help="run initial/incremental/pause/restart/offline sequence")
@@ -264,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run":
             result = run_once(
                 _settings(args.db), args.source, args.rows, args.allowed_folder,
-                config_path=args.config,
+                config_path=args.config, revision=args.revision,
             )
         else:
             result = acceptance(
@@ -273,6 +313,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(json.dumps(result, ensure_ascii=False, indent=1))
         return 0 if result.get("status") != "failed" else 2
+    except AutoSourceError as exc:
+        print(json.dumps({"error": {"code": exc.code, "message": str(exc)}}, ensure_ascii=False))
+        return 2
     except Exception as exc:
         print(json.dumps({"error": {"code": "BRIDGE_FAILED", "message": str(exc)}}, ensure_ascii=False))
         return 2

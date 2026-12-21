@@ -24,6 +24,15 @@ cd backend
 
 `run` 注册 rows reader 后走现有 `start_sync`/auto worker：来源入库、`external_id` 去重、内容哈希更新、待提取来源提取、`sync_runs` 记录。**不读取客户端、不申请/输出密钥、不打印正文。**
 
+范围/config 边界：
+
+- B1 只接受 `R:` 群，B2 只接受 `@chatroom` 群；空范围返回 `SCOPE_REQUIRED`，空字符串/重复/非法格式返回 `INVALID_SCOPE`；`load_rows`/`run`/`acceptance` 均校验。
+- 已存在 auto source config 时，相同配置不会改写；配置变化必须传当前 `--revision`，否则返回 `AUTO_SOURCE_CHANGED`；运行中改配置返回 `SYNC_RUNNING`。
+- 示例（配置变更时）：
+  ```powershell
+  .venv\Scripts\python.exe -m app.rows_bridge run ... --config ... --revision 1
+  ```
+
 B1 示例：
 
 ```powershell
