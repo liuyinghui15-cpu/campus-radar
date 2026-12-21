@@ -68,6 +68,9 @@ def test_decode_v2_bytes_roundtrip_and_error_statuses():
     assert result["image"] == image
     assert result["image_kind"] == "jpg"
     assert wechat_v2._derive_xor_key(data) == 0x2A
+    bad_tail = bytearray(data)
+    bad_tail[-1] ^= 0x01
+    assert wechat_v2.decode_v2_bytes(bytes(bad_tail), KEY)["decode_status"] == "corrupt"
     assert wechat_v2.decode_v2_bytes(data, b"fedcba9876543210")["decode_status"] == "corrupt"
     assert wechat_v2.decode_v2_bytes(b"bad", KEY)["decode_status"] == "truncated"
     assert wechat_v2.decode_v2_bytes(b"not-v2" + data[6:], KEY)["decode_status"] == "unsupported_version"

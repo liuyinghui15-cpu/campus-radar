@@ -69,7 +69,7 @@ def _image_kind(data: bytes) -> str | None:
     return None
 
 
-def _derive_xor_key(data: bytes, default: int = DEFAULT_XOR_KEY) -> int:
+def _derive_xor_key(data: bytes, default: int | None = None) -> int | None:
     if len(data) >= 2:
         first = data[-2] ^ 0xFF
         last = data[-1] ^ 0xD9
@@ -109,6 +109,9 @@ def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int | None 
     except Exception:
         return {"decode_status": "corrupt", "image": None, "image_kind": None}
     used_xor = _derive_xor_key(data) if xor_key is None else (xor_key & 0xFF)
+    if used_xor is None:
+        return {"decode_status": "corrupt", "image": None, "image_kind": None,
+                "error_code": "XOR_KEY_UNAVAILABLE"}
     raw = data[offset + aligned_aes_size:raw_end]
     xor = bytes(value ^ used_xor for value in data[raw_end:])
     image = aes_plain + raw + xor

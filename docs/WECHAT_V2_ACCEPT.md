@@ -29,7 +29,7 @@ cd backend
 - `--scan-image-key` 先尝试只读派生：读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 `code`，用 `MD5(str(code)+wxid)[:16]`（只内存使用）并用 AES-ECB 命中图片头验证；派生失败才回退 `Weixin.exe` 内存扫描。key 不输出、不落盘；`v2-key-scan` 只输出 `status/pids/regions/candidates/key_fingerprint`。
 - **进程绑定**：内存扫描回退只读显式授权的 `--authorized-pid`；未提供 PID 时，单进程返回 `pid_required`，多进程返回 `ambiguous_process`（不会扫描任意 Weixin.exe）；指定 PID 不在 Weixin 进程列表时返回 `process_not_found`。
 - `--wxid` 可省略：若 `--cache-root` 位于 `<wxid>_<digits>\msg\attach` 会自动尝试目录名与去掉数字后缀的 wxid；无法推断时才需要显式传。`--stat-root` 默认 `%APPDATA%\Tencent\xwechat`。
-- 真实 4.2.1.11 V2 模式（C 实测）：AES 段没有 PKCS7 padding，解码不再强制 unpad；XOR key 从文件尾部 JPEG `FFD9` 推导（无有效尾部时回退 `0x2A`），可用 `--xor-key` 显式覆盖。
+- 真实 4.2.1.11 V2 模式（C 实测）：AES 段没有 PKCS7 padding，解码不再强制 unpad；XOR key 从文件尾部 JPEG `FFD9` 推导，尾部异常时显式 `corrupt`（不静默回退），可用 `--xor-key` 显式覆盖。
 - manifest 的 `withdrawn_or_expired`、`decode_allowed`、`ocr_allowed` 在 key 选择和验收前统一做大小写无关归一化；空/畸形 manifest 返回 `V2_MANIFEST_INVALID`；重复 cache 路径按 `cache_mapping_missing` 处理。
 - CLI 的 V2 文件系统错误返回路径无关结构化错误：`V2_ACCESS_DENIED`、`V2_NOT_FOUND`、`V2_MANIFEST_INVALID`、`V2_IO_ERROR`、`V2_SAMPLE_ACCESS_DENIED`、`V2_SAMPLE_MISSING`、`V2_SAMPLE_INVALID`、`V2_SAMPLE_IO_ERROR`；不输出 manifest/cache/sample/out 完整路径。
 - 失败分枚举：`cache_missing`、`cache_mapping_missing`、`key_unavailable`、`key_scan_denied`、`unsupported_version`、`truncated`、`size_limit`、`corrupt`、`io_error`。
