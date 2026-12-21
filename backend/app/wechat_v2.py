@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import ctypes
 import hashlib
+import io
 import json
 import os
 import re
@@ -35,6 +36,26 @@ IMAGE_MAGICS = (
 )
 KEY32_RE = re.compile(rb"(?<![A-Za-z0-9])[A-Za-z0-9]{32}(?![A-Za-z0-9])")
 KEY16_RE = re.compile(rb"(?<![A-Za-z0-9])[A-Za-z0-9]{16}(?![A-Za-z0-9])")
+
+
+def _flag(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    return str(value).strip().lower() in ("yes", "true", "1", "y")
+
+
+def _image_readable(data: bytes) -> bool:
+    """Verify the decoded bytes are a readable image, not only a magic prefix."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return True
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+        return True
+    except Exception:
+        return False
 
 
 def _image_kind(data: bytes) -> str | None:
@@ -92,7 +113,7 @@ def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int | None 
     xor = bytes(value ^ used_xor for value in data[raw_end:])
     image = aes_plain + raw + xor
     kind = _image_kind(image)
-    if kind is None:
+    if kind is None or not _image_readable(image):
         return {"decode_status": "corrupt", "image": None, "image_kind": None}
     return {"decode_status": "decoded", "image": image, "image_kind": kind}
 
@@ -248,6 +269,19 @@ def _iter_windows_regions(handle, kernel32, MBI):
         address = next_address
 
 
+def _bind_pids(pids: list[int], authorized_pid: int | None) -> tuple[str, list[int]]:
+    if authorized_pid is not None:
+        if authorized_pid not in pids:
+            return "process_not_found", []
+        return "ok", [authorized_pid]
+    if not pids:
+        return "no_process", []
+    # Never guess which Weixin.exe owns the authorized account.
+    if len(pids) > 1:
+        return "ambiguous_process", []
+    return "pid_required", []
+
+
 def _read_windows_region(kernel32, handle):
     def read_region(base: int, size: int):
         buffer = ctypes.create_string_buffer(size)
@@ -261,14 +295,19 @@ def _read_windows_region(kernel32, handle):
     return read_region
 
 
-def _scan_windows_memory(ciphertext: bytes) -> dict[str, Any]:
+def _scan_windows_memory(ciphertext: bytes, authorized_pid: int | None = None) -> dict[str, Any]:
     if sys.platform != "win32":
         return {"status": "unavailable", "key": None, "pids": 0, "regions": 0, "candidates": 0}
     import ctypes.wintypes as wt
 
     pids = _weixin_pids()
-    if not pids:
-        return {"status": "no_process", "key": None, "pids": 0, "regions": 0, "candidates": 0}
+    binding, selected = _bind_pids(pids, authorized_pid)
+    if binding != "ok":
+        return {
+            "status": binding, "key": None, "pids": len(pids),
+            "regions": 0, "candidates": 0,
+        }
+    pids = selected
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.restype = wt.HANDLE
     kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
@@ -319,11 +358,11 @@ def _scan_windows_memory(ciphertext: bytes) -> dict[str, Any]:
     }
 
 
-def scan_image_key(ciphertext: bytes) -> dict[str, Any]:
-    """Scan Weixin.exe memory for a key that decrypts this V2 ciphertext."""
+def scan_image_key(ciphertext: bytes, *, authorized_pid: int | None = None) -> dict[str, Any]:
+    """Scan an explicitly authorized Weixin.exe process for a V2 image key."""
     if len(ciphertext) < 16:
         return {"status": "no_sample", "key": None, "pids": 0, "regions": 0, "candidates": 0}
-    return _scan_windows_memory(ciphertext[:16])
+    return _scan_windows_memory(ciphertext[:16], authorized_pid=authorized_pid)
 
 
 def key_fingerprint(key_: bytes) -> str:
@@ -375,7 +414,7 @@ def _ocr(
             return "failed", "not_applicable", "[微信图片消息]", "OCR_INPUT_WRITE_FAILED"
         result = recognize_path_map({"sample": str(path)}).get("sample", {})
     status = result.get("status", "ocr-failed")
-    if status in ("recognized", "little-text", "ok") and str(result.get("text") or "").strip():
+    if status in ("recognized", "ok") and str(result.get("text") or "").strip():
         text = f"海报OCR（本机识别，需人工核对）：{result['text']}"
         return "ok", "needs_review", text, ""
     if status in ("recognized", "little-text", "ok"):
@@ -444,23 +483,39 @@ def accept_manifest(
     image_key: bytes | None = None,
     wxid: str | None = None,
     stat_root: str | Path | None = None,
+    authorized_pid: int | None = None,
 ) -> dict[str, Any]:
     """Run deidentified V2 acceptance over a private manifest/cache."""
     with Path(manifest_path).open(encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
     required = {"sample_id", "cache_class", "cache_filename", "expected_decode"}
-    if rows and not required.issubset(rows[0].keys()):
+    if not rows:
+        raise ValueError("manifest must contain at least one row")
+    if not required.issubset(rows[0].keys()):
         raise ValueError("manifest is missing required columns")
+    normalized = []
+    for row in rows:
+        if (
+            not str(row.get("sample_id") or "").strip()
+            or row.get("cache_class") not in ("md5", "numeric")
+            or not str(row.get("cache_filename") or "").strip()
+        ):
+            raise ValueError("manifest row is invalid")
+        item = dict(row)
+        item["_withdrawn"] = _flag(row.get("withdrawn_or_expired"))
+        item["_decode_allowed"] = _flag(row.get("decode_allowed"), True)
+        item["_ocr_allowed"] = _flag(row.get("ocr_allowed"), True)
+        normalized.append(item)
+    rows = normalized
     index = _cache_index(Path(cache_root).resolve())
     results = []
     withdrawn = 0
     key_scan = {"status": "disabled", "pids": 0, "regions": 0, "candidates": 0}
+    key_denied = {"denied", "no_process", "ambiguous_process", "pid_required", "process_not_found"}
     if image_key is None and scan_image_key_flag:
         first = None
         for row in rows:
-            if row.get("withdrawn_or_expired") == "yes":
-                continue
-            if not row.get("decode_allowed", "yes") == "yes":
+            if row["_withdrawn"] or not row["_decode_allowed"]:
                 continue
             candidates = index.get(row.get("cache_filename", ""), [])
             if len(candidates) == 1:
@@ -480,7 +535,7 @@ def accept_manifest(
                     "candidates": derived.get("candidates", 0),
                 }
             else:
-                scan = scan_image_key(first)
+                scan = scan_image_key(first, authorized_pid=authorized_pid)
                 image_key = scan.get("key")
                 key_scan = {
                     "status": scan["status"], "pids": scan.get("pids", 0),
@@ -490,7 +545,7 @@ def accept_manifest(
             if image_key:
                 key_scan["key_fingerprint"] = key_fingerprint(image_key)
     for row in rows:
-        if row.get("withdrawn_or_expired", "no").lower() == "yes":
+        if row["_withdrawn"]:
             withdrawn += 1
             continue
         cache_class = row.get("cache_class", "")
@@ -507,16 +562,16 @@ def accept_manifest(
         if header["status"] != "ok":
             results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, header["status"]))
             continue
-        if row.get("decode_allowed", "yes").lower() != "yes":
+        if not row["_decode_allowed"]:
             results.append(_result(row, cache_class, None, "cache_mapping_missing"))
             continue
         if image_key is None:
-            status = "key_scan_denied" if key_scan["status"] in ("denied", "no_process") else "key_unavailable"
+            status = "key_scan_denied" if key_scan["status"] in key_denied else "key_unavailable"
             results.append(_result(row, cache_class, row.get("xml_ref_hash") or None, status))
             continue
         mapped, ref = _mapping(row, path)
         if not mapped:
-            if key_scan["status"] in ("denied", "no_process"):
+            if key_scan["status"] in key_denied:
                 results.append(_result(row, cache_class, ref, "key_scan_denied"))
             else:
                 results.append(_result(row, cache_class, ref, "cache_mapping_missing"))
@@ -526,7 +581,7 @@ def accept_manifest(
             row, cache_class, ref, decoded["decode_status"],
             image=decoded.get("image"), kind=decoded.get("image_kind"),
             image_key=image_key, xor_key=xor_key,
-            ocr_allowed=row.get("ocr_allowed", "yes").lower() == "yes",
+            ocr_allowed=row["_ocr_allowed"],
         ))
     report = {
         "source": "wechat-v2-accept",
@@ -544,6 +599,7 @@ def key_scan_report(
     *,
     wxid: str | None = None,
     stat_root: str | Path | None = None,
+    authorized_pid: int | None = None,
 ) -> dict[str, Any]:
     path = Path(sample_path)
     header, ciphertext = _read_header(path)
@@ -556,7 +612,7 @@ def key_scan_report(
             "candidates": derived.get("candidates", 0),
             "key_fingerprint": key_fingerprint(derived["key"]),
         }
-    scan = scan_image_key(ciphertext)
+    scan = scan_image_key(ciphertext, authorized_pid=authorized_pid)
     report = {
         "status": scan["status"], "pids": scan.get("pids", 0),
         "regions": scan.get("regions", 0), "candidates": scan.get("candidates", 0),

@@ -823,6 +823,11 @@ def read_source_rows(
         return rows, report, rooms
 
 
+def _v2_error(code: str, message: str) -> int:
+    print(json.dumps({"error": {"code": code, "message": message}}, ensure_ascii=False), file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.wechat_local")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -845,12 +850,14 @@ def main(argv: list[str] | None = None) -> int:
     v2_accept.add_argument("--xor-key", type=lambda value: int(value, 0), default=None)
     v2_accept.add_argument("--wxid", default=None)
     v2_accept.add_argument("--stat-root", type=Path, default=None)
+    v2_accept.add_argument("--authorized-pid", type=int, default=None)
     v2_key = commands.add_parser(
         "v2-key-scan", help="scan running Weixin.exe memory for a V2 image key (never prints it)"
     )
     v2_key.add_argument("--sample", required=True, type=Path)
     v2_key.add_argument("--wxid", default=None)
     v2_key.add_argument("--stat-root", type=Path, default=None)
+    v2_key.add_argument("--authorized-pid", type=int, default=None)
     args = parser.parse_args(argv)
     if args.command == "sync":
         try:
@@ -872,10 +879,16 @@ def main(argv: list[str] | None = None) -> int:
                 args.manifest, args.cache_root, out_path=args.out,
                 scan_image_key_flag=args.scan_image_key, xor_key=args.xor_key,
                 wxid=args.wxid, stat_root=args.stat_root,
+                authorized_pid=args.authorized_pid,
             )
-        except (OSError, ValueError, csv.Error) as exc:
-            print(f"[wechat-local ERROR] {exc}", file=sys.stderr)
-            return 2
+        except PermissionError:
+            return _v2_error("V2_ACCESS_DENIED", "manifest, cache root or output is not accessible")
+        except FileNotFoundError:
+            return _v2_error("V2_NOT_FOUND", "manifest, cache root or output is missing")
+        except (ValueError, csv.Error, UnicodeError):
+            return _v2_error("V2_MANIFEST_INVALID", "manifest is empty, malformed or has invalid rows")
+        except OSError:
+            return _v2_error("V2_IO_ERROR", "manifest, cache root or output could not be read or written")
         summary = {
             "source": report["source"], "total": report["total"],
             "withdrawn": report["withdrawn"], "key_scan": report["key_scan"],
@@ -889,10 +902,16 @@ def main(argv: list[str] | None = None) -> int:
         try:
             report = key_scan_report(
                 args.sample, wxid=args.wxid, stat_root=args.stat_root,
+                authorized_pid=args.authorized_pid,
             )
-        except OSError as exc:
-            print(f"[wechat-local ERROR] {exc}", file=sys.stderr)
-            return 2
+        except PermissionError:
+            return _v2_error("V2_SAMPLE_ACCESS_DENIED", "sample is not accessible")
+        except FileNotFoundError:
+            return _v2_error("V2_SAMPLE_MISSING", "sample is missing")
+        except (ValueError, UnicodeError):
+            return _v2_error("V2_SAMPLE_INVALID", "sample is not a valid V2 file")
+        except OSError:
+            return _v2_error("V2_SAMPLE_IO_ERROR", "sample could not be read")
         print(json.dumps(report, ensure_ascii=False, indent=1))
         return 0
     return 2

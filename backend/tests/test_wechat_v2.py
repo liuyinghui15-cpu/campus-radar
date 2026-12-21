@@ -3,20 +3,29 @@
 import csv
 import ctypes
 import hashlib
+import io
 import json
 import struct
 
+import pytest
+from PIL import Image
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from app import wechat_v2
+from app import wechat_local, wechat_v2
 
 
 KEY = b"0123456789abcdef"
 KEY32 = KEY + b"y" * 16
 
 
-def _v2_fixture(key=KEY, xor_key=0x2A):
-    image = b"\xff\xd8\xff\xe0" + bytes(range(1, 29))
+def _jpeg_bytes():
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4), (180, 180, 180)).save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def _v2_fixture(key=KEY, xor_key=0x2A, image=None):
+    image = image or _jpeg_bytes()
     aes_plain = image[:16]
     raw = image[16:24]
     xor = image[24:]
@@ -79,22 +88,24 @@ def test_derive_image_key_from_readonly_statistic_names(tmp_path):
     assert found["candidates"] == 1
 
 
-def test_ocr_accepts_recognized_and_little_text_statuses(monkeypatch):
-    for status in ("recognized", "little-text"):
-        monkeypatch.setattr(
-            wechat_v2, "recognize_path_map",
-            lambda _paths, s=status: {"sample": {"status": s, "text": "合成 OCR 文本"}},
-        )
-        ocr_status, review, body, error = wechat_v2._ocr(
-            b"\xff\xd8\xff\xe0", "jpg", True,
-        )
-        assert ocr_status == "ok"
-        assert review == "needs_review"
-        assert "合成 OCR 文本" in body
-        assert error == ""
+def test_decode_rejects_magic_only_unreadable_image():
+    data, _cipher, _image = _v2_fixture(image=b"\xff\xd8\xff\xe0" + b"not-a-jpeg" * 4)
+    assert wechat_v2.decode_v2_bytes(data, KEY)["decode_status"] == "corrupt"
+
+
+def test_ocr_accepts_recognized_and_maps_little_text_to_empty(monkeypatch):
     monkeypatch.setattr(
         wechat_v2, "recognize_path_map",
-        lambda _paths: {"sample": {"status": "little-text", "text": ""}},
+        lambda _paths: {"sample": {"status": "recognized", "text": "合成 OCR 文本"}},
+    )
+    ocr_status, review, body, error = wechat_v2._ocr(b"\xff\xd8\xff\xe0", "jpg", True)
+    assert ocr_status == "ok"
+    assert review == "needs_review"
+    assert "合成 OCR 文本" in body
+    assert error == ""
+    monkeypatch.setattr(
+        wechat_v2, "recognize_path_map",
+        lambda _paths: {"sample": {"status": "little-text", "text": "少量文本"}},
     )
     assert wechat_v2._ocr(b"\xff\xd8\xff\xe0", "jpg", True)[0] == "empty"
 
@@ -234,3 +245,66 @@ def test_accept_manifest_with_injected_key_success_and_numeric_mapping_missing(t
     report = wechat_v2.accept_manifest(manifest, cache, out_path=tmp_path / "accept.json", image_key=KEY)
     assert report["results"][0]["decode_status"] == "decoded"
     assert report["results"][1]["decode_status"] == "cache_mapping_missing"
+
+
+def test_process_binding_requires_explicit_pid_when_non_unique():
+    assert wechat_v2._bind_pids([], None) == ("no_process", [])
+    assert wechat_v2._bind_pids([11], None) == ("pid_required", [])
+    assert wechat_v2._bind_pids([11, 12], None)[0] == "ambiguous_process"
+    assert wechat_v2._bind_pids([11, 12], 12) == ("ok", [12])
+    assert wechat_v2._bind_pids([11], 12)[0] == "process_not_found"
+
+
+def test_manifest_uppercase_withdrawn_flag_is_skipped(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    name = "0f20cd496d38e674112b06d961ffddad_t.dat"
+    (cache / name).write_bytes(_v2_fixture()[0])
+    manifest = _manifest(tmp_path, [(name, "md5")])
+    text = manifest.read_text(encoding="utf-8").replace(",no,key_unavailable,", ",YES,key_unavailable,")
+    manifest.write_text(text, encoding="utf-8")
+    report = wechat_v2.accept_manifest(manifest, cache, out_path=tmp_path / "accept.json")
+    assert report["withdrawn"] == 1
+    assert report["results"] == []
+
+
+def test_duplicate_cache_paths_are_mapping_missing(tmp_path):
+    cache = tmp_path / "cache"
+    for directory in ("a", "b"):
+        path = cache / directory
+        path.mkdir(parents=True)
+        (path / "0f20cd496d38e674112b06d961ffddad_t.dat").write_bytes(_v2_fixture()[0])
+    manifest = _manifest(tmp_path, [("0f20cd496d38e674112b06d961ffddad_t.dat", "md5")])
+    report = wechat_v2.accept_manifest(manifest, cache, out_path=tmp_path / "accept.json")
+    assert report["results"][0]["decode_status"] == "cache_mapping_missing"
+
+
+def test_empty_and_malformed_manifests_fail(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    empty = tmp_path / "empty.csv"
+    empty.write_text("sample_id,cache_class,cache_filename,expected_decode\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        wechat_v2.accept_manifest(empty, cache, out_path=tmp_path / "a.json")
+    malformed = tmp_path / "malformed.csv"
+    malformed.write_text("sample_id,cache_class,cache_filename,expected_decode\nX,bad,file.dat,key_unavailable\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        wechat_v2.accept_manifest(malformed, cache, out_path=tmp_path / "b.json")
+    missing_columns = tmp_path / "missing.csv"
+    missing_columns.write_text("sample_id\nX\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        wechat_v2.accept_manifest(missing_columns, cache, out_path=tmp_path / "c.json")
+
+
+def test_v2_cli_errors_are_path_free(capsys, tmp_path):
+    secret_manifest = tmp_path / "secret-manifest.csv"
+    code = wechat_local.main([
+        "v2-accept", "--manifest", str(secret_manifest),
+        "--cache-root", str(tmp_path), "--out", str(tmp_path / "out.json"),
+    ])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "secret-manifest" not in captured.err
+    assert "secret-manifest" not in captured.out
+    payload = json.loads(captured.err)
+    assert payload["error"]["code"] == "V2_NOT_FOUND"
