@@ -137,6 +137,66 @@ def _weixin_pids() -> list[int]:
     return pids
 
 
+def _scan_regions(
+    ciphertext: bytes,
+    regions: Iterable[tuple[Any, Any, Any, Any]],
+    read_region,
+) -> dict[str, Any]:
+    """Scan injected region metadata; safe for NULL BaseAddress/zero-size entries."""
+    candidates = 0
+    scanned = 0
+    readable = {0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80}
+    for base_raw, size_raw, state, protect in regions:
+        base = int(base_raw) if base_raw else 0
+        size = int(size_raw) if size_raw else 0
+        if base == 0 or size <= 0 or size >= 500 * 1024 * 1024:
+            continue
+        if state != 0x1000 or protect not in readable or (protect & 0x100):
+            continue
+        scanned += 1
+        data = read_region(base, size)
+        if not data:
+            continue
+        result = find_image_aes_key_in_chunks(ciphertext, [data])
+        candidates += result["candidates"]
+        if result["status"] == "found":
+            return {
+                "status": "found", "key": result["key"],
+                "regions": scanned, "candidates": candidates,
+            }
+    return {"status": "not_found", "key": None, "regions": scanned, "candidates": candidates}
+
+
+def _iter_windows_regions(handle, kernel32, MBI):
+    address = 0
+    mbi = MBI()
+    while address < 0x7FFFFFFFFFFF:
+        if not kernel32.VirtualQueryEx(
+            handle, ctypes.c_void_p(address), ctypes.byref(mbi), ctypes.sizeof(mbi)
+        ):
+            break
+        base = int(mbi.BaseAddress) if mbi.BaseAddress else 0
+        size = int(mbi.RegionSize) if mbi.RegionSize else 0
+        yield base, size, mbi.State, mbi.Protect
+        next_address = base + size
+        if next_address <= address:
+            break
+        address = next_address
+
+
+def _read_windows_region(kernel32, handle):
+    def read_region(base: int, size: int):
+        buffer = ctypes.create_string_buffer(size)
+        read = ctypes.c_size_t(0)
+        if kernel32.ReadProcessMemory(
+            handle, ctypes.c_void_p(base), buffer, size, ctypes.byref(read)
+        ):
+            return buffer.raw[:read.value]
+        return None
+
+    return read_region
+
+
 def _scan_windows_memory(ciphertext: bytes) -> dict[str, Any]:
     if sys.platform != "win32":
         return {"status": "unavailable", "key": None, "pids": 0, "regions": 0, "candidates": 0}
@@ -168,7 +228,6 @@ def _scan_windows_memory(ciphertext: bytes) -> dict[str, Any]:
             ("Type", wt.DWORD),
         ]
 
-    readable = {0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80}
     denied = False
     regions = 0
     candidates = 0
@@ -178,37 +237,17 @@ def _scan_windows_memory(ciphertext: bytes) -> dict[str, Any]:
             denied = True
             continue
         try:
-            address = 0
-            mbi = MBI()
-            while address < 0x7FFFFFFFFFFF:
-                if not kernel32.VirtualQueryEx(
-                    handle, ctypes.c_void_p(address), ctypes.byref(mbi), ctypes.sizeof(mbi)
-                ):
-                    break
-                size = int(mbi.RegionSize)
-                if (
-                    mbi.State == 0x1000
-                    and mbi.Protect in readable
-                    and not (mbi.Protect & 0x100)
-                    and 0 < size < 500 * 1024 * 1024
-                ):
-                    regions += 1
-                    buffer = ctypes.create_string_buffer(size)
-                    read = ctypes.c_size_t(0)
-                    if kernel32.ReadProcessMemory(
-                        handle, ctypes.c_void_p(int(mbi.BaseAddress)), buffer, size, ctypes.byref(read)
-                    ):
-                        result = find_image_aes_key_in_chunks(ciphertext, [buffer.raw[:read.value]])
-                        candidates += result["candidates"]
-                        if result["status"] == "found":
-                            return {
-                                "status": "found", "key": result["key"], "pids": len(pids),
-                                "regions": regions, "candidates": candidates,
-                            }
-                next_address = int(mbi.BaseAddress) + size
-                if next_address <= address:
-                    break
-                address = next_address
+            scan = _scan_regions(
+                ciphertext, _iter_windows_regions(handle, kernel32, MBI),
+                _read_windows_region(kernel32, handle),
+            )
+            regions += scan["regions"]
+            candidates += scan["candidates"]
+            if scan["status"] == "found":
+                return {
+                    "status": "found", "key": scan["key"], "pids": len(pids),
+                    "regions": regions, "candidates": candidates,
+                }
         finally:
             kernel32.CloseHandle(handle)
     return {

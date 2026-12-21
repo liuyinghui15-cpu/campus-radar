@@ -73,6 +73,41 @@ def test_key_scanner_finds_key_in_memory_and_never_reports_it_in_public_fields()
     assert KEY.decode() not in json.dumps({"fingerprint": wechat_v2.key_fingerprint(KEY)})
 
 
+def test_scan_regions_skips_null_base_and_keeps_scanning():
+    _data, ciphertext, _image = _v2_fixture()
+    calls = []
+
+    def reader(base, size):
+        calls.append((base, size))
+        return b"----" + KEY32 + b"----"
+
+    result = wechat_v2._scan_regions(
+        ciphertext,
+        [
+            (None, 4096, 0x1000, 0x04),
+            (0, 4096, 0x1000, 0x04),
+            (0, 0, 0x1000, 0x04),
+            (0x1000, 4096, 0x1000, 0x04),
+        ],
+        reader,
+    )
+    assert result["status"] == "found"
+    assert result["key"] == KEY
+    assert calls == [(0x1000, 4096)]
+
+
+def test_scan_regions_all_null_terminates_without_read():
+    _data, ciphertext, _image = _v2_fixture()
+    calls = []
+    result = wechat_v2._scan_regions(
+        ciphertext,
+        [(None, 0, 0x1000, 0x04), (0, 0, 0x1000, 0x04)],
+        lambda base, size: calls.append((base, size)) or b"",
+    )
+    assert result["status"] == "not_found"
+    assert calls == []
+
+
 def test_accept_manifest_no_key_and_scope_output(tmp_path):
     data, _cipher, _image = _v2_fixture()
     cache = tmp_path / "cache"
