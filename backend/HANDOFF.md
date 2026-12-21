@@ -13,6 +13,12 @@
 - 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
 - 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `.dat` 解码/OCR、真实 WAL 差异、断网重连、重启/限流和 Web Push 真机未验收。
 
+## 2026-12-21｜A 当前收口状态
+
+- #109 `4ea864a` 已合入 main，当前 main 为 `5558708`；reader helper 的管理员检查、显式群范围和 fail-closed 入口已进入主干。
+- #110 `9cbc9ce` 和 #111 `3b9aee7` 尚未合入：前者待补 B1/B2 范围格式校验、空范围错误和 auto 配置 revision/运行中保护；后者待脱敏覃本机完整路径。A 已提交修改请求。
+- 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
+
 
 ## 2026-12-18｜auto-sources 阶段 1（B 记录）
 

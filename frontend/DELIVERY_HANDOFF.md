@@ -7,6 +7,11 @@
 - 当前实现只读取规范化导出文件，不声称实时登录微信或读取微信数据库。真实客户端、真实导出连接器和校方授权仍是独立待验收项。
 - Agent 保存群聊选择时提交当前配置 revision；后端按文件账号原子保存群范围并递增 revision，确认后的同步只能使用新 revision。旧 revision 返回 409，自动同步的 `wechat-local` 群范围保持隔离。
 
+## 2026-12-21｜A 当前验收状态
+
+- main 当前为 `5558708`，#109 reader helper 已合入；#110 rows bridge 和 #111 真实导入记录仍待 A 复审要求修订后再合入。
+- 全新部署和新用户体验步骤见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。受控前端回归不能替代覃管理员环境中的真实 reader、V2 OCR、长时间同步和真机推送验收。
+
 
 ## 2026-12-18｜main 同步与 PR 复审状态
 

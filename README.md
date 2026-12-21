@@ -162,6 +162,7 @@ pnpm test:controlled
 - 后端状态与测试边界：`backend/HANDOFF.md`
 - 前端交付与受控检查：`frontend/DELIVERY_HANDOFF.md`
 - 真实 reader、V2 OCR 与长期验收协调清单：[`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)
+- 全新部署与新用户体验清单：[`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](docs/FRESH_DEPLOYMENT_CHECKLIST.md)
 - Web Push 实测与限制：`frontend/WEB_PUSH_HANDOFF.md`
 - 用户试用清单：`frontend/DELIVERY_TRIAL.md`
 
