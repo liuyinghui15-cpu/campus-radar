@@ -18,7 +18,7 @@
 
 - #109、#110、#113 已合入 main，当前 main 为 `6ac7c186`；reader helper、B1/B2 范围保护、rows bridge 和 V2 验收入口已进入主干。
 - #111 当前 head `9d3d9fe` 已脱敏覃本机完整路径，但在 #110 合入后与 main 冲突；等待 B/C rebase、解决冲突并按新 head 重签。
-- #113 最终运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。证据文件只在覃私密目录，未进入 Git。数字映射、坏图/异常尾和人工逐字核对仍未完成。
+- #113 诊断运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。C 复核发现样本来自未确认授权群，不能作为合规验收证据；`ok` 也不代表人工确认准确。证据文件只在覃私密目录，未进入 Git。需重新取得授权范围内样本后再验收。
 - 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
 
 
