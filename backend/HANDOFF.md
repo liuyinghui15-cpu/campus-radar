@@ -11,6 +11,7 @@
 ## A 协调入口｜真实 reader、V2 OCR 与长期验收
 
 - 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
+- B、C、覃的逐项任务、回传格式和完成闸门见 [`docs/REMAINING_WORK_RUNBOOK.md`](../docs/REMAINING_WORK_RUNBOOK.md)。
 - 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `.dat` 解码/OCR、真实 WAL 差异、断网重连、重启/限流和 Web Push 真机未验收。
 
 ## 2026-12-21｜A 当前收口状态
