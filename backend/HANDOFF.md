@@ -3,10 +3,10 @@
 ## 2026-12-21｜微信 V2 图片验收入口（B 记录）
 
 - 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key] [--wxid]`；`v2-key-scan --sample <private.dat>` 先读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 code，用 `MD5(str(code)+wxid)[:16]` 只在内存派生并验证；派生失败才回退 `Weixin.exe` 内存扫描；不打印/不落盘，只输出状态/指纹。
-- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；XOR key 从尾部 JPEG `FFD9` 推导、异常尾部显式 `corrupt`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
+- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；AES 与 XOR 之间的固定 16 字节 raw marker 跳过；XOR key 从尾部窗口内所有有效 `FFD9` 对推导（支持 EOI 后 24 字节尾随），无有效尾部显式 `corrupt`；wxgf/WXAM（HEVC）明确 `unsupported_format`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
 - 隐私/绑定：内存扫描回退必须显式 `--authorized-pid`，未提供单进程 `pid_required`、多进程 `ambiguous_process`、未知 PID `process_not_found`；V2 CLI 文件系统错误输出路径无关结构化错误码；manifest flags 统一大小写归一化，空/畸形/重复 cache 路径有回归。
 - `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
-- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **452 passed, 1 warning, 5 subtests passed**。
+- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **454 passed, 1 warning, 5 subtests passed**。
 - 真实 52 条样本仍需 C 私有 manifest + 覃本机 cache/账户级 key；当前没有真实 key/样本实测，不把合成通过写成真实 OCR 验收。`wechat`/`wecom` 保持 `not_implemented`。
 
 ---

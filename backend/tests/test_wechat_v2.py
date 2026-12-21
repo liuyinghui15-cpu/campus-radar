@@ -27,13 +27,12 @@ def _jpeg_bytes():
 def _v2_fixture(key=KEY, xor_key=0x2A, image=None):
     image = image or _jpeg_bytes()
     aes_plain = image[:16]
-    raw = image[16:24]
-    xor = image[24:]
+    xor = image[16:]
     encryptor = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
     ciphertext = encryptor.update(aes_plain) + encryptor.finalize()
     xor_data = bytes(value ^ xor_key for value in xor)
     header = wechat_v2.V2_MAGIC + struct.pack("<II", len(ciphertext), len(xor_data)) + b"\x00"
-    return header + ciphertext + raw + xor_data, ciphertext[:16], image
+    return header + ciphertext + wechat_v2.V2_RAW_MARKER + xor_data, ciphertext[:16], image
 
 
 def _manifest(tmp_path, names):
@@ -94,6 +93,24 @@ def test_derive_image_key_from_readonly_statistic_names(tmp_path):
 def test_decode_rejects_magic_only_unreadable_image():
     data, _cipher, _image = _v2_fixture(image=b"\xff\xd8\xff\xe0" + b"not-a-jpeg" * 4)
     assert wechat_v2.decode_v2_bytes(data, KEY)["decode_status"] == "corrupt"
+
+
+def test_decode_skips_raw_marker_and_supports_trailing_after_eoi():
+    valid = _jpeg_bytes()
+    image = valid + b"trailing-after-eoi" * 2
+    data, _cipher, _image = _v2_fixture(image=image)
+    assert wechat_v2.V2_RAW_MARKER not in image
+    result = wechat_v2.decode_v2_bytes(data, KEY)
+    assert result["decode_status"] == "decoded"
+    assert result["image"] == image
+    assert 0x2A in wechat_v2._xor_key_candidates(data)
+
+
+def test_decode_marks_wxgf_hevc_unsupported_explicitly():
+    data, _cipher, _image = _v2_fixture(image=b"wxgf" + b"hevc-stream" * 8)
+    result = wechat_v2.decode_v2_bytes(data, KEY, xor_key=0x2A)
+    assert result["decode_status"] == "unsupported_format"
+    assert result["image_kind"] == "wxgf"
 
 
 def test_decode_rejects_truncated_real_jpeg_body():

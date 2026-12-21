@@ -25,6 +25,7 @@ from typing import Any, Iterable
 from .wecom_local import recognize_path_map
 
 V2_MAGIC = b"\x07\x08V2\x08\x07"
+V2_RAW_MARKER = bytes.fromhex("706ddd0e80f848a3d770f6b36f5547ab")
 DEFAULT_XOR_KEY = 0x2A
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
 IMAGE_MAGICS = (
@@ -33,6 +34,7 @@ IMAGE_MAGICS = (
     (b"GIF8", "gif"),
     (b"RIFF", "webp"),
     (b"wxgf", "wxgf"),
+    (b"wxam", "wxgf"),
 )
 KEY32_RE = re.compile(rb"(?<![A-Za-z0-9])[A-Za-z0-9]{32}(?![A-Za-z0-9])")
 KEY16_RE = re.compile(rb"(?<![A-Za-z0-9])[A-Za-z0-9]{16}(?![A-Za-z0-9])")
@@ -71,12 +73,20 @@ def _image_kind(data: bytes) -> str | None:
     return None
 
 
+def _xor_key_candidates(data: bytes, window: int = 256) -> list[int]:
+    keys: list[int] = []
+    start = max(0, len(data) - window)
+    for index in range(start, len(data) - 1):
+        key = data[index] ^ 0xFF
+        if (data[index + 1] ^ key) == 0xD9 and key not in keys:
+            keys.append(key)
+    return keys
+
+
 def _derive_xor_key(data: bytes, default: int | None = None) -> int | None:
-    if len(data) >= 2:
-        first = data[-2] ^ 0xFF
-        last = data[-1] ^ 0xD9
-        if first == last:
-            return first
+    candidates = _xor_key_candidates(data)
+    if candidates:
+        return candidates[0]
     return default
 
 
@@ -110,17 +120,24 @@ def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int | None 
         aes_plain = decryptor.update(data[offset:offset + aligned_aes_size]) + decryptor.finalize()
     except Exception:
         return {"decode_status": "corrupt", "image": None, "image_kind": None}
-    used_xor = _derive_xor_key(data) if xor_key is None else (xor_key & 0xFF)
-    if used_xor is None:
+    raw = data[offset + aligned_aes_size:raw_end]
+    if raw == V2_RAW_MARKER:
+        raw = b""
+    candidates = [xor_key & 0xFF] if xor_key is not None else _xor_key_candidates(data)
+    if not candidates:
         return {"decode_status": "corrupt", "image": None, "image_kind": None,
                 "error_code": "XOR_KEY_UNAVAILABLE"}
-    raw = data[offset + aligned_aes_size:raw_end]
-    xor = bytes(value ^ used_xor for value in data[raw_end:])
-    image = aes_plain + raw + xor
-    kind = _image_kind(image)
-    if kind is None or not _image_readable(image):
-        return {"decode_status": "corrupt", "image": None, "image_kind": None}
-    return {"decode_status": "decoded", "image": image, "image_kind": kind}
+    for used_xor in candidates:
+        xor = bytes(value ^ used_xor for value in data[raw_end:])
+        image = aes_plain + raw + xor
+        kind = _image_kind(image)
+        if kind == "wxgf":
+            return {"decode_status": "unsupported_format", "image": None, "image_kind": "wxgf"}
+        if kind is None:
+            continue
+        if _image_readable(image):
+            return {"decode_status": "decoded", "image": image, "image_kind": kind}
+    return {"decode_status": "corrupt", "image": None, "image_kind": None}
 
 
 def _verify_image_key(key_: bytes, ciphertext: bytes) -> bool:
