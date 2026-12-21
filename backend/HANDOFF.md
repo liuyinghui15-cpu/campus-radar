@@ -12,12 +12,13 @@
 
 - 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
 - B、C、覃的逐项任务、回传格式和完成闸门见 [`docs/REMAINING_WORK_RUNBOOK.md`](../docs/REMAINING_WORK_RUNBOOK.md)。
-- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `.dat` 解码/OCR、真实 WAL 差异、断网重连、重启/限流和 Web Push 真机未验收。
+- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 已有部分真实解码/OCR证据，但数字名映射、人工核对、真实 WAL 差异、断网重连、重启/限流和 Web Push 真机仍未验收。
 
 ## 2026-12-21｜A 当前收口状态
 
-- #109、#110 已合入 main，当前 main 为 `90a4f068`；reader helper、B1/B2 范围保护和 rows bridge 已进入主干。
+- #109、#110、#113 已合入 main，当前 main 为 `6ac7c186`；reader helper、B1/B2 范围保护、rows bridge 和 V2 验收入口已进入主干。
 - #111 当前 head `9d3d9fe` 已脱敏覃本机完整路径，但在 #110 合入后与 main 冲突；等待 B/C rebase、解决冲突并按新 head 重签。
+- #113 最终运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。证据文件只在覃私密目录，未进入 Git。数字映射、坏图/异常尾和人工逐字核对仍未完成。
 - 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
 
 

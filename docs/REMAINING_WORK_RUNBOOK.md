@@ -1,6 +1,6 @@
 # BAYMUSE 剩余验收推进书
 
-本文件给 B、C、覃分别使用。它把真实 reader、V2 OCR、长期运行、Web Push 真机和 SMTP 限流拆成可执行任务。当前 main 为 `5558708`；`wechat`/`wecom` 继续保持 `not_implemented`。合成测试、接口准备和历史首轮记录不能替代本文件中的真实验收。
+本文件给 B、C、覃分别使用。它把真实 reader、V2 OCR、长期运行、Web Push 真机和 SMTP 限流拆成可执行任务。当前 main 为 `6ac7c186`；`wechat`/`wecom` 继续保持 `not_implemented`。合成测试、接口准备和历史首轮记录不能替代本文件中的真实验收。
 
 ## 一、总规则和完成门槛
 
@@ -191,7 +191,7 @@ A 不替代三人的真实环境权限，负责把结果串成可复审证据：
 - #110：已按当前 head `011332d` 合入 main，merge commit 为 `90a4f068`。
 - #111：当前 head `9d3d9fe` 已脱敏覃本机路径，但在 #110 合入后产生冲突；等待 B/C rebase、解决冲突并按新 head 重签。
 - 真实 reader：等待覃管理员 PowerShell、授权账号和确认群范围。
-- V2 OCR：等待 C 的 52 条私有样本 manifest 和账户级密钥交接。
+- V2 OCR：已完成一轮部分真实运行；仍需 42 条 numeric 映射、坏图/异常尾处理、4 条 OCR 逐字人工核对和最终私密证据。
 - Web Push 真机：等待 HTTPS、浏览器设备和锁屏/离线窗口。
 - SMTP 限流：等待独立测试邮箱和安全的服务端限流环境；不触发校园账号风控。
 
