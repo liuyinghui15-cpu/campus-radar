@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-20｜Helper rows 接入 auto 同步/提取链（B 记录）
+
+- 新增 `app.rows_bridge`：读取覃本机 `reader_helper --rows-out` 的私有 rows 文件，接入现有 `wechat-auto`/`wecom-auto` worker、`sync_runs`、群范围和提取链；不读客户端、不持久化密钥、stdout 只输出计数/状态/错误码。
+- 命令：`python -m app.rows_bridge run --source wechat|wecom --rows <private.json> --config <real-config.json> --db <product.db> --allowed-folder ...`；`acceptance` 在临时 DB 依次运行 initial → incremental → pause → restart_recovery → offline → offline_retry。
+- 范围/config：B1 仅 `R:`、B2 仅 `@chatroom`；空范围 `SCOPE_REQUIRED`、空/重复/非法 `INVALID_SCOPE`；配置未变不改写，变更需当前 `--revision`，否则 `AUTO_SOURCE_CHANGED`；运行中改配置返回 `SYNC_RUNNING`。
+- 测试：`test_rows_bridge.py` 覆盖 B1/B2/空/非法范围、config revision/运行中保护、显式范围报告脱敏、run_once、增量/暂停/重启/断网序列；全量 `pytest -q` → **434 passed, 1 warning, 5 subtests passed**。
+- **真实覃 rows 文件当前不在 B 可访问路径，真实 sequence 运行证据待覃执行后补；本工具不能替代管理员 helper 或真实长期验收。** `wechat`/`wecom` 保持 `not_implemented`。
+
+---
+
 ## 2026-12-20｜管理员 reader helper（B 记录）
 
 - 新增 `app.reader_helper`：管理员 PowerShell 下的 B1/B2 只读 helper；`status` 只检查管理员/配置，`read` 要求显式 `--allowed-folder`，不写产品数据库、不联网、不持久化密钥；stdout 只返回计数/完整性报告，`--rows-out` 可选私有本机文件。
