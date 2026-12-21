@@ -9,7 +9,7 @@
 
 ## 2026-12-21｜A 当前验收状态
 
-- main 当前为 `5558708`，#109 reader helper 已合入；#110 当前 head `011332d`、#111 当前 head `9d3d9fe` 已按复审意见修订，但尚未合入，等待 A/C 按当前 head 重签。
+- main 当前为 `90a4f068`，#109 reader helper 和 #110 rows bridge 已合入；#111 当前 head `9d3d9fe` 已按复审意见修订，但在 #110 合入后冲突，等待 B/C rebase 后重签。
 - 全新部署和新用户体验步骤见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。受控前端回归不能替代覃管理员环境中的真实 reader、V2 OCR、长时间同步和真机推送验收。
 
 

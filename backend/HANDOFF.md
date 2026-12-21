@@ -16,8 +16,8 @@
 
 ## 2026-12-21｜A 当前收口状态
 
-- #109 `4ea864a` 已合入 main，当前 main 为 `5558708`；reader helper 的管理员检查、显式群范围和 fail-closed 入口已进入主干。
-- #110 当前 head `011332d`、#111 当前 head `9d3d9fe` 均基于 main `5558708` 但尚未合入：前者已补 B1/B2 范围格式校验、空/非法范围错误和 auto 配置 revision/运行中保护；后者已脱敏覃本机完整路径。等待 A/C 按当前 head 重签。
+- #109、#110 已合入 main，当前 main 为 `90a4f068`；reader helper、B1/B2 范围保护和 rows bridge 已进入主干。
+- #111 当前 head `9d3d9fe` 已脱敏覃本机完整路径，但在 #110 合入后与 main 冲突；等待 B/C rebase、解决冲突并按新 head 重签。
 - 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
 
 

@@ -4,7 +4,7 @@
 
 ## 部署前
 
-1. 确认源码 checkout 在当前 main，记录 `git rev-parse HEAD`；当前基线为 `5558708`。
+1. 确认源码 checkout 在当前 main，记录 `git rev-parse HEAD`；当前基线为 `90a4f068`。
 2. 确认旧部署目录已删除；不要复制旧 `local.env`、数据库、`wechat_config.json` 或备份到新实例。
 3. 创建新的本地部署目录和新的空数据目录。
 4. 只在本机忽略文件中填写本人授权的邮箱、模型和 SMTP 配置；不把配置加入 Git。
