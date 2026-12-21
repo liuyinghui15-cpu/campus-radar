@@ -1,5 +1,14 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-21｜微信 V2 图片验收入口（B 记录）
+
+- 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key]`；`v2-key-scan --sample <private.dat>` 扫描运行中的 `Weixin.exe` 内存并把图片 AES key 只留在进程内验证，不打印/不落盘；`v2-key-scan` 只输出状态/指纹。
+- `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 仅 `ocr_allowed=yes` 且解码成功后调用本机 Windows OCR，不输出 OCR 文本/图片字节/路径/密钥。
+- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、错误枚举、内存 key 候选验证、无密钥 manifest 和注入 key 的 md5 解码；全量 `pytest -q` → **438 passed, 1 warning, 5 subtests passed**。
+- 真实 52 条样本仍需 C 私有 manifest + 覃本机 cache/账户级 key；当前没有真实 key/样本实测，不把合成通过写成真实 OCR 验收。`wechat`/`wecom` 保持 `not_implemented`。
+
+---
+
 ## 2026-12-20｜Helper rows 接入 auto 同步/提取链（B 记录）
 
 - 新增 `app.rows_bridge`：读取覃本机 `reader_helper --rows-out` 的私有 rows 文件，接入现有 `wechat-auto`/`wecom-auto` worker、`sync_runs`、群范围和提取链；不读客户端、不持久化密钥、stdout 只输出计数/状态/错误码。
