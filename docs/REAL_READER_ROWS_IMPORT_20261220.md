@@ -6,7 +6,7 @@
 
 ### 产品库真实导入
 
-数据库：`C:\Users\qzezh\Desktop\作业\vibe coding\Group\campus-radar\backend\data\real.db`（data 目录本次新建）
+数据库：`<authorized-local-instance>\backend\data\real.db`（data 目录本次新建）
 
 | 来源 | 结果 |
 |---|---|
