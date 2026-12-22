@@ -24,10 +24,20 @@
 ## 2026-12-20｜管理员 reader helper（B 记录）
 
 - 新增 `app.reader_helper`：管理员 PowerShell 下的 B1/B2 只读 helper；`status` 只检查管理员/配置，`read` 要求显式 `--allowed-folder`，不写产品数据库、不联网、不持久化密钥；stdout 只返回计数/完整性报告，`--rows-out` 可选私有本机文件。
+- B-2 脱敏审计：`read` 输出 `audit`（account_alias_hash、scope_count、scope_hashes、files_read、messages_seen、errors、wal_integrity）；不再输出原始群名/`rooms`，tests 验证 stdout 不含群 folder 和正文；停止/恢复说明见 `docs/READER_HELPER.md`。
 - B2/B1 增加 `read_source_rows()` 只读入口；`extract_messages()` 支持 `allowed_folders` 并在读取边界过滤未选群；空范围不读取任何群。B1 只接受 `R:`，B2 只接受 `@chatroom`。
 - fail-closed：非管理员 `ADMIN_REQUIRED`、无范围 `SCOPE_REQUIRED`、非法范围 `INVALID_SCOPE`、配置/读取失败结构化错误；helper 不静默提权、不读取客户端或密钥。
 - 测试：`test_reader_helper.py` 覆盖管理员/范围/状态只读/输出脱敏/rows-out/CLI fail-closed/输出写入失败；B1/B2 边界测试覆盖显式范围与空范围。全量 `pytest -q` → **429 passed, 1 warning, 5 subtests passed**（以实际执行结果为准）。
 - **真实验收仍需覃**：管理员环境、授权账号、B1 固定 `R:` 群/B2 `@chatroom` 群；本轮未在真实客户端运行 helper，也不改变 `wechat`/`wecom=not_implemented`。
+---
+
+## 2026-12-20｜真实 helper rows 导入结果（C 执行、B 记录）
+
+- 代码：#110 head `9cbc9ce`；覃授权环境；C 执行，B 未独立复跑。rows 原文保留覃本机。
+- 产品库 `campus-radar\backend\data\real.db`（新建）：微信 25 来源→16 事项，succeeded；企微 25 来源→6 事项，succeeded；合计 **50 来源、22 事项**；微信二次重跑 0 新增（幂等）。
+- 隔离临时库 acceptance：真实 rows 25 条；pause=`SYNC_CANCELLED`、restart=`SYNC_INTERRUPTED`、offline=`CLIENT_NOT_RUNNING` 且已有来源保留；无模型时提取错误如实报告。
+- 仍缺：OS 级强停、OS 级断网/重连、产品 auto reader 长时间运行、真实新 rows/内容变化增量、真实 reader 自动调度；V2 仍需 C 私有样本和账户级密钥。`wechat`/`wecom` 保持 `not_implemented`。
+- 详细记录：`docs/REAL_READER_ROWS_IMPORT_20261220.md`。
 
 ---
 
