@@ -24,6 +24,12 @@ def _jpeg_bytes():
     return buffer.getvalue()
 
 
+def _png_bytes():
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4), (100, 140, 200)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def _v2_fixture(key=KEY, xor_key=0x2A, image=None):
     image = image or _jpeg_bytes()
     aes_plain = image[:16]
@@ -108,9 +114,17 @@ def test_decode_skips_raw_marker_and_supports_trailing_after_eoi():
 
 def test_decode_marks_wxgf_hevc_unsupported_explicitly():
     data, _cipher, _image = _v2_fixture(image=b"wxgf" + b"hevc-stream" * 8)
-    result = wechat_v2.decode_v2_bytes(data, KEY, xor_key=0x2A)
+    result = wechat_v2.decode_v2_bytes(data, KEY)
     assert result["decode_status"] == "unsupported_format"
     assert result["image_kind"] == "wxgf"
+
+
+def test_decode_derives_xor_from_png_iend_without_ffd9():
+    data, _cipher, _image = _v2_fixture(image=_png_bytes())
+    assert 0x2A in wechat_v2._xor_key_candidates(data)
+    result = wechat_v2.decode_v2_bytes(data, KEY)
+    assert result["decode_status"] == "decoded"
+    assert result["image_kind"] == "png"
 
 
 def test_decode_rejects_truncated_real_jpeg_body():

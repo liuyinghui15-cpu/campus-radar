@@ -33,7 +33,7 @@ cd backend
 - `wxgf`/`WXAM`（HEVC）可识别为独立容器，但当前不转码；`decode_status=unsupported_format`，`image_kind=wxgf`，不按 corrupt 或 decoded 冒充。
 - manifest 的 `withdrawn_or_expired`、`decode_allowed`、`ocr_allowed` 在 key 选择和验收前统一做大小写无关归一化；空/畸形 manifest 返回 `V2_MANIFEST_INVALID`；重复 cache 路径按 `cache_mapping_missing` 处理。
 - CLI 的 V2 文件系统错误返回路径无关结构化错误：`V2_ACCESS_DENIED`、`V2_NOT_FOUND`、`V2_MANIFEST_INVALID`、`V2_IO_ERROR`、`V2_SAMPLE_ACCESS_DENIED`、`V2_SAMPLE_MISSING`、`V2_SAMPLE_INVALID`、`V2_SAMPLE_IO_ERROR`；不输出 manifest/cache/sample/out 完整路径。
-- 失败分枚举：`cache_missing`、`cache_mapping_missing`、`key_unavailable`、`key_scan_denied`、`unsupported_version`、`truncated`、`size_limit`、`corrupt`、`io_error`。
+- 失败分枚举：`cache_missing`、`cache_mapping_missing`、`key_unavailable`、`key_scan_denied`、`unsupported_version`、`unsupported_format`、`truncated`、`size_limit`、`corrupt`、`io_error`。
 - 映射：md5 名需与 manifest `xml_ref_hash` 匹配；数字名必须另有 `source_id` + `group_hash`/`message_ts` 私有映射，当前 C manifest 的数字名在取得映射前保持 `cache_mapping_missing`，不猜顺序/时间戳。
 - OCR 仅在 `ocr_allowed=yes` 且解码成功后调用本机 Windows OCR；真实 `recognized` 映射 `ocr_status=ok`（`needs_review`），`little-text` 映射 `empty`，`image-unreadable`/`ocr-failed` 映射 `failed`，`ocr-unavailable` 映射 `unavailable`；输出 `ocr_status` 和 `review_status`，OCR 文本哈希进 `source_body_hash`，不把文字写进公开 JSON。否则 `not_attempted`。
 - 解码后调用 Pillow 做整张图片完整性校验（`verify()` 后重新 `load()`）：仅首部 magic 命中但主体损坏/截断的样本按 `corrupt` 处理，不判 `decoded`。
@@ -48,7 +48,8 @@ cd backend
 
 `tests/test_wechat_v2.py` 覆盖：
 
-- 合成 V2 AES-128-ECB + raw + XOR 回环及 `truncated/unsupported_version/corrupt`；
+- 合成 V2 AES-128-ECB + raw + XOR 回环及 `truncated/unsupported_version/unsupported_format/corrupt`；
+- PNG IEND（无 FFD9）默认推导 XOR；wxgf 无 FFD9 时先按 AES 明文头返回 unsupported；
 - 无 padding AES 段、尾部推导 XOR、statistic code+wxid 派生 key；
 - 内存候选 key 验证、key 指纹且不泄露 key；
 - 无密钥 manifest 输出 `key_unavailable`，报告不含路径/字节/文件名；

@@ -26,6 +26,7 @@ from .wecom_local import recognize_path_map
 
 V2_MAGIC = b"\x07\x08V2\x08\x07"
 V2_RAW_MARKER = bytes.fromhex("706ddd0e80f848a3d770f6b36f5547ab")
+PNG_IEND = b"\x00\x00\x00\x00IEND\xaeB`\x82"
 DEFAULT_XOR_KEY = 0x2A
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
 IMAGE_MAGICS = (
@@ -80,6 +81,13 @@ def _xor_key_candidates(data: bytes, window: int = 256) -> list[int]:
         key = data[index] ^ 0xFF
         if (data[index + 1] ^ key) == 0xD9 and key not in keys:
             keys.append(key)
+    for index in range(start, len(data) - len(PNG_IEND) + 1):
+        candidate = data[index] ^ PNG_IEND[0]
+        if candidate in keys:
+            continue
+        if all((data[index + offset] ^ candidate) == value
+               for offset, value in enumerate(PNG_IEND)):
+            keys.append(candidate)
     return keys
 
 
@@ -123,6 +131,8 @@ def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int | None 
     raw = data[offset + aligned_aes_size:raw_end]
     if raw == V2_RAW_MARKER:
         raw = b""
+    if _image_kind(aes_plain) == "wxgf":
+        return {"decode_status": "unsupported_format", "image": None, "image_kind": "wxgf"}
     candidates = [xor_key & 0xFF] if xor_key is not None else _xor_key_candidates(data)
     if not candidates:
         return {"decode_status": "corrupt", "image": None, "image_kind": None,
