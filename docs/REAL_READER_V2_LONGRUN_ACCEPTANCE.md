@@ -1,6 +1,6 @@
 # 真实 reader、V2 OCR 与长期验收协调清单
 
-本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `6ac7c186`（已包含 #109、#110、#113）。#111 当前 head 为 `3e29bb0`，base 为 `6ac7c186`、状态 `clean`，C/A 已批准但尚未合并；#115 当前 head 为 `5e73822`，CI 成功、C 已批准，仍待 A 收口。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
+本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `e294767`（已包含 #109、#110、#113、#115）。#111 当前 head 为 `3e29bb0`，base 为 `6ac7c186`、状态 `clean`，C/A 已批准但尚未合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
 
 ## 当前结论
 
@@ -9,10 +9,10 @@
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
 | B2 个人微信 | 有历史首轮和全量提取记录；当前 V2 授权两群 109 条重跑已完成解码分类，4 条 numeric 仍无映射，OCR/人工核对待管理员环境 | 本人授权账号、`@chatroom` 范围、账户级密钥、numeric 映射、OCR 运行和人工复核 |
-| V2 OCR | `5e73822` 授权两群重跑：61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；尚未完成账户级 OCR 与人工逐字核对 | 管理员 PowerShell 用 main 重跑 OCR、4 条 numeric 映射和人工核对记录 |
+| V2 OCR | main `e294767` 包含 `5e73822`：授权两群重跑 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；尚未完成账户级 OCR 与人工逐字核对 | 管理员 PowerShell 用 main 重跑 OCR、4 条 numeric 映射和人工核对记录 |
 | Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 脱敏运行记录；SMTP 受控测试邮箱的真实限流和退避记录 |
 
-当前 PR 状态：#109、#110、#113 已合入 `6ac7c186`；#111 `3e29bb0` clean 待合并；#115 `5e73822` CI 成功、C 已批准，待 A 收口。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
+当前 PR 状态：#109、#110、#113、#115 已合入 `e294767`；#111 `3e29bb0` clean，C/A 已批准但尚未合并。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
 
 ## 2026-12-21｜V2 诊断运行（不计入合规验收）
 

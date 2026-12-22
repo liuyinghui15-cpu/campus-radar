@@ -144,7 +144,7 @@ pnpm test:controlled
 
 - 当前主干以 GitHub 最新 main 为准。
 - Web Push 已有本机真实浏览器记录：授权、订阅、系统通知、点击跳转、锁屏、第二设备、离线恢复、真实 404/410 失效订阅和撤销均由 A 回传通过；服务端仍按 `submitted` / `delivery_status=unknown` 记录，不能把推送服务接受写成已读。完整学生试用仍待安排，记录见 [`frontend/WEB_PUSH_HANDOFF.md`](frontend/WEB_PUSH_HANDOFF.md)。
-- B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 当前 PR `5e73822` 已用授权两群 109 条样本完成解码分类（61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt），但管理员 OCR、numeric 映射和人工逐字核对仍未完成；此前未确认授权的 52 条样本只作诊断记录。
+- B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 `5e73822` 已合入 main `e294767`，授权两群 109 条样本完成解码分类（61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt），但管理员 OCR、numeric 映射和人工逐字核对仍未完成；此前未确认授权的 52 条样本只作诊断记录。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
 - SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
 - 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
