@@ -191,7 +191,7 @@ A 不替代三人的真实环境权限，负责把结果串成可复审证据：
 - #110：已按当前 head `011332d` 合入 main，merge commit 为 `90a4f068`。
 - #111：已由 merge `8707c8d` 合入 main；覃本机路径已脱敏。#112 随后以 merge `2ef152e` 合入并补齐 reader helper audit 脱敏，当前 main 已继续前进到 `4b4a542`。
 - 真实 reader：等待覃管理员 PowerShell、授权账号和确认群范围。
-- V2 OCR：109 条授权样本已完成解码分类；仍需在管理员环境完成 4 条 numeric 映射、OCR 运行和人工逐字核对。52 条未确认群样本只作诊断记录。
+- V2 OCR：109 条授权样本已完成 mapped 解码和 OCR 运行；覃已完成 18 条人工决策并归档，文本继续保持 `needs_review`。当前仍缺 44 条 WXGF/WXAM 解码，52 条未确认群样本只作诊断记录。
 - Web Push 真机：A 已完成 HTTPS 浏览器、锁屏、第二设备、离线恢复和 404/410 失效订阅实测；保留 `submitted`/`delivery_status=unknown` 语义，不把它写成已读。后续不重复此项，除非出现回归。
 - SMTP 限流：等待独立测试邮箱和安全的服务端限流环境；不触发校园账号风控。
 
