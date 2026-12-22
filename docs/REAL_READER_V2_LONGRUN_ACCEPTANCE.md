@@ -1,6 +1,6 @@
 # 真实 reader、V2 OCR 与长期验收协调清单
 
-本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `e294767`（已包含 #109、#110、#113、#115）。#111 当前 head 为 `3e29bb0`，base 为 `6ac7c186`、状态 `clean`，C/A 已批准但尚未合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
+本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `2ef152e`（已包含 #109、#110、#111、#112、#113、#115）。#114 仍为 Draft/dirty，因样本群范围未确认而不合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
 
 ## 当前结论
 
@@ -9,17 +9,17 @@
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
 | B2 个人微信 | 有历史首轮和全量提取记录；当前 V2 授权两群 109 条重跑已完成解码分类，4 条 numeric 仍无映射，OCR/人工核对待管理员环境 | 本人授权账号、`@chatroom` 范围、账户级密钥、numeric 映射、OCR 运行和人工复核 |
-| V2 OCR | main `e294767` 包含 `5e73822`：授权两群重跑 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；尚未完成账户级 OCR 与人工逐字核对 | 管理员 PowerShell 用 main 重跑 OCR、4 条 numeric 映射和人工核对记录 |
+| V2 OCR | main `2ef152e` 包含 `5e73822`：授权两群重跑 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；尚未完成账户级 OCR 与人工逐字核对 | 管理员 PowerShell 用 main 重跑 OCR、4 条 numeric 映射和人工核对记录 |
 | Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 脱敏运行记录；SMTP 受控测试邮箱的真实限流和退避记录 |
 
-当前 PR 状态：#109、#110、#113、#115 已合入 `e294767`；#111 `3e29bb0` clean，C/A 已批准但尚未合并。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
+当前 PR 状态：#109、#110、#111、#112、#113、#115 已合入 `2ef152e`；#114 保持 Draft/dirty，不作为合规验收证据。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
 
 ## 2026-12-21｜V2 诊断运行（不计入合规验收）
 
 - 覃在管理员 PowerShell 使用 main `6ac7c186` 运行；C 已用校验器确认 `ok=true`。但 C 复核发现 52 条样本来自未确认的群范围，且取样时 B2 仍按“读取全部群”运行，因此本轮只作为诊断记录，不计入合规验收。证据文件只保留在私密授权目录，仓库不保存原始样本、密钥或 JSON。
 - `key_scan=derived`、`candidates=1`；52 条样本中 10 条 md5 `decoded`，42 条 numeric `cache_mapping_missing`。
 - 10 条 md5 OCR：`ok=4`、`empty=6`，其中 4 条 `needs_review`；`little-text` 映射为 `empty` 是契约行为，但 `ok` 只表示识别器返回文本，不能代表人工确认准确。
-- **仍未完成**：重新取得授权范围内样本、42 条 numeric 映射成功路径、补映射后的 6 张坏图和 5 条异常尾、4 条 OCR 逐字人工核对，以及真实 reader 长期/重启/断网/WAL、Web Push 真机和 SMTP 限流。
+- **仍未完成**：该诊断运行不能作为合规证据；另有授权两群 109 条重跑结果，但 4 条 numeric 映射成功路径、管理员 OCR、OCR 人工逐字核对，以及真实 reader 长期/重启/断网/WAL 和 SMTP 限流仍未完成。
 - 因此本轮不更新 V2 或来源能力结论；`wechat`/`wecom` 继续保持 `not_implemented`。
 
 ## 角色和权限

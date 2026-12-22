@@ -7,7 +7,7 @@
 - 隐私/绑定：内存扫描回退必须显式 `--authorized-pid`，未提供单进程 `pid_required`、多进程 `ambiguous_process`、未知 PID `process_not_found`；V2 CLI 文件系统错误输出路径无关结构化错误码；manifest flags 统一大小写归一化，空/畸形/重复 cache 路径有回归。
 - `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
 - 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **455 passed, 1 warning, 5 subtests passed**。
-- 真实 52 条样本仍需 C 私有 manifest + 覃本机 cache/账户级 key；当前没有真实 key/样本实测，不把合成通过写成真实 OCR 验收。`wechat`/`wecom` 保持 `not_implemented`。
+- 真实授权两群 109 条样本已由 C 按当前解码器重跑：61 `decoded`、44 `unsupported_format`、4 `cache_mapping_missing`、0 `corrupt`。管理员 OCR、4 条 numeric 映射和人工逐字核对仍未完成；此前未确认群范围的 52 条样本只作诊断记录。`wechat`/`wecom` 保持 `not_implemented`。
 
 ---
 
@@ -57,8 +57,8 @@
 
 ## 2026-12-21｜A 当前收口状态
 
-- #109、#110、#113、#115 已合入 main，当前 main 为 `e294767`；reader helper、B1/B2 范围保护、rows bridge、V2 解码和验收入口已进入主干。
-- #111 当前 head `3e29bb0`，已脱敏覃本机完整路径，base 为 `6ac7c186`，GitHub 状态 `clean`，C/A 已按当前 head 批准，尚未合并。
+- #109、#110、#111、#112、#113、#115 已合入 main，当前 main 为 `2ef152e`（#111 merge `8707c8d`，#112 merge `2ef152e`）；reader helper、B1/B2 范围保护、rows bridge、脱敏审计、V2 解码和验收入口已进入主干。
+- #111 已以 merge `8707c8d` 合入，#112 已以 merge `2ef152e` 合入；#114 仍为 Draft/dirty，因样本群范围未确认而不合并。
 - #115 已以 merge commit `e294767` 合入 main；共享契约、V2 文档和 `unsupported_format` 校验器已同步。C 在合并前用 109 条授权样本重跑得到 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；待管理员环境补跑 OCR、numeric 映射和人工逐字核对前，V2 仍未完整验收。
 - #113 诊断运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。C 复核发现样本来自未确认授权群，不能作为合规验收证据；`ok` 也不代表人工确认准确。证据文件只在覃私密目录，未进入 Git。需重新取得授权范围内样本后再验收。
 - 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
