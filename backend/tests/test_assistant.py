@@ -221,6 +221,33 @@ def test_real_c_module_serves_a_grounded_answer(assistant_client):
     assert isinstance(payload["warnings"], list)
 
 
+def test_chat_answers_from_manually_entered_schedule_without_model(assistant_client):
+    response = assistant_client.post(
+        "/api/schedule",
+        json={
+            "entry_type": "course",
+            "title": "[合成] 数据结构课",
+            "start_at": "2026-12-29T17:00:00+08:00",
+            "end_at": "2026-12-29T18:30:00+08:00",
+            "reminders": [],
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    def unexpected(*_args):
+        raise AssertionError("Schedule answers should not call the model")
+
+    set_assistant(unexpected, unexpected)
+    response = assistant_client.post("/api/assistant/chat", json={"message": "数据结构课是啥时候"})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["data_mode"] == "fixture"
+    assert payload["answer"] == "数据结构课安排在 2026年12月29日 17:00–18:30。"
+    assert payload["citations"] == []
+    assert payload["schedule_citations"][0]["quote"] == "数据结构课 · 2026-12-29 17:00–18:30"
+    assert any("用户手动录入日程" in warning for warning in payload["warnings"])
+
+
 def _chat_with(assistant_client, answer):
     set_assistant(_recommend, lambda *_: answer)
     response = assistant_client.post("/api/assistant/chat", json={"message": "讲座在哪"})
