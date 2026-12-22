@@ -6,6 +6,8 @@
 
 2026-12-22 本机真实浏览器联调：真实订阅成功；一条提醒在系统通知中心显示并点击回到对应事项；撤销后服务端订阅 `total=0`。锁屏期间第二条提醒服务端为 `submitted`，但用户未看到锁屏通知，因此锁屏未通过。真实 delivery 仍按 `delivery_status=unknown` 记录。
 
+同日第二轮改用新的本机 origin 和临时 VAPID 重测：用户确认锁屏期间看到提醒，解锁后点击回到对应事项；服务端为 `submitted` / `delivery_status=unknown`；撤销后服务端 `total=0`。本机锁屏场景本轮通过，离线、多设备和真实失效订阅仍未验收。
+
 ## 2026-12-17 Web Push 首轮记录
 
 Windows 桌面 Edge 在隔离 fixture 实例完成授权和订阅。测试提醒记录为 `submitted`、`delivery_status=unknown`、`attempts=1`，Windows 通知中心显示提醒，点击后打开对应事项详情页。随后撤销订阅，浏览器和服务端订阅均已删除，服务端列表 `total=0`。锁屏/离线、多设备和失效订阅待补。
