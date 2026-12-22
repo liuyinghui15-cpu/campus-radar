@@ -144,7 +144,7 @@ pnpm test:controlled
 
 - 当前主干以 GitHub 最新 main 为准。
 - Web Push 已有本机真实浏览器记录：授权、订阅、系统通知、点击跳转、锁屏、第二设备、离线恢复、真实 404/410 失效订阅和撤销均由 A 回传通过；服务端仍按 `submitted` / `delivery_status=unknown` 记录，不能把推送服务接受写成已读。完整学生试用仍待安排，记录见 [`frontend/WEB_PUSH_HANDOFF.md`](frontend/WEB_PUSH_HANDOFF.md)。
-- B1 企业微信与 B2 微信真实读取已有首轮运行记录，reader helper、rows bridge 和脱敏审计已在 main `2ef152e`；完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 `5e73822` 已合入 main `e294767`，授权两群 109 条样本完成解码分类（61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt）；管理员运行已回传 OCR `ok=18/empty=43/not_attempted=48`，18 条按可读性分为 6 条有错漏、4 条只有少量文字、8 条明显乱码，全部需人工逐字核对。4 条 numeric 是 type49 应用消息候选，尚无合法图片引用映射，继续保持 `cache_mapping_missing`。此前未确认授权的 52 条样本只作诊断记录。
+- B1 企业微信与 B2 微信真实读取已有首轮运行记录，reader helper、rows bridge 和脱敏审计已在 main `2ef152e`；完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 `5e73822` 已合入 main `e294767`，授权两群 109 条最终 mapped 报告为（65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt）；OCR `ok=18/empty=47/not_attempted=44`，18 条按可读性分为 6 条有错漏、4 条只有少量文字、8 条明显乱码，全部需人工逐字核对。此前未确认授权的 52 条样本只作诊断记录。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
 - SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
 - 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
