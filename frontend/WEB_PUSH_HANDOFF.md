@@ -33,4 +33,11 @@
 - `checks/web-push.mjs` 增加合成 API 离线后刷新失败、网络恢复后读回多个订阅（含失效订阅）、仅撤销指定设备，以及 Service Worker 离线核查事项失败时仍打开可供稍后重试的事项路径。这些场景已在 2026-12-18 `pnpm test:controlled` 运行通过。
 - 该扩展是受控浏览器/本地 Service Worker 回归，不代表锁屏、离线通知送达、多设备真实投递或推送订阅服务恢复已在真机验收。既有 Windows Edge 桌面真实授权、推送和撤销记录见上节。
 
+## 2026-12-22｜A 隔离实例回归（不替代真机验收）
+
+- 使用临时 fixture 数据库和临时 VAPID 密钥启动隔离后端 `127.0.0.1:8791`；密钥只存在进程环境，未写入仓库、数据库或日志。`GET /api/capabilities` 返回 `web_push=ready`，配置接口返回 87 字符公钥。
+- 后端 Web Push/能力门槛 targeted pytest：**30 passed**；前端 `pnpm test:controlled` 的 Web Push 组通过，包含 Service Worker 点击路由、离线回退、多个订阅、失效订阅和逐设备撤销。
+- 自动化 Chrome 仅能验证安全上下文、通知权限和 Service Worker 注册；其真实 `PushManager.subscribe()` 在推送服务注册阶段未完成，因此本次不记录真实订阅、锁屏显示或 delivery 通过。
+- 仍需在真实 Edge/Chrome 窗口授权通知、接收一条真实提醒、点击并锁屏观察；服务端状态应记录 `submitted` / `delivery_status=unknown`，不能写成已读或可靠送达。
+
 

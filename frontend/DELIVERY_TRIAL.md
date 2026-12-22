@@ -2,6 +2,8 @@
 
 当前状态：Web Push 隔离 fixture 首轮已记录通过授权、订阅、通知显示、点击跳转和撤销。该记录不代表 B 的 real 后端或全部设备场景已验收。完整学生试用仍待安排。
 
+2026-12-22 A 已在临时 fixture 后端完成配置门槛与受控回归（后端 30 项 targeted pytest、前端 controlled Web Push 组通过）。自动化 Chrome 未能完成真实 PushManager 注册；锁屏、真实订阅、真实 delivery、多设备和离线恢复仍需真实浏览器/设备操作，不能由本记录代替。
+
 ## 2026-12-17 Web Push 首轮记录
 
 Windows 桌面 Edge 在隔离 fixture 实例完成授权和订阅。测试提醒记录为 `submitted`、`delivery_status=unknown`、`attempts=1`，Windows 通知中心显示提醒，点击后打开对应事项详情页。随后撤销订阅，浏览器和服务端订阅均已删除，服务端列表 `total=0`。锁屏/离线、多设备和失效订阅待补。
