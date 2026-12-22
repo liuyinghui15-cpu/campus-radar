@@ -9,10 +9,17 @@
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
 | B2 个人微信 | 有历史首轮和全量提取记录；当前 V2 授权两群 109 条重跑已完成解码分类，4 条 numeric 仍无映射，OCR/人工核对待管理员环境 | 本人授权账号、`@chatroom` 范围、账户级密钥、numeric 映射、OCR 运行和人工复核 |
-| V2 OCR | main `2ef152e` 包含 `5e73822`：授权两群重跑 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；尚未完成账户级 OCR 与人工逐字核对 | 管理员 PowerShell 用 main 重跑 OCR、4 条 numeric 映射和人工核对记录 |
+| V2 OCR | main `2ef152e` 包含 `5e73822`：授权两群重跑 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；管理员运行回传 OCR `ok=18/empty=43/not_attempted=48`，18 条需人工逐字核对，4 条 numeric 仍无映射 | 用 main 在管理员 PowerShell 重跑并留档；完成 4 条映射和 18 条人工核对 |
 | Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 脱敏运行记录；SMTP 受控测试邮箱的真实限流和退避记录 |
 
 当前 PR 状态：#109、#110、#111、#112、#113、#115 已合入 `2ef152e`；#114 保持 Draft/dirty，不作为合规验收证据。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
+
+## 2026-12-22｜授权两群 V2 正式运行（C 脱敏回传）
+
+- C 在管理员 PowerShell 使用与 #115 相同的解码器运行授权两群 109 条样本，`key=derived`（仅记录指纹，不记录密钥）；校验器 `--stage key` 为 `ok=true`。结果：61 `decoded`、44 `unsupported_format`、4 `cache_mapping_missing`、0 `corrupt`。
+- 61 条 decoded 包含 60 条 md5 JPEG 和 1 条 PNG（`R-V2-039`）；44 条 wxgf/WXAM 明确为 `unsupported_format`；4 条 numeric 仍无映射。OCR：`ok=18`、`empty=43`、`not_attempted=48`；review：`needs_review=18`、`not_applicable=91`。
+- C 用同一份代码在非管理员 shell 复算，解码结果 0 mismatch。该回传是脱敏运行证据，不包含样本、密钥、原始 OCR 或路径；A 尚未在私有管理员环境独立重跑。
+- **未验收**：44 条 wxgf/WXAM 未解码、4 条 numeric 映射路径、18 条 OCR 文本逐字人工核对，以及真实 reader 长期/重启/断网/WAL 和 SMTP 限流。`wechat`/`wecom` 继续保持 `not_implemented`。
 
 ## 2026-12-21｜V2 诊断运行（不计入合规验收）
 
