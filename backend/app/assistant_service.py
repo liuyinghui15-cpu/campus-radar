@@ -246,11 +246,19 @@ def recommend(
     if not isinstance(result, dict):
         raise AssistantInvalid("assistant response must be an object")
     suggestions, warnings = _clean_suggestions(result.get("suggestions"), {item["id"] for item in candidates})
-    return {
+    baseline = {
         "data_mode": settings.mode,
         "suggestions": suggestions,
         "warnings": _warnings(result.get("warnings")) + warnings,
     }
+    if request.get("ranking_mode", "rule") == "model":
+        from .recommendation_model import rerank
+
+        suggested_ids = {suggestion["item_id"] for suggestion in suggestions}
+        selected = [item for item in candidates if item["id"] in suggested_ids]
+        sources = load_sources(conn, {sid for item in selected for sid in item["source_ids"]})
+        return {"data_mode": settings.mode, **rerank(request, baseline, selected, sources)}
+    return {**baseline, "ranking": {"requested_mode": "rule", "used_mode": "rule", "status": "rule"}}
 
 
 def chat(
