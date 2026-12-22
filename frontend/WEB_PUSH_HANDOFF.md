@@ -40,4 +40,12 @@
 - 自动化 Chrome 仅能验证安全上下文、通知权限和 Service Worker 注册；其真实 `PushManager.subscribe()` 在推送服务注册阶段未完成，因此本次不记录真实订阅、锁屏显示或 delivery 通过。
 - 仍需在真实 Edge/Chrome 窗口授权通知、接收一条真实提醒、点击并锁屏观察；服务端状态应记录 `submitted` / `delivery_status=unknown`，不能写成已读或可靠送达。
 
+## 2026-12-22｜本机真实浏览器联调结果（部分通过）
+
+- 在临时 fixture 后端（临时 VAPID、临时数据库）中，用户使用 Windows 桌面真实浏览器完成通知授权和订阅；服务端收到 1 条 `active` 订阅。endpoint、订阅密钥和 VAPID 私钥均未记录到仓库或交接文本。
+- 第一条真实提醒经推送服务接受：`status=submitted`、`attempts=1`、`delivery_status=unknown`、`last_error=null`。用户确认在系统通知中心看到“事项提醒”，点击后回到对应 BAYMUSE 事项页面。
+- 第二条提醒在用户锁屏期间由服务端提交成功，服务端仍为 `submitted` / `delivery_status=unknown`；用户未在锁屏界面看到通知，因此**锁屏通知未通过验收**，不能写成锁屏已验证。
+- 用户随后在设置页撤销订阅；服务端 `GET /api/web-push/subscriptions` 返回 `total=0`，本机订阅与服务端订阅均已清除。
+- 本轮通过：真实授权、订阅、未锁屏系统通知显示、点击路由、订阅撤销。仍未通过或未验收：锁屏通知、浏览器离线后的真实投递恢复、多设备真实投递、推送服务返回 404/410 的真实失效订阅清理。`delivery_status=unknown` 仍是正确语义，不代表已送达或已读。
+
 
