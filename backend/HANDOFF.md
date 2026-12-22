@@ -12,12 +12,13 @@
 
 - 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
 - B、C、覃的逐项任务、回传格式和完成闸门见 [`docs/REMAINING_WORK_RUNBOOK.md`](../docs/REMAINING_WORK_RUNBOOK.md)。
-- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 已有部分真实解码/OCR证据，但数字名映射、人工核对、真实 WAL 差异、断网重连和重启/限流仍未验收。Web Push 已有 A 在真实设备上报告的锁屏、第二设备、离线恢复和真实 404/410 失效订阅记录；`delivery_status=unknown` 仍不表示已读。
+- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `5e73822` 已在授权两群 109 条样本上解码为 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt，但账户级 OCR、4 条 numeric 映射和人工逐字核对仍未验收；真实 WAL 差异、断网重连和重启/限流也未验收。Web Push 已有 A 在真实设备上报告的锁屏、第二设备、离线恢复和真实 404/410 失效订阅记录；`delivery_status=unknown` 仍不表示已读。
 
 ## 2026-12-21｜A 当前收口状态
 
 - #109、#110、#113 已合入 main，当前 main 为 `6ac7c186`；reader helper、B1/B2 范围保护、rows bridge 和 V2 验收入口已进入主干。
-- #111 当前 head `9d3d9fe` 已脱敏覃本机完整路径，但在 #110 合入后与 main 冲突；等待 B/C rebase、解决冲突并按新 head 重签。
+- #111 当前 head `3e29bb0`，已脱敏覃本机完整路径，base 为 `6ac7c186`，GitHub 状态 `clean`，C/A 已按当前 head 批准，尚未合并。
+- #115 当前 head `5e73822`，CI `pytest (python 3.11)` SUCCESS，C 已按当前 head APPROVE；共享契约、V2 文档和 `unsupported_format` 校验器已同步。C 的 109 条授权样本重跑结果为 61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt；待管理员环境补跑 OCR 和人工逐字核对前，V2 仍未完整验收。
 - #113 诊断运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。C 复核发现样本来自未确认授权群，不能作为合规验收证据；`ok` 也不代表人工确认准确。证据文件只在覃私密目录，未进入 Git。需重新取得授权范围内样本后再验收。
 - 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
 
