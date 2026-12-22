@@ -80,7 +80,23 @@ pnpm dev
 
 浏览器打开 <http://127.0.0.1:5173/>。这是 fixture 隔离环境，仅使用仓库中的合成样例。
 
-助手默认关闭。演示 API 助手时，在启动后端前设置 `CAMPUS_RADAR_ASSISTANT=on`。在本机 `backend/.env` 配置 `CAMPUS_RADAR_LLM_BASE_URL`、`CAMPUS_RADAR_LLM_MODEL` 和 `CAMPUS_RADAR_LLM_API_KEY` 后，事项提取和问答会调用配置的真实模型；变量未配置时，提取不可用，问答使用规则基线。推荐始终使用规则基线。不要把真实密钥复制进提交目录。
+助手默认关闭。演示 API 助手时，在启动后端前设置 `CAMPUS_RADAR_ASSISTANT=on`。在本机 `backend/.env` 配置 `CAMPUS_RADAR_LLM_BASE_URL`、`CAMPUS_RADAR_LLM_MODEL` 和 `CAMPUS_RADAR_LLM_API_KEY` 后，事项提取和问答会调用配置的真实模型；变量未配置时，提取不可用，问答使用规则基线。推荐默认使用规则排序，在 Muse 切换到「推荐」后，可勾选「使用模型重排」。密钥只保存在本机配置中。
+
+#### 可选模型推荐
+
+页面勾选后，服务端先完成规则排序和时间窗筛选，再将本次最多 20 个推荐候选的标题、规则理由、待核对条件及已验证原文引文发送到已配置的模型服务。页面每次最多请求 5 条推荐，刷新页面后开关恢复关闭。使用外部服务前请确认候选引文允许发送给该服务。
+
+模型必须返回同一批候选 ID 的完整排列，推荐理由采用候选自身引文中的逐字摘录。服务端验证 ID、理由及引文，前端再次读取来源并核对事项关联。时间、资格、冲突与待核对条件由确定性逻辑保留，安排和提醒继续通过用户确认流程保存。
+
+`POST /api/assistant/recommend` 接受可选 `ranking_mode`，可取 `rule`（默认）或 `model`。查询最长 500 字，`max_results` 为 1–20。请求示例如下。
+
+```json
+{"query":"关注人工智能讲座","window_start":null,"window_end":null,"max_results":5,"ranking_mode":"model"}
+```
+
+响应的 `ranking` 包含 `requested_mode`、`used_mode` 和 `status`。状态为 `rule`、`model`、`fallback_unavailable`、`fallback_timeout`、`fallback_invalid_response` 或 `fallback_insufficient_evidence`。模型不可用、超时、格式/引文无效或证据不足时返回完整规则结果及中文原因。模型客户端的网络超时为 10 秒，响应上限 64 KiB，提示词上限 32000 字符，每项最多 3 条、每条最多 600 字符引文。
+
+离线 fake-model、API 和受控页面回归用于验证调用边界。真实模型推荐质量、241 条私有基线评估及与规则排序的质量对比仍待独立验收。实现与评审入口见 [Muse 交接文档](frontend/MUSE_HANDOFF.md) 和 [推荐验收矩阵](docs/intelligence/MUSE_EVAL_AND_ACCEPTANCE_MATRIX.md)。
 
 ### 本机个人使用
 

@@ -1,5 +1,31 @@
 # A3 Muse 前端对接交接
 
+## 2026-12-22｜可选模型推荐与受控验收
+
+本次在 `codex/a-muse-optional-recommend` 实现可选推荐。现有 `assistant.recommend_items` 继续提供规则排序，API 的 `ranking_mode=model` 启用其后的受限模型重排。页面「推荐」模式增加默认关闭的选择框，提示查询和候选引文将发送到已配置模型服务。刷新页面后恢复关闭。
+
+服务端只发送本次规则结果中的候选和已验证引文。输出须是原 ID 集合的完整排列，每项理由必须逐字摘录于该项所选引文。未知/重复 ID、缺项、额外动作或时间字段、跨事项引文、空引文、改写理由、无效 JSON 均回退完整规则结果。原始时间、资格、冲突和待核对原因由服务端保留。成功返回 `ranking.used_mode=model`，失败为 `used_mode=rule`，中文 warnings 说明原因。
+
+前端校验 `ranking` 一致性、逐项理由及引文，再 GET 原文核验逐字内容。候选详情还检查引文归属及当前事项 evidence，过期或错误来源会阻止该模型理由与安排预览。重查来源只执行 GET。推荐调用本身保持只读，用户确认安排继续复用既有流程。
+
+受控回归入口为 `backend/tests/test_recommendation_model.py`、既有两组 assistant 测试和 `frontend/checks/muse.mjs`。API 测试对规则、模型成功、超时、不可用、格式错误及证据不足路径比较完整 SQLite dump，覆盖事项、日程、提醒及其他表。传输回归验证 10 秒网络超时和 64 KiB 预算。
+
+真实模型推荐、241 条私有基线和人工质量比较仍待团队验收。推荐理由采用摘录式解释，语义适用性继续需要人工核对。
+
+本轮验证记录如下。
+
+| 检查 | 结果 |
+| --- | --- |
+| 后端完整 `pytest -q` | 502 passed、5 subtests passed，1 条既有 Starlette/httpx 弃用警告 |
+| `pnpm check`、`pnpm build` | 通过，fixture 与 API 构建均执行 |
+| `pnpm test:contracts` | 14 项连接契约及日期/时区检查通过 |
+| `pnpm test:controlled` | 16 套受控回归通过，其中 Muse 38 组 |
+| `pnpm test:preview` | 串行重跑通过，14 项合成预览检查 |
+| `pnpm test:xlsx-sources:http` | 8 组实际 MIME/解析/HTTP/页面受控回归通过 |
+| 模型界面截图 | 桌面及 390px 手机截图已检查，手机无横向溢出 |
+
+预览首次执行遇到并行 Vite 进程锁，改为串行检查。XLSX HTTP 首次使用了 fixture 构建，切换 API 构建后重跑通过。截图和检查产物位于忽略目录 `frontend/checks/artifacts/`，测试使用合成输入及 fake-model。
+
 ## 2026-12-13｜无引文回复的前端安全降级
 
 API chat 返回空 `citations` 时，前端不再把 `answer` 当作已核实内容展示；页面显示“回复没有提供可核实引文，暂不显示答案”，清空候选建议并保留明确的重试路径。正常带有逐字引文的问答、推荐和来源核查流程不变。该客户端边界用于防止后端旧版本或异常响应泄漏事实性答案；B 仍需在 #16 的后端 `all citations rejected` 路径返回安全的证据不足答案。

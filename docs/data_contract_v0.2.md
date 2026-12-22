@@ -112,6 +112,8 @@ class AssistantValidationError(Exception): ...
 
 recommend request：`{query,window_start,window_end,max_results}`；window 可空，max_results 正整数上限由 B 限定。输出 `{suggestions:[{item_id,reason,proposed_start_at,proposed_end_at,review_reasons}],warnings}`。只引用候选 ID，不自动保存。无明确结束时间不随意承诺能按时返回。
 
+可选推荐增强接受 `ranking_mode=rule|model`（省略时为 `rule`），query 最长 500 字、max_results 为 1–20。响应追加 `ranking:{requested_mode,used_mode,status}`，status 为 `rule|model|fallback_unavailable|fallback_timeout|fallback_invalid_response|fallback_insufficient_evidence`。模型成功时，每条建议追加 `citations:[{source_id,quote}]`，响应另含汇总 `citations` 供页面逐条读取原文。模型必须返回本次规则结果 ID 的完整排列，reason 必须等于该项一个已验证 quote，建议时间与 review_reasons 来自原规则结果。任一校验失败，整个请求回退完整规则结果及原因。
+
 chat request：`{message}`。输出 `{answer,citations:[{source_id,quote}],suggestions:[],warnings}`；答案依据不足明确说明。对话不直接修改日历、状态或发外部消息；需要动作时由 A 展示建议并调用明确确认接口。
 
 B 负责取候选与有限来源、查数据、后台执行、调用并验证；C 不查库、不登录邮箱、不发送推送。模型配置缺失/不可用和输出错误区分报告。
