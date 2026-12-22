@@ -57,7 +57,7 @@
 
 ## 2026-12-21｜A 当前收口状态
 
-- #109、#110、#111、#112、#113、#115 已合入 main，当前 main 为 `2ef152e`（#111 merge `8707c8d`，#112 merge `2ef152e`）；reader helper、B1/B2 范围保护、rows bridge、脱敏审计、V2 解码和验收入口已进入主干。
+- #109、#110、#111、#112、#113、#115 已合入 main，当前 main 为 `4b4a542`（#111 merge `8707c8d`，#112 merge `2ef152e`）；reader helper、B1/B2 范围保护、rows bridge、脱敏审计、V2 解码和验收入口已进入主干。
 - #111 已以 merge `8707c8d` 合入，#112 已以 merge `2ef152e` 合入；#114 已完成复审批准，但因样本群范围未确认而明确作为非合规记录不合并。
 - #115 已以 merge commit `e294767` 合入 main；共享契约、V2 文档和 `unsupported_format` 校验器已同步。C 在 main 上用 109 条授权样本完成最终 mapped 报告：65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt，并回传 OCR 18/47/44 统计；18 条 OCR 文本仍待人工核对，V2 仍未完整验收。
 - #113 诊断运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。C 复核发现样本来自未确认授权群，不能作为合规验收证据；`ok` 也不代表人工确认准确。证据文件只在覃私密目录，未进入 Git。需重新取得授权范围内样本后再验收。

@@ -1,6 +1,6 @@
 # 真实 reader、V2 OCR 与长期验收协调清单
 
-本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `2ef152e`（已包含 #109、#110、#111、#112、#113、#115）。#114 仍为 Draft/dirty，因样本群范围未确认而不合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
+本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `4b4a542`（已包含 #109、#110、#111、#112、#113、#115）。#114 已完成复审批准，但因样本群范围未确认而明确作为非合规记录不合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
 
 ## 当前结论
 
@@ -9,10 +9,10 @@
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
 | B2 个人微信 | 有历史首轮和全量提取记录；当前 V2 授权两群 109 条最终 mapped 报告为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt；OCR 18 条全部需人工核对 | 本人授权账号、`@chatroom` 范围、账户级密钥和人工复核 |
-| V2 OCR | main `2ef152e` 包含 `5e73822`：授权两群最终 mapped 为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt；管理员运行回传 OCR `ok=18/empty=47/not_attempted=44`，18 条按可读性分级但全部需人工逐字核对 | 完成 18 条人工核对；44 条 wxgf/WXAM 仍未解码 |
+| V2 OCR | main `4b4a542` 包含 `5e73822`：授权两群最终 mapped 为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt；管理员运行回传 OCR `ok=18/empty=47/not_attempted=44`，18 条按可读性分级但全部需人工逐字核对 | 完成 18 条人工核对；44 条 wxgf/WXAM 仍未解码 |
 | Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 脱敏运行记录；SMTP 受控测试邮箱的真实限流和退避记录 |
 
-当前 PR 状态：#109、#110、#111、#112、#113、#115 已合入 `2ef152e`；#114 保持 Draft/dirty，不作为合规验收证据。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
+当前 PR 状态：#109、#110、#111、#112、#113、#115 已合入 `4b4a542`；#114 已批准但明确不作为合规验收证据、不合并。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
 
 ## 2026-12-22｜授权两群 V2 正式运行（C 脱敏回传）
 
