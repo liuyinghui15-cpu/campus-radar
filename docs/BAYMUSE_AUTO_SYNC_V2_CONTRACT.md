@@ -131,6 +131,7 @@
 ### 6.1 状态枚举（B 输出、C/A 共同使用）
 
 - `decode_status`：`decoded`、`unsupported_version`、`unsupported_format`、`cache_missing`、`cache_mapping_missing`、`key_unavailable`、`key_scan_denied`、`truncated`、`size_limit`、`corrupt`、`io_error`。
+- WXGF/WXAM（HEVC）：通过 `imageio-ffmpeg` 或本机 `ffmpeg` 解码首帧后按 `decoded` 继续 OCR；解码器缺失返回 `unsupported_format`（`error_code=HEVC_DECODER_UNAVAILABLE`），容器/转码失败返回 `corrupt`。真实转码未执行前不写成 `decoded`。
 - `ocr_status`：`ok`、`empty`、`unavailable`、`failed`、`not_attempted`。
 - `review_status`：OCR 文本一律 `needs_review`；无可用文本为 `not_applicable`；不得把 OCR 文本写成 `ready`。
 - `coverage_note`：明确写入 `WeChat 4.1 V2 .dat` 状态、缓存类别（md5/数字文件名）、映射是否成功和本机 OCR；不写密钥/路径/原始文件名集合。

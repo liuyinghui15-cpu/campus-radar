@@ -16,7 +16,9 @@ import io
 import json
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -27,6 +29,7 @@ from .wecom_local import recognize_path_map
 V2_MAGIC = b"\x07\x08V2\x08\x07"
 V2_RAW_MARKER = bytes.fromhex("706ddd0e80f848a3d770f6b36f5547ab")
 PNG_IEND = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+WXGF_VPS = b"\x00\x00\x00\x01\x40\x01"
 DEFAULT_XOR_KEY = 0x2A
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
 IMAGE_MAGICS = (
@@ -61,6 +64,60 @@ def _image_readable(data: bytes) -> bool:
         return True
     except Exception:
         return False
+
+
+def _ffmpeg_executable() -> str | None:
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+def _run_ffmpeg(executable: str, stream: bytes) -> bytes | None:
+    try:
+        process = subprocess.run(
+            [
+                executable, "-v", "error", "-f", "hevc", "-i", "pipe:0",
+                "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+            ],
+            input=stream, capture_output=True, timeout=30, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if process.returncode != 0 or not process.stdout:
+        return None
+    return process.stdout
+
+
+def _decode_wxgf_bytes(
+    image: bytes,
+    *,
+    ffmpeg: str | None = None,
+    runner=None,
+) -> dict[str, Any]:
+    start = image.find(WXGF_VPS)
+    if start < 0:
+        return {"decode_status": "corrupt", "image": None, "image_kind": None}
+    executable = ffmpeg if ffmpeg is not None else _ffmpeg_executable()
+    if not executable:
+        return {
+            "decode_status": "unsupported_format", "image": None, "image_kind": "wxgf",
+            "error_code": "HEVC_DECODER_UNAVAILABLE",
+        }
+    decode = runner or _run_ffmpeg
+    try:
+        decoded = decode(executable, image[start:])
+    except Exception:
+        return {"decode_status": "io_error", "image": None, "image_kind": None}
+    if not decoded:
+        return {"decode_status": "corrupt", "image": None, "image_kind": None}
+    kind = _image_kind(decoded)
+    if kind not in ("jpg", "png") or not _image_readable(decoded):
+        return {"decode_status": "corrupt", "image": None, "image_kind": None}
+    return {"decode_status": "decoded", "image": decoded, "image_kind": kind}
 
 
 def _image_kind(data: bytes) -> str | None:
@@ -131,23 +188,31 @@ def decode_v2_bytes(data: bytes, image_key: bytes | str, *, xor_key: int | None 
     raw = data[offset + aligned_aes_size:raw_end]
     if raw == V2_RAW_MARKER:
         raw = b""
-    if _image_kind(aes_plain) == "wxgf":
-        return {"decode_status": "unsupported_format", "image": None, "image_kind": "wxgf"}
+    is_wxgf = _image_kind(aes_plain) == "wxgf"
     candidates = [xor_key & 0xFF] if xor_key is not None else _xor_key_candidates(data)
+    if is_wxgf and xor_key is None:
+        candidates = [DEFAULT_XOR_KEY] + [key for key in candidates if key != DEFAULT_XOR_KEY]
     if not candidates:
         return {"decode_status": "corrupt", "image": None, "image_kind": None,
                 "error_code": "XOR_KEY_UNAVAILABLE"}
+    wxgf_result = None
     for used_xor in candidates:
         xor = bytes(value ^ used_xor for value in data[raw_end:])
         image = aes_plain + raw + xor
         kind = _image_kind(image)
         if kind == "wxgf":
-            return {"decode_status": "unsupported_format", "image": None, "image_kind": "wxgf"}
+            decoded = _decode_wxgf_bytes(image)
+            if decoded["decode_status"] == "decoded":
+                return decoded
+            if decoded["decode_status"] == "unsupported_format":
+                return decoded
+            wxgf_result = decoded
+            continue
         if kind is None:
             continue
         if _image_readable(image):
             return {"decode_status": "decoded", "image": image, "image_kind": kind}
-    return {"decode_status": "corrupt", "image": None, "image_kind": None}
+    return wxgf_result or {"decode_status": "corrupt", "image": None, "image_kind": None}
 
 
 def _verify_image_key(key_: bytes, ciphertext: bytes) -> bool:
