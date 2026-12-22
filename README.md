@@ -33,7 +33,7 @@ BAYMUSE 面向需要处理大量校园通知的学生。它把授权邮箱、公
 - **来源接入**：IMAP 邮箱只读同步、公开网站读取、手动 JSON 导入，以及用户明确提供的微信/企业微信规范化导出。企业微信和微信本地只读 CLI 另有真实环境验收记录。
 - **附件与证据**：读取 PDF、DOCX、XLSX、文本和常见图片附件，图片可走本机 OCR；XLSX 读取单元格文本，不计算公式/宏，日期/时间暂按 Excel 序列号输出。附件位置、来源 ID、主题或正文逐字引文会保留在事项证据链中。
 - **事项工作区**：支持活动、学习任务、教学变更、校园事务和一般通知，保留来源、版本、时间、地点、资格与用户状态。
-- **Muse 助理**：默认关闭。校园事项问答用来源引文核对答案。课程和个人安排问答可读取用户已录入的日程，并把该来源清楚标记在回复中。匹配不足时拒答。
+- **Muse 助理**：默认关闭。开启后可使用规则基线或本机配置的兼容模型服务，答案必须返回可核对引文，匹配不足时拒答。
 - **日程与提醒**：用户明确确认后创建或修改日程，提醒通过站内通知、SMTP 或浏览器推送按能力状态发送。
 - **群聊选择**：导入文件先建立群目录，用户在设置中选择范围，再同步选中的群聊内容。
 - **账户与隐私**：本机个人空间、写入式连接配置、密钥仅保存在本机忽略文件，来源读取和模型处理都按授权范围执行。
@@ -143,8 +143,8 @@ pnpm test:controlled
 ## 当前边界
 
 - 当前主干以 GitHub 最新 main 为准。
-- Web Push 在隔离 fixture 实例完成过 Windows Edge 授权、订阅、通知显示、点击跳转和撤销。该记录不代表 B 的 real 后端或锁屏/离线、多设备、失效订阅场景已验收。
-- B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。B2 OCR 当前未支持 WeChat 4.1 V2 `.dat` 图片解码与数字文件名映射，样本缓存存在，不能将 0 次 OCR 命中只归因为缺少缓存。
+- Web Push 已有本机真实浏览器记录：授权、订阅、系统通知、点击跳转、锁屏、第二设备、离线恢复、真实 404/410 失效订阅和撤销均由 A 回传通过；服务端仍按 `submitted` / `delivery_status=unknown` 记录，不能把推送服务接受写成已读。完整学生试用仍待安排，记录见 [`frontend/WEB_PUSH_HANDOFF.md`](frontend/WEB_PUSH_HANDOFF.md)。
+- B1 企业微信与 B2 微信真实读取已有首轮运行记录，reader helper、rows bridge 和脱敏审计已在 main `2ef152e`；完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 `5e73822` 已合入 main `e294767`，授权两群 109 条样本完成解码分类（61 decoded、44 unsupported_format、4 cache_mapping_missing、0 corrupt），但管理员 OCR、numeric 映射和人工逐字核对仍未完成；此前未确认授权的 52 条样本只作诊断记录。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
 - SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
 - 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
@@ -161,6 +161,9 @@ pnpm test:controlled
 
 - 后端状态与测试边界：`backend/HANDOFF.md`
 - 前端交付与受控检查：`frontend/DELIVERY_HANDOFF.md`
+- 真实 reader、V2 OCR 与长期验收协调清单：[`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)
+- 剩余任务分工与推进书：[`docs/REMAINING_WORK_RUNBOOK.md`](docs/REMAINING_WORK_RUNBOOK.md)
+- 全新部署与新用户体验清单：[`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](docs/FRESH_DEPLOYMENT_CHECKLIST.md)
 - Web Push 实测与限制：`frontend/WEB_PUSH_HANDOFF.md`
 - 用户试用清单：`frontend/DELIVERY_TRIAL.md`
 
