@@ -18,7 +18,7 @@ BAYMUSE 面向需要处理大量校园通知的学生。它把授权邮箱、公
   → 日程、提醒和浏览器推送
 ```
 
-架构、模块边界和数据流见 [系统架构与实现](docs/ARCHITECTURE.md)。快速演示、真实模式配置和常见问题见 [功能演示与安装教程](docs/DEMO_GUIDE.md)。
+架构、模块边界和数据流见 [系统架构与实现](docs/ARCHITECTURE.md)。快速演示、真实模式配置和常见问题见 [功能演示与安装教程](docs/DEMO_GUIDE.md)。真实 B1/B2 管理员读取 helper 的命令、权限和 fail-closed 边界见 [管理员 reader helper](docs/READER_HELPER.md)；真实 helper rows 接入现有同步/提取链的命令见 [rows bridge](docs/READER_ROWS_BRIDGE.md)；微信 V2 图片 manifest 验收与内存密钥扫描见 [V2 accept](docs/WECHAT_V2_ACCEPT.md)。
 
 ### 合成演示截图
 

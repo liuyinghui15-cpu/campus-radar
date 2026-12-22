@@ -857,6 +857,8 @@ def extract_messages(
     config: WeComConfig,
     since: int,
     until: int,
+    *,
+    allowed_folders: Sequence[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int], int, dict[str, str]]:
     validate_identity(snapshot_dir, config)
     session_db = readonly_connect(Path(snapshot_dir) / "session.db")
@@ -871,6 +873,9 @@ def extract_messages(
         session_db.close()
     if config.allowed_conversations:
         rooms = {key: value for key, value in rooms.items() if key in config.allowed_conversations}
+    if allowed_folders is not None:
+        allowed = set(allowed_folders)
+        rooms = {key: value for key, value in rooms.items() if key in allowed}
     user_db = readonly_connect(Path(snapshot_dir) / "user.db")
     try:
         users = {row["id"]: row["name"] for row in user_db.execute("select id,name from user_table")}
@@ -1059,6 +1064,46 @@ def sync_local(
 
 # ---------------------------------------------------------------------------
 # CLI
+
+
+def read_source_rows(
+    config: WeComConfig,
+    *,
+    allowed_folders: Sequence[str] | None = None,
+    now: dt.datetime | None = None,
+    snapshot_fn: Any = snapshot_account,
+) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, str]]:
+    """Read-only helper boundary: snapshot, extract selected groups, no DB writes."""
+    if not config.enabled:
+        raise WeComSourceError("WeCom local adapter is disabled")
+    if not config.account_dir.is_dir():
+        raise WeComSourceError("configured account directory does not exist")
+    current = now or dt.datetime.now(SHANGHAI)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=SHANGHAI)
+    since = int((current - dt.timedelta(hours=config.lookback_hours)).timestamp())
+    until = int(current.timestamp())
+    with tempfile.TemporaryDirectory(prefix="wecom-helper-") as temp_dir:
+        snapshots = snapshot_fn(config.account_dir, temp_dir)
+        messages, decode_counts, latest, rooms = extract_messages(
+            temp_dir, config, since, until, allowed_folders=allowed_folders
+        )
+        if config.poster_ocr_conversations:
+            enrich_wecom_images(messages, config.account_dir, config.poster_ocr_conversations)
+        rows, ingest_stats = build_source_messages(messages, config)
+        report = {
+            "source": "wecom-local",
+            "lookback_hours": config.lookback_hours,
+            "group_count": len(rooms),
+            "messages_seen": len(messages),
+            "decode_counts": decode_counts,
+            "ingest_stats": ingest_stats,
+            "latest_sent_ts": latest,
+            "snapshot_integrity": {
+                name: value.get("integrity") for name, value in snapshots.items()
+            },
+        }
+        return rows, report, rooms
 
 
 def main(argv: list[str] | None = None) -> int:

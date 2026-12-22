@@ -1,5 +1,36 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-21｜微信 V2 图片验收入口（B 记录）
+
+- 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key] [--wxid]`；`v2-key-scan --sample <private.dat>` 先读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 code，用 `MD5(str(code)+wxid)[:16]` 只在内存派生并验证；派生失败才回退 `Weixin.exe` 内存扫描；不打印/不落盘，只输出状态/指纹。
+- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；AES 与 XOR 之间的固定 16 字节 raw marker 跳过；XOR key 从尾部窗口内所有有效 `FFD9` 对及 PNG IEND 推导（支持 EOI 后 24 字节尾随），无有效尾部显式 `corrupt`；wxgf/WXAM（HEVC）在 XOR 候选前按 AES 明文头明确 `unsupported_format`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
+- 隐私/绑定：内存扫描回退必须显式 `--authorized-pid`，未提供单进程 `pid_required`、多进程 `ambiguous_process`、未知 PID `process_not_found`；V2 CLI 文件系统错误输出路径无关结构化错误码；manifest flags 统一大小写归一化，空/畸形/重复 cache 路径有回归。
+- `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
+- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **455 passed, 1 warning, 5 subtests passed**。
+- 真实 52 条样本仍需 C 私有 manifest + 覃本机 cache/账户级 key；当前没有真实 key/样本实测，不把合成通过写成真实 OCR 验收。`wechat`/`wecom` 保持 `not_implemented`。
+
+---
+
+## 2026-12-20｜Helper rows 接入 auto 同步/提取链（B 记录）
+
+- 新增 `app.rows_bridge`：读取覃本机 `reader_helper --rows-out` 的私有 rows 文件，接入现有 `wechat-auto`/`wecom-auto` worker、`sync_runs`、群范围和提取链；不读客户端、不持久化密钥、stdout 只输出计数/状态/错误码。
+- 命令：`python -m app.rows_bridge run --source wechat|wecom --rows <private.json> --config <real-config.json> --db <product.db> --allowed-folder ...`；`acceptance` 在临时 DB 依次运行 initial → incremental → pause → restart_recovery → offline → offline_retry。
+- 范围/config：B1 仅 `R:`、B2 仅 `@chatroom`；空范围 `SCOPE_REQUIRED`、空/重复/非法 `INVALID_SCOPE`；配置未变不改写，变更需当前 `--revision`，否则 `AUTO_SOURCE_CHANGED`；运行中改配置返回 `SYNC_RUNNING`。
+- 测试：`test_rows_bridge.py` 覆盖 B1/B2/空/非法范围、config revision/运行中保护、显式范围报告脱敏、run_once、增量/暂停/重启/断网序列；全量 `pytest -q` → **434 passed, 1 warning, 5 subtests passed**。
+- **真实覃 rows 文件当前不在 B 可访问路径，真实 sequence 运行证据待覃执行后补；本工具不能替代管理员 helper 或真实长期验收。** `wechat`/`wecom` 保持 `not_implemented`。
+
+---
+
+## 2026-12-20｜管理员 reader helper（B 记录）
+
+- 新增 `app.reader_helper`：管理员 PowerShell 下的 B1/B2 只读 helper；`status` 只检查管理员/配置，`read` 要求显式 `--allowed-folder`，不写产品数据库、不联网、不持久化密钥；stdout 只返回计数/完整性报告，`--rows-out` 可选私有本机文件。
+- B2/B1 增加 `read_source_rows()` 只读入口；`extract_messages()` 支持 `allowed_folders` 并在读取边界过滤未选群；空范围不读取任何群。B1 只接受 `R:`，B2 只接受 `@chatroom`。
+- fail-closed：非管理员 `ADMIN_REQUIRED`、无范围 `SCOPE_REQUIRED`、非法范围 `INVALID_SCOPE`、配置/读取失败结构化错误；helper 不静默提权、不读取客户端或密钥。
+- 测试：`test_reader_helper.py` 覆盖管理员/范围/状态只读/输出脱敏/rows-out/CLI fail-closed/输出写入失败；B1/B2 边界测试覆盖显式范围与空范围。全量 `pytest -q` → **429 passed, 1 warning, 5 subtests passed**（以实际执行结果为准）。
+- **真实验收仍需覃**：管理员环境、授权账号、B1 固定 `R:` 群/B2 `@chatroom` 群；本轮未在真实客户端运行 helper，也不改变 `wechat`/`wecom=not_implemented`。
+
+---
+
 ## 2026-12-20｜A Agent 群聊导入编排与文件夹来源
 
 - 新增 `app.agent_tools`，提供 owner 保护的 `/api/agent/wechat/*` 工具层：状态检查、文件/文件夹配置、目录和统计、群选择、确认后同步、同步状态读取。

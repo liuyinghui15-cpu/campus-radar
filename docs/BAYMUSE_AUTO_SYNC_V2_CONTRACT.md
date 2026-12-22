@@ -130,7 +130,7 @@
 
 ### 6.1 状态枚举（B 输出、C/A 共同使用）
 
-- `decode_status`：`decoded`、`unsupported_version`、`cache_missing`、`cache_mapping_missing`、`key_unavailable`、`key_scan_denied`、`truncated`、`size_limit`、`corrupt`、`io_error`。
+- `decode_status`：`decoded`、`unsupported_version`、`unsupported_format`、`cache_missing`、`cache_mapping_missing`、`key_unavailable`、`key_scan_denied`、`truncated`、`size_limit`、`corrupt`、`io_error`。
 - `ocr_status`：`ok`、`empty`、`unavailable`、`failed`、`not_attempted`。
 - `review_status`：OCR 文本一律 `needs_review`；无可用文本为 `not_applicable`；不得把 OCR 文本写成 `ready`。
 - `coverage_note`：明确写入 `WeChat 4.1 V2 .dat` 状态、缓存类别（md5/数字文件名）、映射是否成功和本机 OCR；不写密钥/路径/原始文件名集合。
@@ -146,7 +146,7 @@
   "kind": "image",
   "image_ref_hash": "md5/hdmd5 hash",
   "cache_class": "md5|numeric",
-  "decode_status": "decoded|unsupported_version|...",
+  "decode_status": "decoded|unsupported_version|unsupported_format|...",
   "ocr_status": "ok|empty|...",
   "review_status": "needs_review|not_applicable",
   "coverage_note": "WeChat 4.1 V2 .dat; key in-memory; local OCR"
@@ -166,7 +166,7 @@ C 可在授权本机保留 V2 文件，只把**脱敏清单**交 B/团队；真�
 | `sample_id` | **必填**；样本 ID（脱敏） |
 | `cache_class` | **必填**；`md5` / `numeric` |
 | `cache_filename` | **必填（仅私有清单）**；C 本机授权的缓存文件名，不进公开仓库 |
-| `expected_decode` | **必填**；完整的 `decode_status` 枚举：`decoded` / `unsupported_version` / `cache_missing` / `cache_mapping_missing` / `key_unavailable` / `key_scan_denied` / `truncated` / `size_limit` / `corrupt` / `io_error` |
+| `expected_decode` | **必填**；完整的 `decode_status` 枚举：`decoded` / `unsupported_version` / `unsupported_format` / `cache_missing` / `cache_mapping_missing` / `key_unavailable` / `key_scan_denied` / `truncated` / `size_limit` / `corrupt` / `io_error` |
 | `group_hash` | 可选；当前 C 清单暂无 |
 | `source_id` | 可选；同帧 source ID，当前 C 清单暂无 |
 | `message_ts` | 可选；消息时间（ISO），当前 C 清单暂无 |
@@ -187,7 +187,7 @@ C 可在授权本机保留 V2 文件，只把**脱敏清单**交 B/团队；真�
 
 - 计划入口：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json>`；在 C 本机用 B 提供的代码运行，或由覃/B 在授权环境运行。
 - 输出只含 `sample_id`、`source_id`、`image_ref_hash`、`cache_class`、`decode_status`、`ocr_status`、`review_status`、`source_body_hash`、`error_code`、`coverage_note`；**不输出密钥、图片字节、原始群名/路径**。如 C 需要核对识别文字，另行以授权本机方式读取，不写入公开报告。
-- 验收矩阵：至少覆盖 `decoded+ok`、`decoded+empty`、`unsupported_version`、`key_unavailable`、`key_scan_denied`、`cache_missing`、`cache_mapping_missing`、`truncated/corrupt`、数字文件名映射成功/失败、OCR 需人工核对、重复二次运行幂等、无密钥/无路径泄露。
+- 验收矩阵：至少覆盖 `decoded+ok`、`decoded+empty`、`unsupported_version`、`unsupported_format`（WXGF/WXAM HEVC）、`key_unavailable`、`key_scan_denied`、`cache_missing`、`cache_mapping_missing`、`truncated/corrupt`、数字文件名映射成功/失败、OCR 需人工核对、重复二次运行幂等、无密钥/无路径泄露。
 - **当前 C 已备 52 条私有清单，但 B 尚未取得样本/账户级密钥，因此 6/7 是待实现契约；不能先写 `v2-accept` 通过或把 V2 OCR 设为 ready。** 清单和真实样本只通过私有授权交接；B 获得样本/授权后实施解码和验收。
 
 ## 8. 实施顺序与当前阻塞
