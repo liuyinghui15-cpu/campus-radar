@@ -55,8 +55,12 @@ def test_read_returns_only_report_and_optional_private_rows(monkeypatch, tmp_pat
     )
     result = reader_helper.read("wechat", tmp_path / "config.json", ["1001@chatroom"])
     assert result["report"] == {"messages_seen": 1}
-    assert result["scope"] == ["1001@chatroom"]
-    assert "rows" not in result and "synthetic body" not in json.dumps(result, ensure_ascii=False)
+    assert result["audit"]["scope_count"] == 1
+    assert len(result["audit"]["scope_hashes"]) == 1
+    assert "scope" not in result and "rooms" not in result
+    assert "1001@chatroom" not in json.dumps(result, ensure_ascii=False)
+    assert "synthetic body" not in json.dumps(result, ensure_ascii=False)
+    assert "rows" not in result
     output = tmp_path / "rows-private.json"
     result = reader_helper.read(
         "wechat", tmp_path / "config.json", ["1001@chatroom"], rows_out=output

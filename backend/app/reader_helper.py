@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import sys
@@ -99,7 +100,7 @@ def read(
         raise HelperError("INVALID_OUTPUT", "rows output must be an absolute local path")
     config = _load_config(source, config_path)
     try:
-        rows, report, rooms = _read_source_rows(source, config, folders)
+        rows, report, _rooms = _read_source_rows(source, config, folders)
     except Exception as exc:
         text = str(exc).lower()
         if "key" in text or "administrator" in text:
@@ -115,11 +116,21 @@ def read(
                 "OUTPUT_WRITE_FAILED",
                 "could not write private rows output; no raw rows were returned on stdout",
             ) from exc
+    account = getattr(config, "self_wxid", None) if source == "wechat" else getattr(config, "expected_self_id", None)
+    snapshot = report.get("snapshot_integrity") or {}
+    audit = {
+        "account_alias_hash": hashlib.sha256(f"{source}\0{account or ''}".encode()).hexdigest()[:16],
+        "scope_count": len(folders),
+        "scope_hashes": sorted(hashlib.sha256(f"{source}\0{folder}".encode()).hexdigest()[:16] for folder in folders),
+        "files_read": len(snapshot),
+        "messages_seen": report.get("messages_seen", 0),
+        "errors": report.get("errors", 0),
+        "wal_integrity": snapshot,
+    }
     return {
         "source": source,
-        "scope": folders,
+        "audit": audit,
         "report": report,
-        "rooms": rooms,
         "rows_out": str(rows_out) if rows_out is not None else None,
         "rows_written": len(rows) if rows_out is not None else 0,
     }
