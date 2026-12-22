@@ -143,7 +143,7 @@ pnpm test:controlled
 ## 当前边界
 
 - 当前主干以 GitHub 最新 main 为准。
-- Web Push 在隔离 fixture 实例完成过 Windows Edge 授权、订阅、通知显示、点击跳转和撤销。该记录不代表 B 的 real 后端或锁屏/离线、多设备、失效订阅场景已验收。
+- Web Push 已有本机真实浏览器记录：授权、订阅、系统通知、点击跳转、锁屏、第二设备、离线恢复、真实 404/410 失效订阅和撤销均由 A 回传通过；服务端仍按 `submitted` / `delivery_status=unknown` 记录，不能把推送服务接受写成已读。完整学生试用仍待安排，记录见 [`frontend/WEB_PUSH_HANDOFF.md`](frontend/WEB_PUSH_HANDOFF.md)。
 - B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 代码已合入 main，但当前 52 条诊断样本的授权群范围未确认，不能作为合规验收；数字名映射、坏图/异常尾和 OCR 人工核对仍未完成。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
 - SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
