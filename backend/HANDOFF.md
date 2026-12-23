@@ -61,9 +61,11 @@
 
 - 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
 - B、C、覃的逐项任务、回传格式和完成闸门见 [`docs/REMAINING_WORK_RUNBOOK.md`](../docs/REMAINING_WORK_RUNBOOK.md)。
-- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `5e73822` 已在授权两群 109 条样本上最终 mapped 为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt，并有管理员 OCR 统计 `18 ok/47 empty/44 not_attempted`。18 条人工决策已归档，但 OCR 文本继续 `needs_review`，不写入可信正文；44 条 WXGF/WXAM 仍未解码，真实 WAL 差异、断网重连和重启/限流也未验收。Web Push 已有 A 在真实设备上报告的锁屏、第二设备、离线恢复和真实 404/410 失效订阅记录；`delivery_status=unknown` 仍不表示已读。
+- 当前 main `c06d7ad`；#118 已合入，#116、#120、#121 开放，#114 为不合规 Draft、不合并。默认无 reader 时 fail-closed，`wechat`/`wecom` 继续 `not_implemented`。V2 109 条报告（65 decoded、44 unsupported_format；OCR 18/47/44）和 18 条人工决策绑定旧代码 `2cc6e7a`；#118 的 HEVC 解码已进入 main，但尚未在该版本上重跑，不能沿用旧的 44 条 unsupported 作为当前结果。reader 长测、重启、断网和真实 WAL 差异、SMTP 限流仍未验收。Web Push 的锁屏、第二设备、离线恢复及真实 404/410 失效订阅已有 A 回传记录；`delivery_status=unknown` 仍不表示已读。
 
 ## 2026-12-21｜A 当前收口状态
+
+> 下列是 2026-12-21 的历史状态；当前状态以本文件顶部协调入口和 README 当前状态为准。
 
 - #109、#110、#111、#112、#113、#115 已合入 main，当前 main 为 `4b4a542`（#111 merge `8707c8d`，#112 merge `2ef152e`）；reader helper、B1/B2 范围保护、rows bridge、脱敏审计、V2 解码和验收入口已进入主干。
 - #111 已以 merge `8707c8d` 合入，#112 已以 merge `2ef152e` 合入；#114 已完成复审批准，但因样本群范围未确认而明确作为非合规记录不合并。

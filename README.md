@@ -144,9 +144,9 @@ pnpm test:controlled
 
 - 当前主干以 GitHub 最新 main 为准。
 - Web Push 已有本机真实浏览器记录：授权、订阅、系统通知、点击跳转、锁屏、第二设备、离线恢复、真实 404/410 失效订阅和撤销均由 A 回传通过；服务端仍按 `submitted` / `delivery_status=unknown` 记录，不能把推送服务接受写成已读。完整学生试用仍待安排，记录见 [`frontend/WEB_PUSH_HANDOFF.md`](frontend/WEB_PUSH_HANDOFF.md)。
-- B1 企业微信与 B2 微信真实读取已有首轮运行记录，reader helper、rows bridge 和脱敏审计已在 main `4b4a542`；完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 `5e73822` 已合入 main `e294767`，授权两群 109 条最终 mapped 报告为（65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt）；OCR `ok=18/empty=47/not_attempted=44`，覃已完成 18 条人工决策（confirmed 10、rejected 8、corrected 0、pending 0），但文本继续保持 `needs_review`，不写入可信正文。此前未确认授权的 52 条样本只作诊断记录。
+- 真实 reader/helper 有首轮读取记录；rows bridge 已在 main `c06d7ad`，但自动 reader 未接入产品，真实长测、重启、断网恢复和 WAL 数据差异仍未验收。V2 旧版 `2cc6e7a` 的授权两群 109 条报告为 65 decoded、44 unsupported_format、0 mapping missing、0 corrupt，OCR `ok=18/empty=47/not_attempted=44`；这份报告早于 #118。#118 的 WXGF/HEVC 解码已合入 `c06d7ad`，尚未用新 main 重跑 109 条，因此旧计数不代表当前代码结果；18 条旧 OCR 人工决策只适用于旧报告。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
-- SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
+- Web Push 真机锁屏、双设备、离线恢复和真实 404/410 失效订阅有 A 回传记录，服务端 `delivery_status=unknown` 仍不代表已读。SMTP 单次发送路径及 IMAP 只读、模型提取已有记录；真实 SMTP 限流、网站泛化、完整学生试用仍有待验证项。
 - 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
 
 ## 成品演示路径

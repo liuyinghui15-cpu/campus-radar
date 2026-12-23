@@ -1,6 +1,6 @@
 # 真实 reader、V2 OCR 与长期验收协调清单
 
-本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `4b4a542`（已包含 #109、#110、#111、#112、#113、#115）。#114 已完成复审批准，但因样本群范围未确认而明确作为非合规记录不合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
+本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `c06d7ad`（#118 已合入；#116、#120、#121 仍开放）。#114 是样本群范围未确认的非合规诊断记录，保持 Draft、不合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
 
 ## 当前结论
 
@@ -8,20 +8,20 @@
 | --- | --- | --- |
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
-| B2 个人微信 | 有历史首轮和全量提取记录；2026-12-22 授权两群 `reader_helper` 首轮已读取 137 条（3 库 WAL ok、OCR=0），当前 V2 授权两群 109 条最终 mapped 报告为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt；18 条 OCR 人工决策已归档，但文本继续 needs_review | 本人授权账号、`@chatroom` 范围、账户级密钥和可信正文边界复核 |
-| V2 OCR | main `4b4a542` 包含 `5e73822`：授权两群最终 mapped 为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt；管理员运行回传 OCR `ok=18/empty=47/not_attempted=44`，覃人工决策 confirmed 10、rejected 8、corrected 0、pending 0，汇总 `ready_for_final=true` | 44 条 wxgf/WXAM 仍未解码；OCR 文本保持 needs_review，不写入可信正文 |
-| Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 脱敏运行记录；SMTP 受控测试邮箱的真实限流和退避记录 |
+| B2 个人微信 | 覃于 2026-12-22 用 main `2cc6e7a` 在授权两群完成 helper 首轮：137 条、3 个数据库 WAL integrity ok、OCR=0；结果已记在本 PR。该 helper 证据不等同于 rows_bridge 或 auto reader 运行 | 产品 `backend/wechat_config.json` 仍指向旧路径，须覃在本机更新；增量、暂停/重启、断网、长测未验收 |
+| V2 OCR | 109 条 mapped 报告（65 decoded、44 unsupported_format、0 mapping missing、0 corrupt；OCR 18/47/44）和 18 条人工决策均对应旧代码 `2cc6e7a`。当前 main `c06d7ad` 已合入 #118 HEVC 解码实现；尚无该代码上的 109 条真实复跑报告 | 5 条双 VPS alpha 主画面、44 条 WXGF/WXAM 新解码结果和新 OCR 均待覃在授权环境验证；旧 OCR 决策不自动沿用，文本继续 needs_review |
+| Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 记录见 `frontend/WEB_PUSH_HANDOFF.md`；SMTP 受控测试邮箱的真实限流和退避记录 |
 
-当前 PR 状态：#109、#110、#111、#112、#113、#115 已合入 `4b4a542`；#114 已批准但明确不作为合规验收证据、不合并。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
+当前 PR 状态（2026-12-22 检查）：#118 已合入 `c06d7ad`；#116 为 Muse 可选推荐 Draft（A head `b96e12c` 的 CI 已通过，等待 B 按新 head 复审）；#120 为 helper 证据与交接更新 Draft；#121 A 修订 head `b511b8a` 已推送，等待 C 按新 head 复审。#114 保持非合规 Draft、不合并。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
 
-## 2026-12-22｜授权两群 V2 正式运行（C 脱敏回传）
+## 2026-12-22｜授权两群 V2 旧代码运行（C 脱敏回传）
 
-- C 在管理员 PowerShell 使用与 #115 相同的解码器运行授权两群 109 条最终 mapped 样本，`key=derived`（仅记录指纹，不记录密钥）；校验器 `--stage key` 为 `ok=true`。结果：65 `decoded`、44 `unsupported_format`、0 `cache_mapping_missing`、0 `corrupt`。
+- C 在管理员 PowerShell 使用代码 `2cc6e7a` 运行授权两群 109 条最终 mapped 样本，`key=derived`（仅记录指纹，不记录密钥）；校验器 `--stage key` 为 `ok=true`。结果：65 `decoded`、44 `unsupported_format`、0 `cache_mapping_missing`、0 `corrupt`。该报告早于 #118，不能代表 main `c06d7ad` 的 HEVC 解码效果。
 - 65 条 decoded 包含原先 60 条 md5 JPEG、1 条 PNG（`R-V2-039`）及 4 条已验证的 type49/subtype36 小程序卡片缩略图；44 条 wxgf/WXAM 明确为 `unsupported_format`。OCR：`ok=18`、`empty=47`、`not_attempted=44`；review：`needs_review=18`、`not_applicable=91`。
 - C 用同一份代码在非管理员 shell 复算，解码结果 0 mismatch。该回传是脱敏运行证据，不包含样本、密钥、原始 OCR 或路径；A 尚未在私有管理员环境独立重跑。
 - 4 条 numeric 的 `local_id+create_time` 均精确命中 type49/subtype36 小程序卡片；app XML 图片引用检查通过，4 条 source_id 与存储公式逐条一致，已生成映射，不按文件名猜测。
 - 18 条 OCR 已分级：6 条基本可读但有错漏，4 条只有标题或少量文字，8 条明显乱码或不可用；全部标记 `needs_review`，不能作为可信正文直接入库。
-- **未验收**：44 条 wxgf/WXAM 未解码，以及真实 reader 长期/重启/断网/WAL 和 SMTP 限流。18 条 OCR 人工决策已完成，但文本仍按 `needs_review` 处理，不构成可信正文验收。`wechat`/`wecom` 继续保持 `not_implemented`。
+- **未验收**：当前 main `c06d7ad` 尚未重跑这 109 条；5 条 alpha 样本主画面和 WXGF/WXAM 转码/OCR 均待真实复核。18 条旧 OCR 人工决策只适用于该旧报告，文本仍按 `needs_review` 处理、不写入可信正文。真实 reader 长期/重启/断网/WAL 和 SMTP 限流也未验收。`wechat`/`wecom` 继续保持 `not_implemented`。
 
 ## 2026-12-22｜V2 OCR 人工最终确认（覃脱敏汇总）
 
@@ -34,7 +34,7 @@
 - 覃在管理员 PowerShell 使用 main `6ac7c186` 运行；C 已用校验器确认 `ok=true`。但 C 复核发现 52 条样本来自未确认的群范围，且取样时 B2 仍按“读取全部群”运行，因此本轮只作为诊断记录，不计入合规验收。证据文件只保留在私密授权目录，仓库不保存原始样本、密钥或 JSON。
 - `key_scan=derived`、`candidates=1`；52 条样本中 10 条 md5 `decoded`，42 条 numeric `cache_mapping_missing`。
 - 10 条 md5 OCR：`ok=4`、`empty=6`，其中 4 条 `needs_review`；`little-text` 映射为 `empty` 是契约行为，但 `ok` 只表示识别器返回文本，不能代表人工确认准确。
-- **仍未完成**：该历史诊断运行不能作为合规证据；后续授权两群正式 mapped 报告和 OCR 人工确认已单独记录在上节。当前仍缺 44 条 WXGF/WXAM 解码，以及真实 reader 长期/重启/断网/WAL 和 SMTP 限流。
+- **当时未完成**：该历史诊断运行不能作为合规证据；后续授权两群正式 mapped 报告和 OCR 人工确认已单独记录在上节。#118 后的主画面/HEVC 状态以本文件当前结论为准；真实 reader 长期/重启/断网/WAL 和 SMTP 限流仍未验收。
 - 因此本轮不更新 V2 或来源能力结论；`wechat`/`wecom` 继续保持 `not_implemented`。
 
 ## 角色和权限
