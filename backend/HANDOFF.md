@@ -9,6 +9,13 @@
 - 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **455 passed, 1 warning, 5 subtests passed**。
 - 真实授权两群 109 条样本的最终 mapped 报告为：65 `decoded`、44 `unsupported_format`、0 `cache_mapping_missing`、0 `corrupt`；同一管理员运行的 OCR 为 `ok=18`、`empty=47`、`not_attempted=44`，`review=needs_review` 18 条、`not_applicable` 91 条。覃已完成 18 条人工决策，结果为 confirmed 10、rejected 8、corrected 0、pending 0，校验汇总 `ready_for_final=true`；OCR 文本仍保持 `needs_review`，不写入可信正文。4 条 numeric 的 `local_id+create_time` 命中 type49/subtype36 小程序卡片，XML 图片引用检查通过，source_id 与存储公式逐条一致。此前未确认群范围的 52 条样本只作诊断记录。`wechat`/`wecom` 保持 `not_implemented`。
 
+## 2026-12-22｜B2 授权两群 reader_helper 首轮（覃管理员，B 记录）
+
+- 管理员 PowerShell、main `2cc6e7a`、12-21 私密当前配置：`status admin=true/ready=true`；audit `files_read=3`、`messages_seen=137`、`errors=0`、`scope_count=2`，三库 `wal_integrity=ok`。
+- report：text 79 / app 32 / system 6 / image 7 / unsupported 13，OCR=0；`rows_written=137`，C 复核 137 行、137 个唯一 `external_id`。
+- **范围**：B2 当前授权两群，实际使用 12-21 私密当前配置；产品 `backend/wechat_config.json` 仍指向已不存在的旧路径，覃需在本机更新为当前配置路径，不提交到仓库、不在团队群贴出路径。
+- **边界**：这是真实 helper 只读首轮，不等同于 rows bridge 入库/增量、暂停/重启、OS 强停、断网重连或 auto reader 长期；当前 main 仍无 auto reader，`wechat`/`wecom` 保持 `not_implemented`。
+
 ---
 
 ## 2026-12-20｜Helper rows 接入 auto 同步/提取链（B 记录）
