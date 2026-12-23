@@ -203,3 +203,69 @@ def test_recover_orphaned_run_allows_retry(tmp_path):
         assert result["source_count"] == 1
     finally:
         reset_extractor()
+
+
+def test_cli_run_dispatches_only_to_run_once(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(rows_bridge, "_settings", lambda _path: object())
+    monkeypatch.setattr(
+        rows_bridge, "run_once",
+        lambda *args, **kwargs: calls.append("run") or {
+            "status": "succeeded", "sources_seen": 0, "items_written": 0,
+            "source_count": 0,
+        },
+    )
+    monkeypatch.setattr(
+        rows_bridge, "acceptance",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("run must not call acceptance")),
+    )
+    code = rows_bridge.main([
+        "run", "--source", "wechat", "--rows", str(tmp_path / "rows.json"),
+        "--db", str(tmp_path / "bridge.db"), "--allowed-folder", "1001@chatroom",
+    ])
+    assert code == 0
+    assert calls == ["run"]
+
+
+def test_cli_recover_dispatches_only_to_recover(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(rows_bridge, "_settings", lambda _path: object())
+    monkeypatch.setattr(
+        rows_bridge, "recover",
+        lambda _settings, source: calls.append(("recover", source)) or {
+            "source": source, "status": "recovered", "recovered": 1,
+        },
+    )
+    monkeypatch.setattr(
+        rows_bridge, "run_once",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("recover must not call run")),
+    )
+    code = rows_bridge.main([
+        "recover", "--source", "wechat", "--db", str(tmp_path / "bridge.db"),
+    ])
+    assert code == 0
+    assert calls == [("recover", "wechat")]
+
+
+def test_cli_acceptance_dispatches_only_to_acceptance(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(
+        rows_bridge, "acceptance",
+        lambda source, rows, allowed, config, *, next_rows_path=None: calls.append("acceptance") or {
+            "source": source, "status": "succeeded", "steps": [],
+        },
+    )
+    monkeypatch.setattr(
+        rows_bridge, "run_once",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("acceptance must not call run")),
+    )
+    monkeypatch.setattr(
+        rows_bridge, "recover",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("acceptance must not call recover")),
+    )
+    code = rows_bridge.main([
+        "acceptance", "--source", "wechat", "--rows", str(tmp_path / "rows.json"),
+        "--config", str(tmp_path / "config.json"), "--allowed-folder", "1001@chatroom",
+    ])
+    assert code == 0
+    assert calls == ["acceptance"]

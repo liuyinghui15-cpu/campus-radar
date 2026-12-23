@@ -353,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
                 config_path=args.config, revision=args.revision,
                 timeout=(args.timeout if args.timeout and args.timeout > 0 else None),
             )
-        if args.command == "recover":
+        elif args.command == "recover":
             result = recover(_settings(args.db), args.source)
         else:
             result = acceptance(
