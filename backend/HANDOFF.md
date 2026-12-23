@@ -3,11 +3,12 @@
 ## 2026-12-21｜微信 V2 图片验收入口（B 记录）
 
 - 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key] [--wxid]`；`v2-key-scan --sample <private.dat>` 先读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 code，用 `MD5(str(code)+wxid)[:16]` 只在内存派生并验证；派生失败才回退 `Weixin.exe` 内存扫描；不打印/不落盘，只输出状态/指纹。
-- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；AES 与 XOR 之间的固定 16 字节 raw marker 跳过；XOR key 从尾部窗口内所有有效 `FFD9` 对及 PNG IEND 推导（支持 EOI 后 24 字节尾随），无有效尾部显式 `corrupt`；wxgf/WXAM（HEVC）在 XOR 候选前按 AES 明文头明确 `unsupported_format`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
+- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；AES 与 XOR 之间的固定 16 字节 raw marker 跳过；XOR key 从尾部窗口内所有有效 `FFD9` 对及 PNG IEND 推导（支持 EOI 后 24 字节尾随），无有效尾部显式 `corrupt`；wxgf/WXAM（HEVC）通过 `imageio-ffmpeg` 或本机 `ffmpeg` 从**最后一个 VPS** 提取 HEVC 流并转首帧（双 VPS 容器避免把灰度/空白 alpha 分区当主画面），解码器缺失返回 `unsupported_format` + `HEVC_DECODER_UNAVAILABLE`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
 - 隐私/绑定：内存扫描回退必须显式 `--authorized-pid`，未提供单进程 `pid_required`、多进程 `ambiguous_process`、未知 PID `process_not_found`；V2 CLI 文件系统错误输出路径无关结构化错误码；manifest flags 统一大小写归一化，空/畸形/重复 cache 路径有回归。
 - `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
-- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **463 passed, 1 warning, 5 subtests passed**。
+- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；合入当时全量 `pytest -q` → **460 passed, 1 warning, 5 subtests passed**（该数值是历史记录）。
 - 真实授权两群 109 条样本的最终 mapped 报告为：65 `decoded`、44 `unsupported_format`、0 `cache_mapping_missing`、0 `corrupt`；同一管理员运行的 OCR 为 `ok=18`、`empty=47`、`not_attempted=44`，`review=needs_review` 18 条、`not_applicable` 91 条。覃已完成 18 条人工决策，结果为 confirmed 10、rejected 8、corrected 0、pending 0，校验汇总 `ready_for_final=true`；OCR 文本仍保持 `needs_review`，不写入可信正文。4 条 numeric 的 `local_id+create_time` 命中 type49/subtype36 小程序卡片，XML 图片引用检查通过，source_id 与存储公式逐条一致。此前未确认群范围的 52 条样本只作诊断记录。`wechat`/`wecom` 保持 `not_implemented`。
+- WXGF/WXAM 现已增加 ffmpeg/imageio-ffmpeg 转码代码与注入 runner 回归；双 VPS 容器取最后一个 VPS 分区作为主画面（对应 alpha 样本 R-V2-037/057/072/078/084）。上述 65/44 与 OCR 统计来自旧解码实现；#118 合并后尚未对当前 main 重跑授权 109 条，不能作为当前代码的验收结果。需由覃在授权管理员环境重跑并重新核对 OCR，不能把合成回归写成真实 HEVC/OCR 验收。
 
 ---
 
@@ -16,9 +17,9 @@
 - 新增 `app.rows_bridge`：读取覃本机 `reader_helper --rows-out` 的私有 rows 文件，接入现有 `wechat-auto`/`wecom-auto` worker、`sync_runs`、群范围和提取链；不读客户端、不持久化密钥、stdout 只输出计数/状态/错误码。
 - 命令：`python -m app.rows_bridge run --source wechat|wecom --rows <private.json> --config <real-config.json> --db <product.db> --allowed-folder ...`；`acceptance` 在临时 DB 依次运行 initial → incremental → pause → restart_recovery → offline → offline_retry。
 - 范围/config：B1 仅 `R:`、B2 仅 `@chatroom`；空范围 `SCOPE_REQUIRED`、空/重复/非法 `INVALID_SCOPE`；配置未变不改写，变更需当前 `--revision`，否则 `AUTO_SOURCE_CHANGED`；运行中改配置返回 `SYNC_RUNNING`。
-- 测试：`test_rows_bridge.py` 覆盖 B1/B2/空/非法范围、config revision/运行中保护、显式范围报告脱敏、run_once、增量/暂停/重启/断网序列；全量 `pytest -q` → **463 passed, 1 warning, 5 subtests passed**。
+- 测试：`test_rows_bridge.py` 覆盖 B1/B2/空/非法范围、config revision/运行中保护、显式范围报告脱敏、run_once、增量/暂停/重启/断网序列；本修订验证全量 `pytest -q` → **469 passed, 1 warning, 5 subtests passed**。
 - 等待/超时：`run` 默认 `--timeout 0` 等待完成；显式 `--timeout N` 返回结构化 `status=timed_out` + `job_id/run_status` 并请求 `stop_auto_sync`，不再把长提取误报成 `SYNC_FAILED`；补 `test_wait_for_run_timeout...` 与 `test_run_once_timeout_requests_stop`。C 在 real.db 私有副本上用 137 条 rows 运行、实际产品库未改；60 秒误报与遗留 running 已修复，真实库仍待修复确认后再跑。
-- 重复/恢复：活跃任务重复调用返回 `status=running`、`error.code=SYNC_RUNNING` 和活动 job id；新增 `python -m app.rows_bridge recover --source ... --db ...` 将进程退出后的孤立 running 标为 `failed/SYNC_INTERRUPTED`，补 `test_run_once_reports_active_run...`、`test_recover_orphaned_run_allows_retry`；CLI 分支为 `if/elif/else` 并有 run/recover/acceptance 三个 dispatch 回归，修复 run 误入 acceptance 的 `BRIDGE_FAILED`。
+- 重复/恢复：活跃任务重复调用返回 `status=running`、`error.code=SYNC_RUNNING` 和活动 job id；新增 `python -m app.rows_bridge recover --source ... --db ...` 将进程退出后的孤立 running 标为 `failed/SYNC_INTERRUPTED`，只恢复指定来源对应的 `wechat-auto`/`wecom-auto` 任务，不触碰邮箱、网站或另一 reader；CLI 的 `run` 失败/超时以非零码退出。补 `test_run_once_reports_active_run...`、`test_recover_orphaned_run_allows_retry`、跨来源保护和 timed_out CLI 返回码测试；CLI 分支为 `if/elif/else` 并有 run/recover/acceptance 三个 dispatch 回归，修复 run 误入 acceptance 的 `BRIDGE_FAILED`。
 - **真实覃 rows 文件当前不在 B 可访问路径，真实 sequence 运行证据待覃执行后补；本工具不能替代管理员 helper 或真实长期验收。** `wechat`/`wecom` 保持 `not_implemented`。
 
 ---

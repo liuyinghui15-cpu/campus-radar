@@ -314,7 +314,7 @@ def recover(settings: Settings, source: str) -> dict:
     try:
         init_db(conn, settings.mode)
         active = active_run(conn, source + "-auto")
-        recovered = recover_interrupted_runs(conn)
+        recovered = recover_interrupted_runs(conn, source + "-auto")
         return {
             "source": source,
             "status": "recovered" if recovered else "clean",
@@ -361,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
                 next_rows_path=args.next_rows,
             )
         print(json.dumps(result, ensure_ascii=False, indent=1))
-        return 0 if result.get("status") != "failed" else 2
+        return 2 if result.get("status") in ("failed", "timed_out") else 0
     except AutoSourceError as exc:
         print(json.dumps({"error": {"code": exc.code, "message": str(exc)}}, ensure_ascii=False))
         return 2

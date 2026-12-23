@@ -34,6 +34,7 @@ cd backend
   .venv\Scripts\python.exe -m app.rows_bridge recover --source wechat --db C:\path\to\real.db
   ```
   它把孤立 running 标为 `failed/SYNC_INTERRUPTED`，之后可重新 `run`；不要在仍有活进程时执行。
+- `recover --source wechat|wecom` 只恢复该来源对应的 `wechat-auto`/`wecom-auto` 任务，不会标记邮箱、网站或另一种 reader 的运行任务。`run` 返回 `failed` 或 `timed_out` 时命令以非零退出码结束，便于脚本区分未完成任务。
 - 超时后若仍 running，等待安全退出或使用 `recover` 后再重跑，不能并发；产品库运行前先用私有副本验证，避免长提取期间重复提交。
 
 范围/config 边界：

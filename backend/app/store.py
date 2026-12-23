@@ -478,14 +478,22 @@ def finish_run(
     conn.commit()
 
 
-def recover_interrupted_runs(conn: sqlite3.Connection) -> int:
+def recover_interrupted_runs(
+    conn: sqlite3.Connection,
+    connection_id: str | None = None,
+) -> int:
     """On single-process startup, retire work whose in-memory thread died."""
+    where = "status = 'running'"
+    params: tuple[str, ...] = ()
+    if connection_id is not None:
+        where += " AND connection_id = ?"
+        params = (connection_id,)
     cursor = conn.execute(
         "UPDATE sync_runs SET status = 'failed', finished_at = ?, "
         "error_code = 'SYNC_INTERRUPTED', "
         "error_message = 'sync interrupted by process restart; retry is available' "
-        "WHERE status = 'running'",
-        (utc_now_iso(),),
+        f"WHERE {where}",
+        (utc_now_iso(), *params),
     )
     conn.commit()
     return cursor.rowcount
