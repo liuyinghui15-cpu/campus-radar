@@ -98,7 +98,7 @@ def _decode_wxgf_bytes(
     ffmpeg: str | None = None,
     runner=None,
 ) -> dict[str, Any]:
-    start = image.find(WXGF_VPS)
+    start = image.rfind(WXGF_VPS)
     if start < 0:
         return {"decode_status": "corrupt", "image": None, "image_kind": None}
     executable = ffmpeg if ffmpeg is not None else _ffmpeg_executable()
