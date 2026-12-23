@@ -24,6 +24,12 @@ cd backend
 
 `run` 注册 rows reader 后走现有 `start_sync`/auto worker：来源入库、`external_id` 去重、内容哈希更新、待提取来源提取、`sync_runs` 记录。**不读取客户端、不申请/输出密钥、不打印正文。**
 
+等待/超时：
+
+- `--timeout 0`（默认）等待同步完成，不因固定 60 秒把长提取误报成 `SYNC_FAILED`；
+- `--timeout N` 在 N 秒后返回结构化 `status=timed_out`、`job_id`、`run_status`、`timeout_seconds`，并请求 `stop_auto_sync`；不再抛 `rows bridge sync did not finish` 或留下未说明的 running；
+- 超时后若仍为 running，等待其安全退出后再重跑，不能并发；产品库运行前先用私有副本验证，避免长提取期间重复提交。
+
 范围/config 边界：
 
 - B1 只接受 `R:` 群，B2 只接受 `@chatroom` 群；空范围返回 `SCOPE_REQUIRED`，空字符串/重复/非法格式返回 `INVALID_SCOPE`；`load_rows`/`run`/`acceptance` 均校验。

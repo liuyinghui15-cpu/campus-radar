@@ -176,9 +176,9 @@ def _run_summary(settings: Settings, source: str) -> dict:
         conn.close()
 
 
-def wait_for_run(settings: Settings, source: str, job_id: str, timeout: float = 60) -> dict:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def wait_for_run(settings: Settings, source: str, job_id: str, timeout: float | None = None) -> dict:
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
         conn = connect(settings.db_path)
         try:
             row = conn.execute("SELECT status FROM sync_runs WHERE id=?", (job_id,)).fetchone()
@@ -186,8 +186,14 @@ def wait_for_run(settings: Settings, source: str, job_id: str, timeout: float = 
             conn.close()
         if row is not None and row["status"] != "running":
             return _run_summary(settings, source)
+        if deadline is not None and time.monotonic() >= deadline:
+            summary = _run_summary(settings, source)
+            summary["run_status"] = summary.get("status", "running")
+            summary["status"] = "timed_out"
+            summary["job_id"] = job_id
+            summary["timeout_seconds"] = timeout
+            return summary
         time.sleep(0.05)
-    raise TimeoutError("rows bridge sync did not finish")
 
 
 def run_once(
@@ -200,6 +206,7 @@ def run_once(
     revision: int | None = None,
     delay: float = 0,
     error_code: str | None = None,
+    timeout: float | None = None,
 ) -> dict:
     try:
         folders = _validate_scope(source, allowed_folders)
@@ -210,7 +217,15 @@ def run_once(
     set_auto_reader(make_reader(rows_path, folders, delay=delay, error_code=error_code))
     try:
         job_id = start_sync(settings, source + "-auto")
-        result = wait_for_run(settings, source, job_id)
+        result = wait_for_run(settings, source, job_id, timeout=timeout)
+        if result.get("status") == "timed_out":
+            try:
+                stop_auto_sync(settings, source, job_id)
+                result["stop_requested"] = True
+            except Exception as exc:
+                result["stop_requested"] = False
+                result["stop_error"] = type(exc).__name__
+            result["job_id"] = job_id
     except Exception as exc:
         code = getattr(exc, "code", "SYNC_FAILED")
         return {"status": "failed", "error": {"code": code, "message": str(exc)},
@@ -291,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--rows", required=True, type=Path)
     run.add_argument("--config", type=Path, default=None)
     run.add_argument("--revision", type=int, default=None)
+    run.add_argument("--timeout", type=float, default=0, help="seconds to wait; 0 waits until completion")
     run.add_argument("--db", required=True, type=Path)
     run.add_argument("--allowed-folder", action="append", required=True)
     acceptance_parser = sub.add_parser("acceptance", help="run initial/incremental/pause/restart/offline sequence")
@@ -305,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
             result = run_once(
                 _settings(args.db), args.source, args.rows, args.allowed_folder,
                 config_path=args.config, revision=args.revision,
+                timeout=(args.timeout if args.timeout and args.timeout > 0 else None),
             )
         else:
             result = acceptance(

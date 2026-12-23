@@ -117,3 +117,45 @@ def test_rows_bridge_run_once_uses_existing_chain(tmp_path):
         assert result["source_count"] == 1
     finally:
         reset_extractor()
+
+
+def test_wait_for_run_timeout_returns_timed_out_without_raising(tmp_path):
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.init_db(conn, settings.mode)
+        job_id = rows_bridge.create_run(conn, "real", "wechat-auto")
+    finally:
+        conn.close()
+    result = rows_bridge.wait_for_run(settings, "wechat", job_id, timeout=0.01)
+    assert result["status"] == "timed_out"
+    assert result["run_status"] == "running"
+    assert result["job_id"] == job_id
+    assert result["timeout_seconds"] == 0.01
+
+
+def test_run_once_timeout_requests_stop(monkeypatch, tmp_path):
+    rows_path = tmp_path / "rows.json"
+    rows_path.write_text(json.dumps([_row(1)], ensure_ascii=False), encoding="utf-8")
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    monkeypatch.setattr(rows_bridge, "_ensure_auto_config", lambda *args, **kwargs: None)
+    monkeypatch.setattr(rows_bridge, "start_sync", lambda settings, source: "job-timeout")
+    monkeypatch.setattr(
+        rows_bridge, "wait_for_run",
+        lambda settings, source, job_id, timeout=None: {
+            "status": "timed_out", "run_status": "running", "job_id": job_id,
+            "timeout_seconds": timeout, "sources_seen": 0,
+            "items_written": 0, "source_count": 0,
+        },
+    )
+    stopped = []
+    monkeypatch.setattr(
+        rows_bridge, "stop_auto_sync",
+        lambda settings, source, job_id: stopped.append((source, job_id)),
+    )
+    result = rows_bridge.run_once(
+        settings, "wechat", rows_path, ["1001@chatroom"], timeout=0.01
+    )
+    assert result["status"] == "timed_out"
+    assert result["stop_requested"] is True
+    assert stopped == [("wechat", "job-timeout")]
