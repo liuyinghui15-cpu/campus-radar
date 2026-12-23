@@ -254,7 +254,7 @@ export const api = {
     return validateAssistantReply(await request<unknown>('/assistant/chat', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) }), 'chat')
   },
   async assistantRecommend(query: string, signal?: AbortSignal, rankingMode: 'rule' | 'model' = 'rule') {
-    return validateAssistantReply(await request<unknown>('/assistant/recommend', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, window_start: null, window_end: null, max_results: 5, ...(rankingMode === 'model' ? { ranking_mode: 'model' } : {}) }) }), 'recommend')
+    return validateAssistantReply(await request<unknown>('/assistant/recommend', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, window_start: null, window_end: null, max_results: 5, ...(rankingMode === 'model' ? { ranking_mode: 'model' } : {}) }) }), 'recommend', rankingMode)
   },
   async connections() { return validateConnections(await request<unknown>('/connections')) },
   // This read does not change the items/events compatibility transport.

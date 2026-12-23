@@ -96,6 +96,8 @@ pnpm dev
 
 响应的 `ranking` 包含 `requested_mode`、`used_mode` 和 `status`。状态为 `rule`、`model`、`fallback_unavailable`、`fallback_timeout`、`fallback_invalid_response` 或 `fallback_insufficient_evidence`。模型不可用、超时、格式/引文无效或证据不足时返回完整规则结果及中文原因。模型客户端的网络超时为 10 秒，响应上限 64 KiB，提示词上限 32000 字符，每项最多 3 条、每条最多 600 字符引文。
 
+用户显式选择模型时，页面要求响应明确返回 `requested_mode=model`；缺少排序状态或服务实际按规则请求时，页面显示错误并暂不展示候选，不会静默把规则结果当成模型结果。
+
 离线 fake-model、API 和受控页面回归用于验证调用边界。真实模型推荐质量、241 条私有基线评估及与规则排序的质量对比仍待独立验收。实现与评审入口见 [Muse 交接文档](frontend/MUSE_HANDOFF.md) 和 [推荐验收矩阵](docs/intelligence/MUSE_EVAL_AND_ACCEPTANCE_MATRIX.md)。
 
 ### 本机个人使用

@@ -35,7 +35,11 @@ export function isGreetingReply(value: AssistantReply): boolean {
     value.citations?.length === 0 && value.suggestions.length === 0 && value.warnings.length === 0
 }
 
-export function validateAssistantReply(value: unknown, kind: 'chat' | 'recommend'): AssistantReply {
+export function validateAssistantReply(
+  value: unknown,
+  kind: 'chat' | 'recommend',
+  requestedRankingMode?: 'rule' | 'model',
+): AssistantReply {
   if (!object(value) || (value.data_mode !== 'fixture' && value.data_mode !== 'real') ||
       !strings(value.warnings) || !Array.isArray(value.suggestions)) {
     throw new Error('助理响应格式无效，无法展示建议')
@@ -58,6 +62,11 @@ export function validateAssistantReply(value: unknown, kind: 'chat' | 'recommend
   }
   if (value.response_kind !== undefined && (kind !== 'chat' || !isGreetingReply(value as unknown as AssistantReply))) {
     throw new Error('助理问候响应格式无效')
+  }
+  if (requestedRankingMode && (!object(value.ranking) || value.ranking.requested_mode !== requestedRankingMode)) {
+    throw new Error(requestedRankingMode === 'model'
+      ? '服务未确认本次模型重排请求，结果暂不展示。请检查服务版本或重试。'
+      : '推荐排序状态与本次请求不一致，结果暂不展示。')
   }
   if (value.ranking !== undefined) {
     const ranking = value.ranking

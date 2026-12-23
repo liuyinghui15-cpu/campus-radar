@@ -38,7 +38,7 @@ async function scenario(options,run){
    state.posts.push({path,body:route.request().postDataJSON()});
    if(state.delay)await new Promise(resolve=>setTimeout(resolve,state.delay));
    status=state.assistantFailure||200;
-   json=status===200?(state.reply??{...(path.endsWith('/chat')?{answer:state.answer??answer,citations:state.citations}:{}),suggestions:state.suggestions,warnings:state.warnings||[],data_mode:state.replyMode||'fixture'}):{error:{message:'ASSISTANT_FAILURE'}};
+   json=status===200?(state.reply??{...(path.endsWith('/chat')?{answer:state.answer??answer,citations:state.citations}:{ranking:{requested_mode:'rule',used_mode:'rule',status:'rule'}}),suggestions:state.suggestions,warnings:state.warnings||[],data_mode:state.replyMode||'fixture'}):{error:{message:'ASSISTANT_FAILURE'}};
   }else if(path==='/api/preferences')json={interests:[],goals:[],background_text:'',available_intervals:[],quiet_hours:{enabled:false,start:'22:00',end:'08:00'},commute_buffer_minutes:15,timezone:'Asia/Shanghai'};
   else if(path==='/api/schedule'&&method==='GET')json={items:state.entries};
   else if(path==='/api/schedule'&&method==='POST'){
@@ -65,6 +65,7 @@ try{
  await scenario({reply:modelReply()},async(page,state)=>{
   await page.locator('[data-muse-mode=recommend]').click();
   assert.equal(await page.locator('[data-muse-model]').isChecked(),false);
+  assert.match(await page.locator('[data-muse-model]').locator('..').innerText(),/候选事项标识和标题.*规则理由.*待核对项.*已验证引文/);
   await page.locator('[data-muse-model]').check();
   await ask(page,'查看合成活动');await settled(page);
   assert.deepEqual(state.posts,[{path:'/api/assistant/recommend',body:{query:'查看合成活动',window_start:null,window_end:null,max_results:5,ranking_mode:'model'}}]);
@@ -81,6 +82,18 @@ try{
   await page.locator('[data-muse-citation]').click();await page.waitForSelector('.muse-source-view mark');
   assert.equal(await page.locator('.muse-source-view mark').innerText(),quote);
  });results.push('Explicit model choice sends ranking_mode, verifies per-item evidence and opens the exact quotation without schedule writes');
+ for(const ranking of [undefined,{requested_mode:'rule',used_mode:'rule',status:'rule'}]){
+  const reply={data_mode:'fixture',suggestions:[suggestion()],warnings:['本地规则结果']};
+  if(ranking)reply.ranking=ranking;
+  await scenario({reply},async(page,state)=>{
+   await page.locator('[data-muse-mode=recommend]').click();await page.locator('[data-muse-model]').check();
+   await ask(page);await settled(page);
+   assert.equal(await page.locator('.candidate').count(),0);
+   assert.match(await page.locator('.conversation [role=alert]').innerText(),/未确认本次模型重排请求/);
+   assert.equal(state.posts.length,1);
+   assert.equal(state.entries.length,0);
+  });
+ }results.push('An explicit model request with missing or rule-only ranking metadata is rejected instead of silently showing rule results');
  for(const status of ['fallback_unavailable','fallback_timeout','fallback_invalid_response','fallback_insufficient_evidence']){
   await scenario({reply:{data_mode:'fixture',ranking:{requested_mode:'model',used_mode:'rule',status},suggestions:[suggestion()],warnings:['模型未能通过本次核验，已返回本地规则结果。']}},async(page,state)=>{
    await page.locator('[data-muse-mode=recommend]').click();await page.locator('[data-muse-model]').check();
@@ -94,22 +107,22 @@ try{
  for(const mutate of [reply=>reply.suggestions[0].citations=[],reply=>reply.suggestions[0].reason='UNSUPPORTED_MODEL_REASON',reply=>reply.ranking.used_mode='rule']){
   const reply=modelReply();mutate(reply);
   await scenario({reply},async(page,state)=>{
-   await page.locator('[data-muse-mode=recommend]').click();await ask(page);await settled(page);
+   await page.locator('[data-muse-mode=recommend]').click();await page.locator('[data-muse-model]').check();await ask(page);await settled(page);
    assert.equal(await page.locator('.candidate').count(),0);
    assert.doesNotMatch(await page.locator('.conversation').innerText(),/UNSUPPORTED_MODEL_REASON/);
-   assert.match(await page.locator('.conversation [role=alert]').innerText(),/模型推荐缺少|推荐排序状态无效/);
+   assert.match(await page.locator('.conversation [role=alert]').innerText(),/模型推荐缺少|推荐排序状态无效|推荐排序状态与本次请求不一致/);
    assert.equal(state.entries.length,0);
   });
  }results.push('Model responses with no citations, unsupported reasons or contradictory ranking metadata are rejected');
  await scenario({reply:modelReply(),quoteMissing:true},async(page,state)=>{
-  await page.locator('[data-muse-mode=recommend]').click();await ask(page);await settled(page);
+  await page.locator('[data-muse-mode=recommend]').click();await page.locator('[data-muse-model]').check();await ask(page);await settled(page);
   assert.equal(await page.locator('.candidate').count(),0);
   assert.match(await page.locator('.chat-message.assistant').innerText(),/来源核查未通过/);
   assert.equal(state.posts.length,1);
   assert.equal(state.entries.length,0);
  });results.push('A stale source hides model reasons and supports GET-only rechecking');
  await scenario({reply:modelReply(),record:item('activity',{source_ids:['s1'],evidence:[]})},async(page,state)=>{
-  await page.locator('[data-muse-mode=recommend]').click();await ask(page);await settled(page);
+  await page.locator('[data-muse-mode=recommend]').click();await page.locator('[data-muse-model]').check();await ask(page);await settled(page);
   assert.match(await page.locator('.candidate [role=alert]').innerText(),/模型引文与当前事项证据不一致/);
   assert.equal(await page.locator('[data-muse-plan]').count(),0);
   assert.equal(state.entries.length,0);
