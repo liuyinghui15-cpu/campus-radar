@@ -13,11 +13,12 @@
 ## 2026-12-21｜微信 V2 图片验收入口（B 记录）
 
 - 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key] [--wxid]`；`v2-key-scan --sample <private.dat>` 先读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 code，用 `MD5(str(code)+wxid)[:16]` 只在内存派生并验证；派生失败才回退 `Weixin.exe` 内存扫描；不打印/不落盘，只输出状态/指纹。
-- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；AES 与 XOR 之间的固定 16 字节 raw marker 跳过；XOR key 从尾部窗口内所有有效 `FFD9` 对及 PNG IEND 推导（支持 EOI 后 24 字节尾随），无有效尾部显式 `corrupt`；wxgf/WXAM（HEVC）在 XOR 候选前按 AES 明文头明确 `unsupported_format`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
+- 4.2.1.11 实测修复：V2 AES 段无 PKCS7 padding（跳过 unpad）；AES 与 XOR 之间的固定 16 字节 raw marker 跳过；XOR key 从尾部窗口内所有有效 `FFD9` 对及 PNG IEND 推导（支持 EOI 后 24 字节尾随），无有效尾部显式 `corrupt`；wxgf/WXAM（HEVC）通过 `imageio-ffmpeg` 或本机 `ffmpeg` 从**最后一个 VPS** 提取 HEVC 流并转首帧（双 VPS 容器避免把灰度/空白 alpha 分区当主画面），解码器缺失返回 `unsupported_format` + `HEVC_DECODER_UNAVAILABLE`；解码后用 Pillow `verify()`+`load()` 校验整张图片可读性（仅 magic 命中但读不开按 `corrupt`）；OCR `recognized`→`ok`/`needs_review`、`little-text`→`empty`、unavailable/failed 分别映射；coverage_note 使用实际 key 状态。
 - 隐私/绑定：内存扫描回退必须显式 `--authorized-pid`，未提供单进程 `pid_required`、多进程 `ambiguous_process`、未知 PID `process_not_found`；V2 CLI 文件系统错误输出路径无关结构化错误码；manifest flags 统一大小写归一化，空/畸形/重复 cache 路径有回归。
 - `v2-accept` 输出 `sample_id/source_id/image_ref_hash/cache_class/decode_status/ocr_status/review_status/source_body_hash/error_code/coverage_note`；无密钥如实 `key_unavailable`，md5 需 XML hash 匹配，数字名在无私有映射时 `cache_mapping_missing`；OCR 不输出 OCR 文本/图片字节/路径/密钥。
-- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **455 passed, 1 warning, 5 subtests passed**。
-- 真实 52 条样本仍需 C 私有 manifest + 覃本机 cache/账户级 key；当前没有真实 key/样本实测，不把合成通过写成真实 OCR 验收。`wechat`/`wecom` 保持 `not_implemented`。
+- 合成测试 `test_wechat_v2.py` 覆盖 V2 AES-128-ECB+raw+XOR 回环、无 padding、尾部 XOR、statistic code+wxid 派生、错误枚举、内存 key 候选验证、无密钥 manifest、OCR 状态、扫描 NULL BaseAddress/fake kernel32、进程绑定、manifest 大小写标志、空/畸形 manifest、重复 cache 路径和路径无关 CLI 错误；全量 `pytest -q` → **460 passed, 1 warning, 5 subtests passed**。
+- 真实授权两群 109 条样本的最终 mapped 报告为：65 `decoded`、44 `unsupported_format`、0 `cache_mapping_missing`、0 `corrupt`；同一管理员运行的 OCR 为 `ok=18`、`empty=47`、`not_attempted=44`，`review=needs_review` 18 条、`not_applicable` 91 条。覃已完成 18 条人工决策，结果为 confirmed 10、rejected 8、corrected 0、pending 0，校验汇总 `ready_for_final=true`；OCR 文本仍保持 `needs_review`，不写入可信正文。4 条 numeric 的 `local_id+create_time` 命中 type49/subtype36 小程序卡片，XML 图片引用检查通过，source_id 与存储公式逐条一致。此前未确认群范围的 52 条样本只作诊断记录。`wechat`/`wecom` 保持 `not_implemented`。
+- WXGF/WXAM 现已增加 ffmpeg/imageio-ffmpeg 转码代码与注入 runner 回归；双 VPS 容器取最后一个 VPS 分区作为主画面（对应 alpha 样本 R-V2-037/057/072/078/084）；真实 44 条 HEVC 转码仍需覃安装 `imageio-ffmpeg` 后在管理员环境重跑，不能把本回归写成真实 HEVC/OCR 验收。
 
 ---
 
@@ -58,6 +59,26 @@
 - 文件在读取期间变化、权限不足、无效 UTF-8 JSON、空文件夹、超限、私聊或非法群格式会返回明确错误。重复 `external_id` 和现有 `content_hash` 继续由原有存储/提取流水线去重，新增文件只产生新增来源。
 - Agent 群范围接口要求 `{selected_ids, revision}`；保存群范围与 revision 校验/递增在同一事务内完成，并按文件账号隔离，不会清除 `wechat-local` 自动同步范围。同步必须使用群范围保存响应中的新 revision 和 `confirmed=true`；旧 revision、运行中重复任务和服务重启恢复沿用现有 409/`SYNC_INTERRUPTED` 语义。确认之前的状态与目录工具只读，不调用模型或同步。
 - 新增 `tests/test_local_sources.py` 文件夹 Agent 流程、重复同步、新文件发现、未确认阻断、群范围 revision 乐观锁、账号隔离、空文件夹和无效 JSON 回归；全量后端回归为 **423 passed、1 warning、5 subtests passed**。真实微信客户端仍未接入，当前仍是用户明确授权的规范化导出文件连接。
+
+## A 协调入口｜真实 reader、V2 OCR 与长期验收
+
+- 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
+- B、C、覃的逐项任务、回传格式和完成闸门见 [`docs/REMAINING_WORK_RUNBOOK.md`](../docs/REMAINING_WORK_RUNBOOK.md)。
+- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `5e73822` 已在授权两群 109 条样本上最终 mapped 为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt，并有管理员 OCR 统计 `18 ok/47 empty/44 not_attempted`。18 条人工决策已归档，但 OCR 文本继续 `needs_review`，不写入可信正文；44 条 WXGF/WXAM 仍未解码，真实 WAL 差异、断网重连和重启/限流也未验收。Web Push 已有 A 在真实设备上报告的锁屏、第二设备、离线恢复和真实 404/410 失效订阅记录；`delivery_status=unknown` 仍不表示已读。
+
+## 2026-12-21｜A 当前收口状态
+
+- #109、#110、#111、#112、#113、#115 已合入 main，当前 main 为 `4b4a542`（#111 merge `8707c8d`，#112 merge `2ef152e`）；reader helper、B1/B2 范围保护、rows bridge、脱敏审计、V2 解码和验收入口已进入主干。
+- #111 已以 merge `8707c8d` 合入，#112 已以 merge `2ef152e` 合入；#114 已完成复审批准，但因样本群范围未确认而明确作为非合规记录不合并。
+- #115 已以 merge commit `e294767` 合入 main；共享契约、V2 文档和 `unsupported_format` 校验器已同步。C 在 main 上用 109 条授权样本完成最终 mapped 报告：65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt，并回传 OCR 18/47/44 统计；覃已完成 18 条人工决策并归档，文本仍为 `needs_review`，V2 仍未完整验收。
+- #113 诊断运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。C 复核发现样本来自未确认授权群，不能作为合规验收证据；`ok` 也不代表人工确认准确。证据文件只在覃私密目录，未进入 Git。需重新取得授权范围内样本后再验收。
+- 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
+
+## 2026-12-22｜Web Push 真实场景收口（A 记录）
+
+- A 回传脱敏结果：第二台真实设备与第一台设备均收到同一条提醒，服务端记录 `submitted` / `delivery_status=unknown`；断网期间创建提醒，网络恢复后收到且无重复；推送服务真实返回 404/410 后订阅变为 `invalid`，后续停止向该订阅发送。
+- 这些结果与此前本机锁屏、点击路由、订阅撤销记录合并，Web Push 的锁屏、离线恢复、多设备和失效订阅场景现可记录为真实通过。推送服务接受仍不等于用户已读，`delivery_status=unknown` 保持不变。
+- 本结论不改变 `wechat`/`wecom` 状态，也不替代 SMTP 限流、真实 reader 或 V2 OCR 验收。
 
 
 ## 2026-12-18｜auto-sources 阶段 1（B 记录）

@@ -12,10 +12,11 @@ import re
 import sqlite3
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .assistant_adapter import AssistantInvalid, run_answer, run_recommend
 from .config import Settings
-from .db import SHANGHAI, utc_now_iso
+from .db import utc_now_iso
 
 MAX_CANDIDATES = 50
 MAX_SOURCES = 50
@@ -26,6 +27,7 @@ INSUFFICIENT_EVIDENCE_ANSWER = (
 UNVERIFIED_CITATION_WARNING = "回答中的引文均未通过服务端核对，已改为证据不足回复，且未展示任何操作建议。"
 GREETING_ANSWER = "你好，我是 Muse。你可以告诉我事项名称和想了解的问题，例如「校园创意讲座在哪举行」；也可以点击「查看推荐事项」寻找相关来信。"
 _GREETINGS = {"你好", "您好", "嗨", "哈喽", "早上好", "下午好", "晚上好", "hello", "hi", "hey"}
+_SCHEDULE_WARNING = "答案来自用户手动录入日程，不是邮件或微信群原文。"
 
 _ITEM_FIELDS = (
     "id", "kind", "relevance", "title", "summary", "category", "start_at", "end_at",
@@ -139,6 +141,66 @@ def load_sources(
         }
         for row in rows
     ]
+
+
+def _schedule_query_score(message: str, title: str) -> int:
+    """Match a question to a saved schedule title."""
+    def normalize(value: str) -> str:
+        return re.sub(r"[^\w\u3400-\u9fff]+", "", value.casefold())
+
+    query, name = normalize(message), normalize(title)
+    if not query or not name:
+        return 0
+    name = re.sub(r"^合成", "", name)
+    if name and name in query:
+        return 100
+    if query in name and len(query) >= 2:
+        return 80
+    grams = {name[index:index + 2] for index in range(len(name) - 1)}
+    hits = sum(gram in query for gram in grams)
+    return hits * 5 if hits >= 2 else 0
+
+
+def _schedule_answer(message: str, context: dict[str, Any]) -> dict[str, Any] | None:
+    entries = context.get("schedule_entries")
+    if not isinstance(entries, list):
+        return None
+    ranked = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("status") == "cancelled":
+            continue
+        title = entry.get("title")
+        start_raw, end_raw = entry.get("start_at"), entry.get("end_at")
+        if not isinstance(title, str) or not isinstance(start_raw, str) or not isinstance(end_raw, str):
+            continue
+        score = _schedule_query_score(message, title)
+        if score:
+            ranked.append((score, entry))
+    ranked.sort(key=lambda value: (-value[0], value[1]["start_at"], value[1]["id"]))
+    if not ranked or (len(ranked) > 1 and ranked[0][0] == ranked[1][0]):
+        return None
+    entry = ranked[0][1]
+    try:
+        timezone = ZoneInfo(context.get("timezone") or "Asia/Shanghai")
+        start = datetime.fromisoformat(entry["start_at"].replace("Z", "+00:00")).astimezone(timezone)
+        end = datetime.fromisoformat(entry["end_at"].replace("Z", "+00:00")).astimezone(timezone)
+    except (ValueError, ZoneInfoNotFoundError):
+        return None
+    display_title = re.sub(r"^\[合成\]\s*", "", entry["title"])
+    quote = f"{display_title} · {start:%Y-%m-%d %H:%M}–{end:%H:%M}"
+    answer_time = f"{start.year}年{start.month}月{start.day}日 {start:%H:%M}–{end:%H:%M}"
+    source_note = (
+        _SCHEDULE_WARNING
+        if entry.get("entry_type") in {"course", "personal"}
+        else "答案来自个人日程中已确认的事项安排。"
+    )
+    return {
+        "answer": f"{display_title}安排在 {answer_time}。",
+        "citations": [],
+        "schedule_citations": [{"schedule_id": entry["id"], "quote": quote}],
+        "suggestions": [],
+        "warnings": [source_note],
+    }
 
 
 def _instant(value: Any) -> datetime | None:
@@ -276,6 +338,9 @@ def chat(
         }
     candidates = load_candidates(conn)
     context = load_context(conn, settings)
+    schedule_answer = _schedule_answer(request.get("message", ""), context)
+    if schedule_answer is not None:
+        return {"data_mode": settings.mode, **schedule_answer}
     source_ids = {sid for item in candidates for sid in item["source_ids"]}
     sources = load_sources(conn, source_ids)
     result = run_answer(request, candidates, sources, context)

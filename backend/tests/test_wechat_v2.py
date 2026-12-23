@@ -112,11 +112,77 @@ def test_decode_skips_raw_marker_and_supports_trailing_after_eoi():
     assert 0x2A in wechat_v2._xor_key_candidates(data)
 
 
-def test_decode_marks_wxgf_hevc_unsupported_explicitly():
-    data, _cipher, _image = _v2_fixture(image=b"wxgf" + b"hevc-stream" * 8)
+def test_decode_marks_wxgf_hevc_unsupported_without_decoder(monkeypatch):
+    monkeypatch.setattr(wechat_v2, "_ffmpeg_executable", lambda: None)
+    data, _cipher, _image = _v2_fixture(
+        image=b"wxgf" + wechat_v2.WXGF_VPS + b"hevc-stream" * 8
+    )
     result = wechat_v2.decode_v2_bytes(data, KEY)
     assert result["decode_status"] == "unsupported_format"
     assert result["image_kind"] == "wxgf"
+    assert result["error_code"] == "HEVC_DECODER_UNAVAILABLE"
+
+
+def test_decode_wxgf_uses_hevc_decoder(monkeypatch):
+    expected = _png_bytes()
+    monkeypatch.setattr(
+        wechat_v2, "_decode_wxgf_bytes",
+        lambda _image: {"decode_status": "decoded", "image": expected, "image_kind": "png"},
+    )
+    data, _cipher, _image = _v2_fixture(
+        image=b"wxgf" + wechat_v2.WXGF_VPS + b"hevc-stream" * 8
+    )
+    result = wechat_v2.decode_v2_bytes(data, KEY)
+    assert result["decode_status"] == "decoded"
+    assert result["image_kind"] == "png"
+    assert result["image"] == expected
+
+
+def test_wxgf_extracts_vps_stream_for_injected_ffmpeg_runner():
+    image = b"wxgf" + b"header" + wechat_v2.WXGF_VPS + b"hevc-payload"
+    seen = {}
+
+    def runner(executable, stream):
+        seen["executable"] = executable
+        seen["stream"] = stream
+        return _png_bytes()
+
+    result = wechat_v2._decode_wxgf_bytes(image, ffmpeg="fake-ffmpeg", runner=runner)
+    assert result["decode_status"] == "decoded"
+    assert result["image_kind"] == "png"
+    assert seen["executable"] == "fake-ffmpeg"
+    assert seen["stream"] == wechat_v2.WXGF_VPS + b"hevc-payload"
+
+
+def test_wxgf_single_partition_still_decodes():
+    image = b"wxgf" + wechat_v2.WXGF_VPS + b"single-partition"
+    result = wechat_v2._decode_wxgf_bytes(
+        image, ffmpeg="fake-ffmpeg", runner=lambda _exe, _stream: _png_bytes(),
+    )
+    assert result["decode_status"] == "decoded"
+
+
+def test_wxgf_double_vps_prefers_last_partition_not_blank_alpha():
+    alpha = Image.new("L", (4, 4), 255)
+    alpha_buffer = io.BytesIO()
+    alpha.save(alpha_buffer, format="PNG")
+    image = (
+        b"wxgf" + wechat_v2.WXGF_VPS + b"alpha-partition"
+        + wechat_v2.WXGF_VPS + b"main-rgb-partition"
+    )
+    seen = {}
+
+    def runner(_exe, stream):
+        seen["stream"] = stream
+        if b"alpha-partition" in stream:
+            return alpha_buffer.getvalue()
+        return _png_bytes()
+
+    result = wechat_v2._decode_wxgf_bytes(image, ffmpeg="fake-ffmpeg", runner=runner)
+    assert result["decode_status"] == "decoded"
+    assert seen["stream"] == wechat_v2.WXGF_VPS + b"main-rgb-partition"
+    with Image.open(io.BytesIO(result["image"])) as decoded:
+        assert decoded.mode == "RGB"
 
 
 def test_decode_derives_xor_from_png_iend_without_ffd9():

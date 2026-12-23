@@ -252,6 +252,14 @@ try{
   assert.equal(await page.locator('.candidate').count(),0);
   assert.equal(state.posts.length,1,'Rechecking an empty citation set must never repeat the question or reveal its answer');
  });results.push('A chat reply without citations withholds the answer instead of showing an unverified factual response');
+ await scenario({reply:{data_mode:'fixture',answer:'数据结构课安排在2026年12月29日 17:00–18:30。',citations:[],schedule_citations:[{schedule_id:'schedule-course-1',quote:'数据结构课 · 2026-12-29 17:00–18:30'}],suggestions:[],warnings:['答案来自用户手动录入日程，不是邮件或微信群原文。']}},async(page,state)=>{
+  await ask(page,'数据结构课是什么时候？');await settled(page);
+  const response=await page.locator('.chat-message.assistant').innerText();
+  assert.match(response,/2026年12月29日 17:00–18:30/);
+  assert.match(response,/来自用户手动录入日程/);
+  assert.match(response,/数据结构课 · 2026-12-29 17:00–18:30/);
+  assert.equal(state.requests.some(path=>path.startsWith('GET /api/sources/')),false);
+ });results.push('Manually entered course answers display schedule provenance without requesting a message source');
  await scenario({replyMode:'real'},async page=>{
   await ask(page);await settled(page);assert.match(await page.locator('.conversation [role=alert]').innerText(),/数据模式/);
   assert.equal((await page.locator('#main').innerText()).includes(answer),false);

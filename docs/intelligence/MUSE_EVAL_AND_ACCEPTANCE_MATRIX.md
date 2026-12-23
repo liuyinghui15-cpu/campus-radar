@@ -28,10 +28,10 @@
 | 验收项 | C 核验方法 | 通过标准 | 当前状态 |
 | --- | --- | --- | --- |
 | XLSX 读取 | 单元/HTTP 测试 + 抽样真实附件 | shared/inline/数值/公式缓存值；负索引拒绝；日期按序列号输出；6 状态与整封预算 | `[合成]` 已合入 main（#100）；`[真实记录]` 真实 8 封/10 附件抽查为 A 2026-12-18 记录（C 未独立复跑） |
-| V2 `.dat` 解码 | `v2-accept` + C 私有 52 条清单 | `decode_status` 全枚举如实；无密钥= `key_unavailable`，不猜测 | `[未验收]` 未实现；等账户级密钥授权 |
-| 数字文件名映射 | 同上 | 无映射标 `cache_mapping_missing`，不按顺序猜 | `[未验收]` 未实现 |
+| V2 `.dat` 解码 | `v2-accept` + 授权两群 109 条清单 | `decode_status` 全枚举如实；无密钥= `key_unavailable`，不猜测 | `[真实记录]` mapped 报告 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt；`[未验收]` 44 条 wxgf/WXAM |
+| 数字文件名映射 | 同上 | 无映射标 `cache_mapping_missing`，不按顺序猜 | `[真实记录]` 4 条 type49/subtype36 小程序卡片按 local_id+create_time 和 XML 图片引用完成映射，source_id 公式一致 |
 | 旧格式边界 | 边界测试 | 旧版 DOC/XLSM/压缩包/加密文件明确不支持或读取失败 | `[合成]` 完成 |
-| OCR 标注 | 抽样核对 coverage | 「本机识别，需人工核对」标记保留；needs_review 不降级 | `[合成]` 通过 |
+| OCR 标注 | 抽样核对 coverage 和人工决策归档 | 「本机识别，需人工核对」标记保留；needs_review 不降级 | `[真实记录]` OCR 18/47/44；覃人工决策 confirmed 10、rejected 8、corrected 0、pending 0，文本继续 `needs_review` |
 
 ### 3. Muse 推荐/评估（C 主导）
 

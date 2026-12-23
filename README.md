@@ -161,8 +161,8 @@ pnpm test:controlled
 ## 当前边界
 
 - 当前主干以 GitHub 最新 main 为准。
-- Web Push 在隔离 fixture 实例完成过 Windows Edge 授权、订阅、通知显示、点击跳转和撤销。该记录不代表 B 的 real 后端或锁屏/离线、多设备、失效订阅场景已验收。
-- B1 企业微信与 B2 微信真实读取已有首轮运行记录。完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。B2 OCR 当前未支持 WeChat 4.1 V2 `.dat` 图片解码与数字文件名映射，样本缓存存在，不能将 0 次 OCR 命中只归因为缺少缓存。
+- Web Push 已有本机真实浏览器记录：授权、订阅、系统通知、点击跳转、锁屏、第二设备、离线恢复、真实 404/410 失效订阅和撤销均由 A 回传通过；服务端仍按 `submitted` / `delivery_status=unknown` 记录，不能把推送服务接受写成已读。完整学生试用仍待安排，记录见 [`frontend/WEB_PUSH_HANDOFF.md`](frontend/WEB_PUSH_HANDOFF.md)。
+- B1 企业微信与 B2 微信真实读取已有首轮运行记录，reader helper、rows bridge 和脱敏审计已在 main `4b4a542`；完整长测、重启/限流和真实 WAL 差异仍按交接记录标为待验收。V2 `5e73822` 已合入 main `e294767`，授权两群 109 条最终 mapped 报告为（65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt）；OCR `ok=18/empty=47/not_attempted=44`，覃已完成 18 条人工决策（confirmed 10、rejected 8、corrected 0、pending 0），但文本继续保持 `needs_review`，不写入可信正文。此前未确认授权的 52 条样本只作诊断记录。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
 - SMTP 单次发送路径及 IMAP 只读、模型提取已有记录。真实 SMTP 长时间/限流、网站泛化、完整学生试用仍有待验证项。
 - 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
@@ -179,6 +179,9 @@ pnpm test:controlled
 
 - 后端状态与测试边界：`backend/HANDOFF.md`
 - 前端交付与受控检查：`frontend/DELIVERY_HANDOFF.md`
+- 真实 reader、V2 OCR 与长期验收协调清单：[`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)
+- 剩余任务分工与推进书：[`docs/REMAINING_WORK_RUNBOOK.md`](docs/REMAINING_WORK_RUNBOOK.md)
+- 全新部署与新用户体验清单：[`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](docs/FRESH_DEPLOYMENT_CHECKLIST.md)
 - Web Push 实测与限制：`frontend/WEB_PUSH_HANDOFF.md`
 - 用户试用清单：`frontend/DELIVERY_TRIAL.md`
 
