@@ -28,10 +28,10 @@
 | 验收项 | C 核验方法 | 通过标准 | 当前状态 |
 | --- | --- | --- | --- |
 | XLSX 读取 | 单元/HTTP 测试 + 抽样真实附件 | shared/inline/数值/公式缓存值；负索引拒绝；日期按序列号输出；6 状态与整封预算 | `[合成]` 已合入 main（#100）；`[真实记录]` 真实 8 封/10 附件抽查为 A 2026-12-18 记录（C 未独立复跑） |
-| V2 `.dat` 解码 | `v2-accept` + 授权两群 109 条清单 | `decode_status` 全枚举如实；无密钥= `key_unavailable`，不猜测 | `[真实记录，旧代码 2cc6e7a]` 65 decoded、44 unsupported_format、0 mapping missing、0 corrupt；`[未验收]` #118 已在 main `c06d7ad` 加入 HEVC 解码，但 109 条和 5 条 alpha 样本尚未按新代码复跑 |
+| V2 `.dat` 解码 | `v2-accept` + 授权两群 109 条清单 | `decode_status` 全枚举如实；无密钥= `key_unavailable`，不猜测 | `[C 回传，main c06d7ad]` 109 decoded、0 unsupported、0 corrupt，checker ok；44 条 HEVC 均 RGB，5 条 alpha 主画面与第二 VPS 输出逐字节一致。OCR 未验收 |
 | 数字文件名映射 | 同上 | 无映射标 `cache_mapping_missing`，不按顺序猜 | `[真实记录]` 4 条 type49/subtype36 小程序卡片按 local_id+create_time 和 XML 图片引用完成映射，source_id 公式一致 |
 | 旧格式边界 | 边界测试 | 旧版 DOC/XLSM/压缩包/加密文件明确不支持或读取失败 | `[合成]` 完成 |
-| OCR 标注 | 抽样核对 coverage 和人工决策归档 | 「本机识别，需人工核对」标记保留；needs_review 不降级 | `[真实记录，旧代码 2cc6e7a]` OCR 18/47/44；旧报告人工决策 10/8/0/0 只适用于该报告。新 main OCR 未运行；文本继续 `needs_review` |
+| OCR 标注 | 抽样核对 coverage 和人工决策归档 | 「本机识别，需人工核对」标记保留；needs_review 不降级 | `[真实记录，旧代码 2cc6e7a]` OCR 18/47/44；旧决策 10/8/0/0 只适用于旧报告。`[C 回传]` 非管理员 OCR failed=109，不作为验收；待覃管理员运行及新文本人工核对，文本继续 `needs_review` |
 
 ### 3. Muse 推荐/评估（C 主导）
 

@@ -9,7 +9,7 @@
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
 | B2 个人微信 | 覃于 2026-12-22 用 main `2cc6e7a` 在授权两群完成 helper 首轮：137 条、3 个数据库 WAL integrity ok、OCR=0；结果已记在本 PR。该 helper 证据不等同于 rows_bridge 或 auto reader 运行 | 产品 `backend/wechat_config.json` 仍指向旧路径，须覃在本机更新；增量、暂停/重启、断网、长测未验收 |
-| V2 OCR | 109 条 mapped 报告（65 decoded、44 unsupported_format、0 mapping missing、0 corrupt；OCR 18/47/44）和 18 条人工决策均对应旧代码 `2cc6e7a`。当前 main `c06d7ad` 已合入 #118 HEVC 解码实现；尚无该代码上的 109 条真实复跑报告 | 5 条双 VPS alpha 主画面、44 条 WXGF/WXAM 新解码结果和新 OCR 均待覃在授权环境验证；旧 OCR 决策不自动沿用，文本继续 needs_review |
+| V2 OCR | C 在 main `c06d7ad` 对 109 条 mapped 样本重跑：109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 输出 RGB，5 条 alpha 样本与先前第二 VPS 主画面逐字节一致。C 非管理员 OCR 为 `failed=109`，不是官方 OCR | 覃需在管理员环境重跑 OCR 并重新人工核对；旧代码 `2cc6e7a` 的 OCR 18/47/44 和人工决策不沿用。reader 长期、重启、断网及真实 WAL 仍未验收 |
 | Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 记录见 `frontend/WEB_PUSH_HANDOFF.md`；SMTP 受控测试邮箱的真实限流和退避记录 |
 
 当前 PR 状态（2026-12-22 检查）：#118 已合入 `c06d7ad`；#116 为 Muse 可选推荐 Draft（A head `b96e12c` 的 CI 已通过，等待 B 按新 head 复审）；#120 为 helper 证据与交接更新 Draft；#121 A 修订 head `b511b8a` 已推送，等待 C 按新 head 复审。#114 保持非合规 Draft、不合并。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
@@ -21,7 +21,7 @@
 - C 用同一份代码在非管理员 shell 复算，解码结果 0 mismatch。该回传是脱敏运行证据，不包含样本、密钥、原始 OCR 或路径；A 尚未在私有管理员环境独立重跑。
 - 4 条 numeric 的 `local_id+create_time` 均精确命中 type49/subtype36 小程序卡片；app XML 图片引用检查通过，4 条 source_id 与存储公式逐条一致，已生成映射，不按文件名猜测。
 - 18 条 OCR 已分级：6 条基本可读但有错漏，4 条只有标题或少量文字，8 条明显乱码或不可用；全部标记 `needs_review`，不能作为可信正文直接入库。
-- **未验收**：当前 main `c06d7ad` 尚未重跑这 109 条；5 条 alpha 样本主画面和 WXGF/WXAM 转码/OCR 均待真实复核。18 条旧 OCR 人工决策只适用于该旧报告，文本仍按 `needs_review` 处理、不写入可信正文。真实 reader 长期/重启/断网/WAL 和 SMTP 限流也未验收。`wechat`/`wecom` 继续保持 `not_implemented`。
+- **未验收**：C 已报告当前 main 的 109 条 decode 结果及 5 条 alpha 主画面复核通过；其非管理员 OCR 为 `failed=109`，因此 OCR 结果尚未验收。覃需在管理员环境重跑 OCR，新输出重新人工核对，旧 18 条人工决策不沿用；OCR 文本仍须保留 `needs_review`，不得直接写入可信正文。真实 reader 长期/重启/断网/WAL 和 SMTP 限流也未验收。`wechat`/`wecom` 继续保持 `not_implemented`。
 
 ## 2026-12-22｜V2 OCR 人工最终确认（覃脱敏汇总）
 

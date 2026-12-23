@@ -61,7 +61,7 @@
 
 - 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
 - B、C、覃的逐项任务、回传格式和完成闸门见 [`docs/REMAINING_WORK_RUNBOOK.md`](../docs/REMAINING_WORK_RUNBOOK.md)。
-- 当前 main `c06d7ad`；#118 已合入，#116、#120、#121 开放，#114 为不合规 Draft、不合并。默认无 reader 时 fail-closed，`wechat`/`wecom` 继续 `not_implemented`。V2 109 条报告（65 decoded、44 unsupported_format；OCR 18/47/44）和 18 条人工决策绑定旧代码 `2cc6e7a`；#118 的 HEVC 解码已进入 main，但尚未在该版本上重跑，不能沿用旧的 44 条 unsupported 作为当前结果。reader 长测、重启、断网和真实 WAL 差异、SMTP 限流仍未验收。Web Push 的锁屏、第二设备、离线恢复及真实 404/410 失效订阅已有 A 回传记录；`delivery_status=unknown` 仍不表示已读。
+- 当前 main `c06d7ad`；#118 已合入，#116、#120、#121 开放，#114 为不合规 Draft、不合并。默认无 reader 时 fail-closed，`wechat`/`wecom` 继续 `not_implemented`。C 在 main `c06d7ad` 对授权两群 109 条 mapped 样本重跑报告：109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 输出 RGB，5 条 alpha 样本与第二 VPS 主画面逐字节一致。C 的非管理员 OCR 为 `failed=109`，不是正式 OCR 结果；仍待覃管理员环境运行 OCR 并重新人工核对。旧代码 `2cc6e7a` 的 18/47/44 OCR 统计和 18 条人工决策不适用于新报告。reader 长测、重启、断网和真实 WAL 差异、SMTP 限流仍未验收。Web Push 的锁屏、第二设备、离线恢复及真实 404/410 失效订阅已有 A 回传记录；`delivery_status=unknown` 仍不表示已读。
 
 ## 2026-12-21｜A 当前收口状态
 
@@ -69,7 +69,7 @@
 
 - #109、#110、#111、#112、#113、#115 已合入 main，当前 main 为 `4b4a542`（#111 merge `8707c8d`，#112 merge `2ef152e`）；reader helper、B1/B2 范围保护、rows bridge、脱敏审计、V2 解码和验收入口已进入主干。
 - #111 已以 merge `8707c8d` 合入，#112 已以 merge `2ef152e` 合入；#114 已完成复审批准，但因样本群范围未确认而明确作为非合规记录不合并。
-- #115 已以 merge commit `e294767` 合入 main；共享契约、V2 文档和 `unsupported_format` 校验器已同步。C 在 main 上用 109 条授权样本完成最终 mapped 报告：65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt，并回传 OCR 18/47/44 统计；覃已完成 18 条人工决策并归档，文本仍为 `needs_review`，V2 仍未完整验收。
+- #115 已以 merge commit `e294767` 合入 main；共享契约、V2 文档和 `unsupported_format` 校验器已同步。旧代码的 109 条报告和 OCR 人工决策已在上方标明版本范围。#118 后 C 在 main `c06d7ad` 重跑 109 条 mapped：109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 均输出 RGB，5 条 alpha 样本与先前第二 VPS 主画面逐字节一致。C 的 OCR `failed=109` 来自非管理员运行，不算 OCR 验收；覃管理员 OCR 和新结果人工复核待完成，V2 仍未完整验收。
 - #113 诊断运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。C 复核发现样本来自未确认授权群，不能作为合规验收证据；`ok` 也不代表人工确认准确。证据文件只在覃私密目录，未进入 Git。需重新取得授权范围内样本后再验收。
 - 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
 

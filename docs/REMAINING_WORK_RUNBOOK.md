@@ -72,9 +72,9 @@ helper 的 fail-closed、显式群范围、脱敏 stdout 和审计字段已在 m
 
 ### B-4. V2 OCR 实现配合
 
-1. #118 已把 WXGF/WXAM HEVC 解码器合入 main `c06d7ad`，本机/CI 合成回归不能替代授权样本验收。
-2. 覃需在授权环境对 109 条样本重跑；核验 5 条双 VPS alpha 主画面和 44 条 WXGF/WXAM 输出，回传脱敏枚举和 OCR 计数。
-3. C 复核新 manifest/报告；旧 `2cc6e7a` 的 18 条人工 OCR 决策不得自动套用到新输出。
+1. C 已在 main `c06d7ad` 对 109 条 mapped 样本报告 109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 均为 RGB，5 条 alpha 样本与先前第二 VPS 主画面逐字节一致。此为 C 回传的解码证据。
+2. C 的非管理员 OCR 为 `failed=109`，不作为 OCR 验收。覃需在授权管理员环境重新运行并回传脱敏 OCR 统计和错误状态。
+3. C 复核覃的管理员报告；旧 `2cc6e7a` 的 18 条人工 OCR 决策不得自动套用到新输出。
 
 ### B-5. Web Push 与 SMTP
 
@@ -175,7 +175,7 @@ A 不替代三人的真实环境权限，负责把结果串成可复审证据：
 - #120：B2 helper 137 条首轮报告是 main `2cc6e7a` 的真实记录；已要求当前 PR 同步 `c06d7ad` 并将 V2 旧报告和新 #118 代码分开记录。
 - #121：A 已推 `b511b8a`，源隔离 recover、超时非零退出和回归已完成；C 按当前 head 复审后再处理。
 - 真实 reader：helper 首轮有 137 条报告；覃仍需只在本机更新指向旧路径的产品配置，并执行增量、暂停、重启、断网、长测和 WAL 数据差异验收。
-- V2 OCR：109 条旧报告和 18 条人工决策绑定 `2cc6e7a`。#118 的 HEVC 解码已在 `c06d7ad`，覃需重跑 109 条；5 条 alpha 主画面、WXGF 输出和新 OCR 待复核。52 条未确认群样本仍只作诊断。
+- V2 OCR：C 已在 `c06d7ad` 报告 109/109 decoded、44 条 HEVC RGB、5 条 alpha 输出逐字节一致；C 非管理员 OCR failed=109，不是正式 OCR。覃需管理员重跑 OCR，新输出由 C 复核并重新人工确认。旧 `2cc6e7a` 的 OCR 决策不沿用；52 条未确认群样本仍只作诊断。
 - Web Push 真机：A 已回传 HTTPS/锁屏、第二设备、离线恢复和 404/410 失效订阅通过；保留 `submitted`/`delivery_status=unknown`，不重复验收已通过场景，除非出现回归。
 - Muse：真实模型质量与 241 条独立真值基线尚未评估，不在独立真值完成前报准确率。
 - SMTP 限流、网站来源泛化和完整新用户部署体验仍待验证；部署流程见 `docs/FRESH_DEPLOYMENT_CHECKLIST.md`。不触发校园账号风控。
