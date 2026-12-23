@@ -159,3 +159,47 @@ def test_run_once_timeout_requests_stop(monkeypatch, tmp_path):
     assert result["status"] == "timed_out"
     assert result["stop_requested"] is True
     assert stopped == [("wechat", "job-timeout")]
+
+
+def test_run_once_reports_active_run_instead_of_failed(tmp_path):
+    rows_path = tmp_path / "rows.json"
+    rows_path.write_text(json.dumps([_row(1)], ensure_ascii=False), encoding="utf-8")
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.init_db(conn, settings.mode)
+        active_id = rows_bridge.create_run(conn, "real", "wechat-auto")
+    finally:
+        conn.close()
+    result = rows_bridge.run_once(
+        settings, "wechat", rows_path, ["1001@chatroom"], config_path=_config(tmp_path)
+    )
+    assert result["status"] == "running"
+    assert result["job_id"] == active_id
+    assert result["error"]["code"] == "SYNC_RUNNING"
+    assert result["run_status"] == "running"
+
+
+def test_recover_orphaned_run_allows_retry(tmp_path):
+    rows_path = tmp_path / "rows.json"
+    rows_path.write_text(json.dumps([_row(1)], ensure_ascii=False), encoding="utf-8")
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.init_db(conn, settings.mode)
+        orphaned = rows_bridge.create_run(conn, "real", "wechat-auto")
+    finally:
+        conn.close()
+    recovered = rows_bridge.recover(settings, "wechat")
+    assert recovered["status"] == "recovered"
+    assert recovered["recovered"] == 1
+    assert recovered["previous_job_id"] == orphaned
+    set_extractor(lambda mail: {"is_activity": False, "events": []})
+    try:
+        result = rows_bridge.run_once(
+            settings, "wechat", rows_path, ["1001@chatroom"], config_path=_config(tmp_path)
+        )
+        assert result["status"] == "succeeded"
+        assert result["source_count"] == 1
+    finally:
+        reset_extractor()

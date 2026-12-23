@@ -24,7 +24,7 @@ from .auto_sources import (
 from .config import Settings
 from .db import connect, init_db, utc_now_iso
 from .store import active_run, create_run, recover_interrupted_runs
-from .sync import start_sync, stop_auto_sync
+from .sync import SyncConflict, start_sync, stop_auto_sync
 
 CONFIG_FIELDS = {
     "wechat": ("wechat_dir", "self_wxid", "lookback_hours", "poster_ocr_conversations", "node"),
@@ -226,6 +226,17 @@ def run_once(
                 result["stop_requested"] = False
                 result["stop_error"] = type(exc).__name__
             result["job_id"] = job_id
+    except SyncConflict as exc:
+        summary = _run_summary(settings, source)
+        return {
+            "status": "running",
+            "job_id": exc.job_id,
+            "run_status": summary.get("status", "running"),
+            "error": {"code": "SYNC_RUNNING", "message": "a sync job is already running"},
+            "sources_seen": summary.get("sources_seen", 0),
+            "items_written": summary.get("items_written", 0),
+            "source_count": summary.get("source_count", 0),
+        }
     except Exception as exc:
         code = getattr(exc, "code", "SYNC_FAILED")
         return {"status": "failed", "error": {"code": code, "message": str(exc)},
@@ -298,6 +309,22 @@ def acceptance(
                 "scope_note": "rows are local/private; report contains counts only"}
 
 
+def recover(settings: Settings, source: str) -> dict:
+    conn = connect(settings.db_path)
+    try:
+        init_db(conn, settings.mode)
+        active = active_run(conn, source + "-auto")
+        recovered = recover_interrupted_runs(conn)
+        return {
+            "source": source,
+            "status": "recovered" if recovered else "clean",
+            "recovered": recovered,
+            "previous_job_id": active["id"] if active is not None else None,
+        }
+    finally:
+        conn.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.rows_bridge")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -315,6 +342,9 @@ def main(argv: list[str] | None = None) -> int:
     acceptance_parser.add_argument("--next-rows", type=Path, default=None)
     acceptance_parser.add_argument("--config", required=True, type=Path)
     acceptance_parser.add_argument("--allowed-folder", action="append", required=True)
+    recover_parser = sub.add_parser("recover", help="mark orphaned running syncs interrupted after process exit")
+    recover_parser.add_argument("--source", required=True, choices=("wechat", "wecom"))
+    recover_parser.add_argument("--db", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
@@ -323,6 +353,8 @@ def main(argv: list[str] | None = None) -> int:
                 config_path=args.config, revision=args.revision,
                 timeout=(args.timeout if args.timeout and args.timeout > 0 else None),
             )
+        if args.command == "recover":
+            result = recover(_settings(args.db), args.source)
         else:
             result = acceptance(
                 args.source, args.rows, args.allowed_folder, args.config,
