@@ -6,7 +6,7 @@ import {sourceQuoteField,highlightQuote} from './source-quote.js';
 export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}){
  const lifetime=new AbortController();
  let active=false,disposed=false,checked=false,checking=false,caps=null,capError='',mode='chat',draft='',busy=false,error='',busyLabel='正在思考';
- let messages=[],candidates=[],lastRequest=null,generation=0,capGeneration=0,sourceGeneration=0;
+ let messages=[],candidates=[],lastRequest=null,generation=0,capGeneration=0,sourceGeneration=0,useModel=false;
  let controller=null,capController=null,sourceController=null,source=null;
  const ready=kind=>caps?.features[kind]==='ready';
  const current=token=>!disposed&&active&&token===generation;
@@ -39,16 +39,19 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
   try{
    const item=await api.detail(suggestion.item_id,signal);
    if(item.id!==suggestion.item_id)throw new Error('事项响应与建议 ID 不一致');
+   for(const citation of suggestion.citations||[]){
+    if(!item.sourceIds.includes(citation.source_id)||!item.evidence.some(row=>row.source_id===citation.source_id&&row.quote===citation.quote))throw new Error('模型引文与当前事项证据不一致');
+   }
    return {suggestion,item,error:'',different:proposalDiffers(suggestion,item)};
   }catch(cause){if(signal.aborted)throw cause;return {suggestion,item:null,error:cause.message,different:false};}
  }
- async function submit(text=draft,kind=mode){
+ async function submit(text=draft,kind=mode,modelRequested=useModel){
   text=text.trim();if(busy||checking||!ready(kind)||!text||text.length>500)return;
   const token=++generation;controller=new AbortController();const abort=controller,timer=timeout(abort,30000);
-  lastRequest={text,kind};busyLabel=kind==='chat'?'正在思考':'正在查找相关事项';busy=true;error='';source=null;sourceGeneration++;sourceController?.abort();candidates=[];
+  lastRequest={text,kind,modelRequested};busyLabel=kind==='chat'?'正在思考':'正在查找相关事项';busy=true;error='';source=null;sourceGeneration++;sourceController?.abort();candidates=[];
   messages.push({role:'user',text});repaint();
   try{
-   const reply=await (kind==='chat'?api.assistantChat(text,abort.signal):api.assistantRecommend(text,abort.signal));
+   const reply=await (kind==='chat'?api.assistantChat(text,abort.signal):api.assistantRecommend(text,abort.signal,modelRequested?'model':'rule'));
    if(!current(token))return;
    if(reply.data_mode!==caps.data_mode)throw new Error('助理回复的数据模式与当前服务不一致，暂不展示结果。');
    busyLabel='正在核查来源';
@@ -118,19 +121,19 @@ export function createMuse({api,main,e,icon,heading,canPreview,preview,navigate}
   const sideScroll=main.querySelector('.candidates')?.scrollTop||0;
   const input=main.querySelector('#chat-input'),focused=document.activeElement===input,position=input?.selectionStart;
   const enabled=ready(mode)&&!checking;
-  main.innerHTML=`<section class="page muse-page api-muse">${heading('Muse')}<div class="muse-layout"><section class="conversation" aria-label="助理对话"><div class="conversation-content">${messages.length?messages.map(messageHTML).join(''):`<div class="muse-intro"><span class="muse-symbol">${icon('spark')}</span><h2 class="muse-greeting">想了解校园里的什么？</h2><p class="muse-description">从你的来信和课表出发，一起理清下一步。</p><div class="prompt-list"><button data-muse-prompt="查看值得关注的事项" ${ready('recommend')&&!checking?'':'disabled'}>${icon('calendar')}<span>查看值得关注的事项</span>${icon('arrow')}</button></div></div>`}${busy?`<div class="muse-thinking" role="status" aria-live="polite"><span class="message-avatar" aria-hidden="true">${icon('spark')}</span><span>${e(busyLabel)}</span><span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>`:''}${error?`<p class="muse-warning" role="alert">${e(error)}</p><button class="text-link" data-muse-retry ${busy||!ready(lastRequest?.kind)?'disabled':''}>重试上个问题</button>`:''}</div><div class="composer"><div class="muse-modes" role="group" aria-label="助理功能"><button class="text-link" data-muse-mode="chat" aria-pressed="${mode==='chat'}" ${busy?'disabled':''}>问答</button><button class="text-link" data-muse-mode="recommend" aria-pressed="${mode==='recommend'}" ${busy?'disabled':''}>推荐</button></div>${!enabled?`<p class="quiet-note" role="${capError?'alert':'status'}">${e(availability(mode))}</p><button class="text-link" data-muse-check ${checking?'disabled':''}>重新检查</button>`:''}<form class="chat-form" id="muse-api-form"><label class="sr-only" for="chat-input">向助理提问</label><input id="chat-input" placeholder="${mode==='chat'?'输入事项名称和问题…':'输入关注方向，查看候选事项…'}" autocomplete="off" required maxlength="500" value="${e(draft)}" ${enabled?'':'disabled'}><button type="submit" aria-label="发送问题" ${enabled&&!busy?'':'disabled'}>↑</button></form><p class="assistant-mode">${mode==='chat'?'问答需要明确的事项名称。':'推荐按相关性排序，时间和条件请核对候选详情。'} ${caps?.data_mode==='fixture'?'合成演示数据。':'回复以当前服务提供的来源为准。'} 建议不会自动保存、报名或发送提醒。</p></div></section><aside class="candidates" aria-label="建议与依据">${source?sourceHTML():`<h2 class="section-label">${icon('document')} 相关事项</h2>${candidates.length?candidates.map(candidateHTML).join(''):'<div class="candidate-placeholder"><p>相关的来信会显示在这里</p><span>包含时间、来源与待确认信息</span></div>'}`}</aside></div></section>`;
+  main.innerHTML=`<section class="page muse-page api-muse">${heading('Muse')}<div class="muse-layout"><section class="conversation" aria-label="助理对话"><div class="conversation-content">${messages.length?messages.map(messageHTML).join(''):`<div class="muse-intro"><span class="muse-symbol">${icon('spark')}</span><h2 class="muse-greeting">想了解校园里的什么？</h2><p class="muse-description">从你的来信和课表出发，一起理清下一步。</p><div class="prompt-list"><button data-muse-prompt="查看值得关注的事项" ${ready('recommend')&&!checking?'':'disabled'}>${icon('calendar')}<span>查看值得关注的事项</span>${icon('arrow')}</button></div></div>`}${busy?`<div class="muse-thinking" role="status" aria-live="polite"><span class="message-avatar" aria-hidden="true">${icon('spark')}</span><span>${e(busyLabel)}</span><span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>`:''}${error?`<p class="muse-warning" role="alert">${e(error)}</p><button class="text-link" data-muse-retry ${busy||!ready(lastRequest?.kind)?'disabled':''}>重试上个问题</button>`:''}</div><div class="composer"><div class="muse-modes" role="group" aria-label="助理功能"><button class="text-link" data-muse-mode="chat" aria-pressed="${mode==='chat'}" ${busy?'disabled':''}>问答</button><button class="text-link" data-muse-mode="recommend" aria-pressed="${mode==='recommend'}" ${busy?'disabled':''}>推荐</button></div>${mode==='recommend'?`<label class="quiet-note"><input type="checkbox" data-muse-model ${useModel?'checked':''} ${busy||!enabled?'disabled':''}> 使用模型重排（发送查询、候选事项标识和标题、规则理由、待核对项及已验证引文）</label>`:''}${!enabled?`<p class="quiet-note" role="${capError?'alert':'status'}">${e(availability(mode))}</p><button class="text-link" data-muse-check ${checking?'disabled':''}>重新检查</button>`:''}<form class="chat-form" id="muse-api-form"><label class="sr-only" for="chat-input">向助理提问</label><input id="chat-input" placeholder="${mode==='chat'?'输入事项名称和问题…':'输入关注方向，查看候选事项…'}" autocomplete="off" required maxlength="500" value="${e(draft)}" ${enabled?'':'disabled'}><button type="submit" aria-label="发送问题" ${enabled&&!busy?'':'disabled'}>↑</button></form><p class="assistant-mode">${mode==='chat'?'问答需要明确的事项名称。':'推荐按相关性排序，时间和条件请核对候选详情。'} ${caps?.data_mode==='fixture'?'合成演示数据。':'回复以当前服务提供的来源为准。'} 建议不会自动保存、报名或发送提醒。</p></div></section><aside class="candidates" aria-label="建议与依据">${source?sourceHTML():`<h2 class="section-label">${icon('document')} 相关事项</h2>${candidates.length?candidates.map(candidateHTML).join(''):'<div class="candidate-placeholder"><p>相关的来信会显示在这里</p><span>包含时间、来源与待确认信息</span></div>'}`}</aside></div></section>`;
   const nextScroll=main.querySelector('.conversation-content');if(nextScroll)nextScroll.scrollTop=atBottom?nextScroll.scrollHeight:oldScroll;
   const nextSide=main.querySelector('.candidates');if(nextSide)nextSide.scrollTop=sideScroll;
   if(focused){const next=main.querySelector('#chat-input');next?.focus({preventScroll:true});try{next?.setSelectionRange(position,position);}catch{}}
  }
- main.addEventListener('input',event=>{if(event.target.id==='chat-input')draft=event.target.value;},{signal:lifetime.signal});
+ main.addEventListener('input',event=>{if(event.target.id==='chat-input')draft=event.target.value;if(event.target.hasAttribute('data-muse-model')&&!busy)useModel=event.target.checked;},{signal:lifetime.signal});
  main.addEventListener('submit',event=>{if(event.target.id==='muse-api-form'){event.preventDefault();void submit();}},{signal:lifetime.signal});
  main.addEventListener('click',async event=>{
   const target=event.target.closest('button');if(!target)return;
   if(target.hasAttribute('data-muse-mode')&&!busy){mode=target.dataset.museMode;repaint();}
   else if(target.hasAttribute('data-muse-check'))void check();
   else if(target.hasAttribute('data-muse-prompt')){mode='recommend';draft=target.dataset.musePrompt;void submit(draft,'recommend');}
-  else if(target.hasAttribute('data-muse-retry')&&lastRequest)void submit(lastRequest.text,lastRequest.kind);
+  else if(target.hasAttribute('data-muse-retry')&&lastRequest)void submit(lastRequest.text,lastRequest.kind,lastRequest.modelRequested);
   else if(target.hasAttribute('data-muse-recheck'))void recheck(Number(target.dataset.museRecheck));
   else if(target.hasAttribute('data-muse-citation'))void openCitation(Number(target.dataset.museCitation),Number(target.dataset.citationIndex));
   else if(target.hasAttribute('data-muse-source-retry')&&source)void openCitation(source.messageIndex,source.citationIndex);

@@ -443,13 +443,15 @@ def ask_recommendation(
 ) -> dict:
     settings = request.app.state.settings
     _require_assistant(settings)
-    allowed = {"query", "window_start", "window_end", "max_results"}
+    allowed = {"query", "window_start", "window_end", "max_results", "ranking_mode"}
     if not isinstance(payload, dict) or set(payload) - allowed:
         raise api_error(422, "INVALID_REQUEST", "recommend body may only contain query, "
-                                                 "window_start, window_end and max_results")
+                                                 "window_start, window_end, max_results and ranking_mode")
     query = payload.get("query", "")
-    if not isinstance(query, str):
-        raise api_error(422, "INVALID_REQUEST", "query must be a string")
+    if not isinstance(query, str) or len(query) > 500:
+        raise api_error(422, "INVALID_REQUEST", "query must be a string up to 500 characters")
+    if payload.get("ranking_mode", "rule") not in ("rule", "model"):
+        raise api_error(422, "INVALID_REQUEST", "ranking_mode must be rule or model")
     limit = payload.get("max_results", 5)
     if type(limit) is not int or not 1 <= limit <= 20:
         raise api_error(422, "INVALID_REQUEST", "max_results must be an integer from 1 to 20")

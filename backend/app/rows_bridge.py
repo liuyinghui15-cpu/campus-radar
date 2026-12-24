@@ -24,7 +24,7 @@ from .auto_sources import (
 from .config import Settings
 from .db import connect, init_db, utc_now_iso
 from .store import active_run, create_run, recover_interrupted_runs
-from .sync import start_sync, stop_auto_sync
+from .sync import SyncConflict, start_sync, stop_auto_sync
 
 CONFIG_FIELDS = {
     "wechat": ("wechat_dir", "self_wxid", "lookback_hours", "poster_ocr_conversations", "node"),
@@ -176,9 +176,9 @@ def _run_summary(settings: Settings, source: str) -> dict:
         conn.close()
 
 
-def wait_for_run(settings: Settings, source: str, job_id: str, timeout: float = 60) -> dict:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def wait_for_run(settings: Settings, source: str, job_id: str, timeout: float | None = None) -> dict:
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
         conn = connect(settings.db_path)
         try:
             row = conn.execute("SELECT status FROM sync_runs WHERE id=?", (job_id,)).fetchone()
@@ -186,8 +186,14 @@ def wait_for_run(settings: Settings, source: str, job_id: str, timeout: float = 
             conn.close()
         if row is not None and row["status"] != "running":
             return _run_summary(settings, source)
+        if deadline is not None and time.monotonic() >= deadline:
+            summary = _run_summary(settings, source)
+            summary["run_status"] = summary.get("status", "running")
+            summary["status"] = "timed_out"
+            summary["job_id"] = job_id
+            summary["timeout_seconds"] = timeout
+            return summary
         time.sleep(0.05)
-    raise TimeoutError("rows bridge sync did not finish")
 
 
 def run_once(
@@ -200,6 +206,7 @@ def run_once(
     revision: int | None = None,
     delay: float = 0,
     error_code: str | None = None,
+    timeout: float | None = None,
 ) -> dict:
     try:
         folders = _validate_scope(source, allowed_folders)
@@ -210,7 +217,26 @@ def run_once(
     set_auto_reader(make_reader(rows_path, folders, delay=delay, error_code=error_code))
     try:
         job_id = start_sync(settings, source + "-auto")
-        result = wait_for_run(settings, source, job_id)
+        result = wait_for_run(settings, source, job_id, timeout=timeout)
+        if result.get("status") == "timed_out":
+            try:
+                stop_auto_sync(settings, source, job_id)
+                result["stop_requested"] = True
+            except Exception as exc:
+                result["stop_requested"] = False
+                result["stop_error"] = type(exc).__name__
+            result["job_id"] = job_id
+    except SyncConflict as exc:
+        summary = _run_summary(settings, source)
+        return {
+            "status": "running",
+            "job_id": exc.job_id,
+            "run_status": summary.get("status", "running"),
+            "error": {"code": "SYNC_RUNNING", "message": "a sync job is already running"},
+            "sources_seen": summary.get("sources_seen", 0),
+            "items_written": summary.get("items_written", 0),
+            "source_count": summary.get("source_count", 0),
+        }
     except Exception as exc:
         code = getattr(exc, "code", "SYNC_FAILED")
         return {"status": "failed", "error": {"code": code, "message": str(exc)},
@@ -283,6 +309,22 @@ def acceptance(
                 "scope_note": "rows are local/private; report contains counts only"}
 
 
+def recover(settings: Settings, source: str) -> dict:
+    conn = connect(settings.db_path)
+    try:
+        init_db(conn, settings.mode)
+        active = active_run(conn, source + "-auto")
+        recovered = recover_interrupted_runs(conn, source + "-auto")
+        return {
+            "source": source,
+            "status": "recovered" if recovered else "clean",
+            "recovered": recovered,
+            "previous_job_id": active["id"] if active is not None else None,
+        }
+    finally:
+        conn.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.rows_bridge")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -291,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--rows", required=True, type=Path)
     run.add_argument("--config", type=Path, default=None)
     run.add_argument("--revision", type=int, default=None)
+    run.add_argument("--timeout", type=float, default=0, help="seconds to wait; 0 waits until completion")
     run.add_argument("--db", required=True, type=Path)
     run.add_argument("--allowed-folder", action="append", required=True)
     acceptance_parser = sub.add_parser("acceptance", help="run initial/incremental/pause/restart/offline sequence")
@@ -299,20 +342,26 @@ def main(argv: list[str] | None = None) -> int:
     acceptance_parser.add_argument("--next-rows", type=Path, default=None)
     acceptance_parser.add_argument("--config", required=True, type=Path)
     acceptance_parser.add_argument("--allowed-folder", action="append", required=True)
+    recover_parser = sub.add_parser("recover", help="mark orphaned running syncs interrupted after process exit")
+    recover_parser.add_argument("--source", required=True, choices=("wechat", "wecom"))
+    recover_parser.add_argument("--db", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
             result = run_once(
                 _settings(args.db), args.source, args.rows, args.allowed_folder,
                 config_path=args.config, revision=args.revision,
+                timeout=(args.timeout if args.timeout and args.timeout > 0 else None),
             )
+        elif args.command == "recover":
+            result = recover(_settings(args.db), args.source)
         else:
             result = acceptance(
                 args.source, args.rows, args.allowed_folder, args.config,
                 next_rows_path=args.next_rows,
             )
         print(json.dumps(result, ensure_ascii=False, indent=1))
-        return 0 if result.get("status") != "failed" else 2
+        return 2 if result.get("status") in ("failed", "timed_out") else 0
     except AutoSourceError as exc:
         print(json.dumps({"error": {"code": exc.code, "message": str(exc)}}, ensure_ascii=False))
         return 2
