@@ -9,7 +9,7 @@
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
 | B2 个人微信 | 覃于 2026-12-22 用 main `2cc6e7a` 在授权两群完成 helper 首轮：137 条、3 个数据库 WAL integrity ok、OCR=0；结果已记在本 PR。该 helper 证据不等同于 rows_bridge 或 auto reader 运行 | 产品 `backend/wechat_config.json` 仍指向旧路径，须覃在本机更新；增量、暂停/重启、断网、长测未验收 |
-| V2 解码与辅助 OCR | 覃在 main `c06d7ad` 的管理员运行由 B/C 回传，109 decoded、0 unsupported、0 corrupt，checker `ok=true`；OCR 60 ok、49 empty、0 failed；人工 confirmed 28、rejected 32，60 条均保留 needs_review | 本批 109 条的解码验收通过；OCR 按辅助功能记录。下游 11 条事项的正确性仍待核对，V2 全链验收继续保持待完成 |
+| V2 解码与辅助 OCR | 覃在 main `c06d7ad` 的管理员运行由 B/C 回传，109 decoded、0 unsupported、0 corrupt，checker `ok=true`；OCR 60 ok、49 empty、0 failed；人工 confirmed 28、rejected 32，60 条均保留 needs_review | 本批 109 条的解码验收通过；OCR 按辅助功能记录。11 条逐来源输出的核对已回传，存在事实错误、缺字段和重复来源，独立事项数待匹配；V2 全链继续待完成 |
 | Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 记录见 `frontend/WEB_PUSH_HANDOFF.md`；SMTP 受控测试邮箱的真实限流和退避记录 |
 
 A 已按团队授权完成 #116（066a938）、#121（c49d26d）、#120（8651df9）合并。#120 同步 main 后的唯一手工冲突位于矩阵顶部状态行，由 A 核对；C 的内容批准绑定 ccae324，A 的同步后批准绑定 e922879。三个合并前的 CI 均全绿。集成后本机后端 516 passed、5 subtests，含 1 条 Starlette/httpx 依赖弃用 warning。#122 评估方案待修订独立标注角色和 item 匹配规则。
@@ -20,16 +20,28 @@ A 已按团队授权完成 #116（066a938）、#121（c49d26d）、#120（8651df
 - 管理员 OCR 为 `ok=60`、`empty=49`、`failed=0`，对应 `needs_review=60`、`not_applicable=49`。44 条 HEVC 中 42 条 OCR ok，2 条 empty（R-V2-018、R-V2-022）。先前非管理员 failed=109 的运行保留为历史环境诊断，当前统计使用本轮管理员报告。
 - 本轮 60 条人工决策为 confirmed 28、rejected 32。其中原 18 条重新核对后为 10/8，新 42 条为 18/24。旧决策没有直接沿用。人工决策作为私密复核记录保存，报告 review_status 继续保持 needs_review，OCR 文本继续标注“本机识别，需人工核对”。
 - 5 条 alpha 的人工分项为 R-V2-037 confirmed、R-V2-057 rejected、R-V2-072 confirmed、R-V2-078 rejected、R-V2-084 rejected，共 confirmed 2、rejected 3。
-- C 对 60 条 OCR 文本进行下游抽取观察，60/60 status=ok，合计 11 items。confirmed 28 条中有 6 条来源产出 6 items，rejected 32 条中有 5 条来源产出 5 items（R-V2-009、031、059、068、078）。输入仅含 OCR 文本，缺少伴随消息上下文；status=ok 记录处理完成，事项正确性与引文适用性仍需独立核对。
-- C 随后回传上述 5 条 rejected-OCR 来源事项的逐项核对。下表记录脱敏发现，全部继续 needs_review；其余 6 条 confirmed-OCR 来源事项仍待逐项核对。
+- C 对 60 条 OCR 文本进行下游抽取观察，60/60 status=ok，合计 11 items。confirmed 28 条中有 6 条来源产出 6 items，rejected 32 条中有 5 条来源产出 5 items（R-V2-009、031、059、068、078）。输入仅含 OCR 文本，缺少伴随消息上下文；status=ok 记录处理完成。逐项核对、重复来源及未决事项见下文。
+- C 已回传 11 条 OCR 来源输出的逐项核对。下表记录 5 条 rejected-OCR 来源的脱敏发现，全部继续 needs_review。
 
 | sample_id | C 对图片与事项的核对结果 | 当前处理 |
 | --- | --- | --- |
 | R-V2-009 | 事项主体真实，字数要求存在事实错误，输出为 1,000–500，图片为 1,000–1,500 | 记录事实错误，等待人工修正与再次确认 |
-| R-V2-031 | 图片为 speaking test 主题列表，重复 3 次提取分别产生 1/0/0 条事项，C 标记疑似误抽及不稳定 | 保留三次运行记录，待按事项纳入规则裁决 |
+| R-V2-031 | 图片为 speaking test 主题列表，重复 3 次提取分别产生 1/0/0 条事项，C 标记疑似误抽及不稳定 | 保留原始计数回传与重新捕获记录，原三次 raw 缺失；待事项纳入裁决 |
 | R-V2-059 | 与图片主体一致，C 暂未发现事实错误 | 保留 OCR rejected 与 needs_review，后续按事项规则独立核对 |
 | R-V2-068 | 与图片主体一致，C 暂未发现事实错误 | 保留 OCR rejected 与 needs_review，后续按事项规则独立核对 |
 | R-V2-078 | 与图片主体一致，C 暂未发现事实错误 | 保留 OCR rejected 与 needs_review，后续按事项规则独立核对 |
+
+- 6 条 confirmed-OCR 来源输出的核对结果如下。C 暂未发现事实错误或明显误抽，字段完整性和重复来源继续单列处理。
+
+| sample_id | C 对图片与事项的核对结果 | 当前处理 |
+| --- | --- | --- |
+| R-V2-074 | 图片为四级备考分享会，日期、时间、会议号和二维码可见；输出标题漏“会”，时间和链接留空 | 等待人工补全并确认，保留 needs_review |
+| R-V2-088、R-V2-089 | 两张图片尺寸或格式不同，内容为同一聊天文本，均抽出同一分组提醒；暂未发现事实错误 | 记录为同一重复来源组，后续按冻结规则匹配 |
+| R-V2-091、R-V2-104 | 图片字节与 OCR 文本相同，均抽出 Unit 1 homework；暂未发现事实错误 | 记录为同一重复来源组；R-V2-059 也是同一幻灯片内容，其 OCR rejected 决策继续保留 |
+| R-V2-102 | 群聊答疑通知，地点、名单和相对时间与图片一致，暂未发现事实错误 | 保留 needs_review，后续按事项规则独立核对 |
+
+- 11 items 为本轮逐来源输出条数，存在 088/089、091/104 重复来源。独立事项数量须按冻结的一对一匹配与重复分组规则另行计算；目前仅报告输出数及上述逐项发现。059 与 091/104 的相同幻灯片内容关联同时保留。
+- B/C 已补充 R-V2-031 的同条件重复运行定位。相同代码 c06d7ad、模型、prompt 与输入，temperature=0，未传 seed/top_p，原三次输出为 1/0/0，重新捕获三次为 0/1/1；validation 全部通过，raw 存在空 items 和 general_notice 两种。B 归因为模型输出波动。原三次 raw 缺失，重新捕获 raw 由 C 私密保存；原始序列仅保留回传记录。031 继续 rejected/needs_review，评估记录重复运行、方差、参数和输出 hash。
 
 - A 确认按两个阶段记录。本批解码按图像输出和主画面证据验收；OCR 作为辅助功能，逐字准确率另行评估。32 条 rejected 保留拒绝决策，模型产出事项不改变人工 OCR 结论。OCR 文本继续作为待人工核对材料保存，可信正文准入继续要求独立证据。
 - A 接收的是 B/C 脱敏汇总，未访问原图、原始 OCR、私密 CSV 或管理员运行环境。V2 全链、真实 reader 长期/重启/断网/WAL 和 SMTP 限流继续待验收，wechat/wecom 保持 not_implemented。
