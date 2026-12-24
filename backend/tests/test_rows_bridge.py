@@ -117,3 +117,195 @@ def test_rows_bridge_run_once_uses_existing_chain(tmp_path):
         assert result["source_count"] == 1
     finally:
         reset_extractor()
+
+
+def test_wait_for_run_timeout_returns_timed_out_without_raising(tmp_path):
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.init_db(conn, settings.mode)
+        job_id = rows_bridge.create_run(conn, "real", "wechat-auto")
+    finally:
+        conn.close()
+    result = rows_bridge.wait_for_run(settings, "wechat", job_id, timeout=0.01)
+    assert result["status"] == "timed_out"
+    assert result["run_status"] == "running"
+    assert result["job_id"] == job_id
+    assert result["timeout_seconds"] == 0.01
+
+
+def test_run_once_timeout_requests_stop(monkeypatch, tmp_path):
+    rows_path = tmp_path / "rows.json"
+    rows_path.write_text(json.dumps([_row(1)], ensure_ascii=False), encoding="utf-8")
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    monkeypatch.setattr(rows_bridge, "_ensure_auto_config", lambda *args, **kwargs: None)
+    monkeypatch.setattr(rows_bridge, "start_sync", lambda settings, source: "job-timeout")
+    monkeypatch.setattr(
+        rows_bridge, "wait_for_run",
+        lambda settings, source, job_id, timeout=None: {
+            "status": "timed_out", "run_status": "running", "job_id": job_id,
+            "timeout_seconds": timeout, "sources_seen": 0,
+            "items_written": 0, "source_count": 0,
+        },
+    )
+    stopped = []
+    monkeypatch.setattr(
+        rows_bridge, "stop_auto_sync",
+        lambda settings, source, job_id: stopped.append((source, job_id)),
+    )
+    result = rows_bridge.run_once(
+        settings, "wechat", rows_path, ["1001@chatroom"], timeout=0.01
+    )
+    assert result["status"] == "timed_out"
+    assert result["stop_requested"] is True
+    assert stopped == [("wechat", "job-timeout")]
+
+
+def test_run_once_reports_active_run_instead_of_failed(tmp_path):
+    rows_path = tmp_path / "rows.json"
+    rows_path.write_text(json.dumps([_row(1)], ensure_ascii=False), encoding="utf-8")
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.init_db(conn, settings.mode)
+        active_id = rows_bridge.create_run(conn, "real", "wechat-auto")
+    finally:
+        conn.close()
+    result = rows_bridge.run_once(
+        settings, "wechat", rows_path, ["1001@chatroom"], config_path=_config(tmp_path)
+    )
+    assert result["status"] == "running"
+    assert result["job_id"] == active_id
+    assert result["error"]["code"] == "SYNC_RUNNING"
+    assert result["run_status"] == "running"
+
+
+def test_recover_orphaned_run_allows_retry(tmp_path):
+    rows_path = tmp_path / "rows.json"
+    rows_path.write_text(json.dumps([_row(1)], ensure_ascii=False), encoding="utf-8")
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.init_db(conn, settings.mode)
+        orphaned = rows_bridge.create_run(conn, "real", "wechat-auto")
+    finally:
+        conn.close()
+    recovered = rows_bridge.recover(settings, "wechat")
+    assert recovered["status"] == "recovered"
+    assert recovered["recovered"] == 1
+    assert recovered["previous_job_id"] == orphaned
+    set_extractor(lambda mail: {"is_activity": False, "events": []})
+    try:
+        result = rows_bridge.run_once(
+            settings, "wechat", rows_path, ["1001@chatroom"], config_path=_config(tmp_path)
+        )
+        assert result["status"] == "succeeded"
+        assert result["source_count"] == 1
+    finally:
+        reset_extractor()
+
+
+def test_recover_only_marks_selected_auto_connection_interrupted(tmp_path):
+    settings = rows_bridge._settings(tmp_path / "bridge.db")
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        rows_bridge.init_db(conn, settings.mode)
+        wechat_id = rows_bridge.create_run(conn, "real", "wechat-auto")
+        other_id = rows_bridge.create_run(conn, "real", "email-primary")
+    finally:
+        conn.close()
+
+    result = rows_bridge.recover(settings, "wechat")
+
+    conn = rows_bridge.connect(settings.db_path)
+    try:
+        wechat = conn.execute("SELECT status, error_code FROM sync_runs WHERE id=?", (wechat_id,)).fetchone()
+        other = conn.execute("SELECT status, error_code FROM sync_runs WHERE id=?", (other_id,)).fetchone()
+    finally:
+        conn.close()
+    assert result["status"] == "recovered"
+    assert result["recovered"] == 1
+    assert wechat["status"] == "failed"
+    assert wechat["error_code"] == "SYNC_INTERRUPTED"
+    assert other["status"] == "running"
+    assert other["error_code"] is None
+
+
+def test_cli_timeout_returns_nonzero_exit_code(monkeypatch, tmp_path):
+    monkeypatch.setattr(rows_bridge, "_settings", lambda _path: object())
+    monkeypatch.setattr(
+        rows_bridge, "run_once",
+        lambda *args, **kwargs: {"status": "timed_out", "run_status": "running"},
+    )
+    code = rows_bridge.main([
+        "run", "--source", "wechat", "--rows", str(tmp_path / "rows.json"),
+        "--db", str(tmp_path / "bridge.db"), "--timeout", "0.1",
+        "--allowed-folder", "1001@chatroom",
+    ])
+    assert code == 2
+
+
+def test_cli_run_dispatches_only_to_run_once(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(rows_bridge, "_settings", lambda _path: object())
+    monkeypatch.setattr(
+        rows_bridge, "run_once",
+        lambda *args, **kwargs: calls.append("run") or {
+            "status": "succeeded", "sources_seen": 0, "items_written": 0,
+            "source_count": 0,
+        },
+    )
+    monkeypatch.setattr(
+        rows_bridge, "acceptance",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("run must not call acceptance")),
+    )
+    code = rows_bridge.main([
+        "run", "--source", "wechat", "--rows", str(tmp_path / "rows.json"),
+        "--db", str(tmp_path / "bridge.db"), "--allowed-folder", "1001@chatroom",
+    ])
+    assert code == 0
+    assert calls == ["run"]
+
+
+def test_cli_recover_dispatches_only_to_recover(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(rows_bridge, "_settings", lambda _path: object())
+    monkeypatch.setattr(
+        rows_bridge, "recover",
+        lambda _settings, source: calls.append(("recover", source)) or {
+            "source": source, "status": "recovered", "recovered": 1,
+        },
+    )
+    monkeypatch.setattr(
+        rows_bridge, "run_once",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("recover must not call run")),
+    )
+    code = rows_bridge.main([
+        "recover", "--source", "wechat", "--db", str(tmp_path / "bridge.db"),
+    ])
+    assert code == 0
+    assert calls == [("recover", "wechat")]
+
+
+def test_cli_acceptance_dispatches_only_to_acceptance(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(
+        rows_bridge, "acceptance",
+        lambda source, rows, allowed, config, *, next_rows_path=None: calls.append("acceptance") or {
+            "source": source, "status": "succeeded", "steps": [],
+        },
+    )
+    monkeypatch.setattr(
+        rows_bridge, "run_once",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("acceptance must not call run")),
+    )
+    monkeypatch.setattr(
+        rows_bridge, "recover",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("acceptance must not call recover")),
+    )
+    code = rows_bridge.main([
+        "acceptance", "--source", "wechat", "--rows", str(tmp_path / "rows.json"),
+        "--config", str(tmp_path / "config.json"), "--allowed-folder", "1001@chatroom",
+    ])
+    assert code == 0
+    assert calls == ["acceptance"]

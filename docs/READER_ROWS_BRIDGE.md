@@ -24,6 +24,19 @@ cd backend
 
 `run` 注册 rows reader 后走现有 `start_sync`/auto worker：来源入库、`external_id` 去重、内容哈希更新、待提取来源提取、`sync_runs` 记录。**不读取客户端、不申请/输出密钥、不打印正文。**
 
+等待/超时：
+
+- `--timeout 0`（默认）等待同步完成，不因固定 60 秒把长提取误报成 `SYNC_FAILED`；
+- `--timeout N` 在 N 秒后返回结构化 `status=timed_out`、`job_id`、`run_status`、`timeout_seconds`，并请求 `stop_auto_sync`；不再抛 `rows bridge sync did not finish` 或留下未说明的 running；
+- 重复调用遇到运行中任务时返回 `status=running`、`error.code=SYNC_RUNNING` 和活动 `job_id`，不是实际失败；
+- 进程退出后若数据库仍遗留 running，先确认没有活跃进程，再执行：
+  ```powershell
+  .venv\Scripts\python.exe -m app.rows_bridge recover --source wechat --db C:\path\to\real.db
+  ```
+  它把孤立 running 标为 `failed/SYNC_INTERRUPTED`，之后可重新 `run`；不要在仍有活进程时执行。
+- `recover --source wechat|wecom` 只恢复该来源对应的 `wechat-auto`/`wecom-auto` 任务，不会标记邮箱、网站或另一种 reader 的运行任务。`run` 返回 `failed` 或 `timed_out` 时命令以非零退出码结束，便于脚本区分未完成任务。
+- 超时后若仍 running，等待安全退出或使用 `recover` 后再重跑，不能并发；产品库运行前先用私有副本验证，避免长提取期间重复提交。
+
 范围/config 边界：
 
 - B1 只接受 `R:` 群，B2 只接受 `@chatroom` 群；空范围返回 `SCOPE_REQUIRED`，空字符串/重复/非法格式返回 `INVALID_SCOPE`；`load_rows`/`run`/`acceptance` 均校验。
