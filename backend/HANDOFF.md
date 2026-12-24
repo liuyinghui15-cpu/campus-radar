@@ -20,6 +20,13 @@
 - 真实授权两群 109 条样本的最终 mapped 报告为：65 `decoded`、44 `unsupported_format`、0 `cache_mapping_missing`、0 `corrupt`；同一管理员运行的 OCR 为 `ok=18`、`empty=47`、`not_attempted=44`，`review=needs_review` 18 条、`not_applicable` 91 条。覃已完成 18 条人工决策，结果为 confirmed 10、rejected 8、corrected 0、pending 0，校验汇总 `ready_for_final=true`；OCR 文本仍保持 `needs_review`，不写入可信正文。4 条 numeric 的 `local_id+create_time` 命中 type49/subtype36 小程序卡片，XML 图片引用检查通过，source_id 与存储公式逐条一致。此前未确认群范围的 52 条样本只作诊断记录。`wechat`/`wecom` 保持 `not_implemented`。
 - WXGF/WXAM 现已增加 ffmpeg/imageio-ffmpeg 转码代码与注入 runner 回归；双 VPS 容器取最后一个 VPS 分区作为主画面（对应 alpha 样本 R-V2-037/057/072/078/084）。上述 65/44 与 OCR 统计来自旧解码实现；#118 合并后尚未对当前 main 重跑授权 109 条，不能作为当前代码的验收结果。需由覃在授权管理员环境重跑并重新核对 OCR，不能把合成回归写成真实 HEVC/OCR 验收。
 
+## 2026-12-22｜B2 授权两群 reader_helper 首轮（覃管理员，B 记录）
+
+- 管理员 PowerShell、main `2cc6e7a`、12-21 私密当前配置：`status admin=true/ready=true`；audit `files_read=3`、`messages_seen=137`、`errors=0`、`scope_count=2`，三库 `wal_integrity=ok`。
+- report：text 79 / app 32 / system 6 / image 7 / unsupported 13，OCR=0；`rows_written=137`，C 复核 137 行、137 个唯一 `external_id`。
+- **范围**：B2 当前授权两群，实际使用 12-21 私密当前配置；产品 `backend/wechat_config.json` 仍指向已不存在的旧路径，覃需在本机更新为当前配置路径，不提交到仓库、不在团队群贴出路径。
+- **边界**：这是真实 helper 只读首轮，不等同于 rows bridge 入库/增量、暂停/重启、OS 强停、断网重连或 auto reader 长期；当前 main 仍无 auto reader，`wechat`/`wecom` 保持 `not_implemented`。
+
 ---
 
 ## 2026-12-20｜Helper rows 接入 auto 同步/提取链（B 记录）
@@ -66,13 +73,15 @@
 
 - 真实环境的执行顺序、B/C/覃分工、V2 样本 manifest、管理员 PowerShell 安全边界、长期场景矩阵和证据模板见 [`docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md`](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
 - B、C、覃的逐项任务、回传格式和完成闸门见 [`docs/REMAINING_WORK_RUNBOOK.md`](../docs/REMAINING_WORK_RUNBOOK.md)。
-- 当前仍保持：默认无 reader 时 fail-closed；`wechat`/`wecom` 为 `not_implemented`；V2 `5e73822` 已在授权两群 109 条样本上最终 mapped 为 65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt，并有管理员 OCR 统计 `18 ok/47 empty/44 not_attempted`。18 条人工决策已归档，但 OCR 文本继续 `needs_review`，不写入可信正文；44 条 WXGF/WXAM 仍未解码，真实 WAL 差异、断网重连和重启/限流也未验收。Web Push 已有 A 在真实设备上报告的锁屏、第二设备、离线恢复和真实 404/410 失效订阅记录；`delivery_status=unknown` 仍不表示已读。
+- 当前 main `c06d7ad`；#118 已合入，#116、#120、#121 开放，#114 为不合规 Draft、不合并。默认无 reader 时 fail-closed，`wechat`/`wecom` 继续 `not_implemented`。C 在 main `c06d7ad` 对授权两群 109 条 mapped 样本重跑报告：109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 输出 RGB，5 条 alpha 样本与第二 VPS 主画面逐字节一致。C 的非管理员 OCR 为 `failed=109`，不是正式 OCR 结果；仍待覃管理员环境运行 OCR 并重新人工核对。旧代码 `2cc6e7a` 的 18/47/44 OCR 统计和 18 条人工决策不适用于新报告。reader 长测、重启、断网和真实 WAL 差异、SMTP 限流仍未验收。Web Push 的锁屏、第二设备、离线恢复及真实 404/410 失效订阅已有 A 回传记录；`delivery_status=unknown` 仍不表示已读。
 
 ## 2026-12-21｜A 当前收口状态
 
+> 下列是 2026-12-21 的历史状态；当前状态以本文件顶部协调入口和 README 当前状态为准。
+
 - #109、#110、#111、#112、#113、#115 已合入 main，当前 main 为 `4b4a542`（#111 merge `8707c8d`，#112 merge `2ef152e`）；reader helper、B1/B2 范围保护、rows bridge、脱敏审计、V2 解码和验收入口已进入主干。
 - #111 已以 merge `8707c8d` 合入，#112 已以 merge `2ef152e` 合入；#114 已完成复审批准，但因样本群范围未确认而明确作为非合规记录不合并。
-- #115 已以 merge commit `e294767` 合入 main；共享契约、V2 文档和 `unsupported_format` 校验器已同步。C 在 main 上用 109 条授权样本完成最终 mapped 报告：65 decoded、44 unsupported_format、0 cache_mapping_missing、0 corrupt，并回传 OCR 18/47/44 统计；覃已完成 18 条人工决策并归档，文本仍为 `needs_review`，V2 仍未完整验收。
+- #115 已以 merge commit `e294767` 合入 main；共享契约、V2 文档和 `unsupported_format` 校验器已同步。旧代码的 109 条报告和 OCR 人工决策已在上方标明版本范围。#118 后 C 在 main `c06d7ad` 重跑 109 条 mapped：109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 均输出 RGB，5 条 alpha 样本与先前第二 VPS 主画面逐字节一致。C 的 OCR `failed=109` 来自非管理员运行，不算 OCR 验收；覃管理员 OCR 和新结果人工复核待完成，V2 仍未完整验收。
 - #113 诊断运行记录：`key_scan=derived`；52 条样本中 10 条 md5 decoded、42 条 numeric mapping_missing；OCR 为 4 ok/6 empty、4 条 needs_review。C 复核发现样本来自未确认授权群，不能作为合规验收证据；`ok` 也不代表人工确认准确。证据文件只在覃私密目录，未进入 Git。需重新取得授权范围内样本后再验收。
 - 全新部署说明见 [`docs/FRESH_DEPLOYMENT_CHECKLIST.md`](../docs/FRESH_DEPLOYMENT_CHECKLIST.md)。真实 reader、V2 OCR 和长期场景仍按未验收边界记录。
 
