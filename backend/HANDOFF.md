@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-23｜A 接收管理员 V2/OCR 与下游观察汇总
+
+- 覃使用 main `c06d7ad`，B/C 回传授权两群 109 条 mapped 报告为 decoded 109、unsupported 0、corrupt 0、checker ok；OCR 60 ok、49 empty、0 failed，review 为 60 needs_review、49 not_applicable。
+- 60 条均经本轮人工处理，confirmed 28、rejected 32。其中原 18 条重新复核为 10/8，新 42 条为 18/24。5 条 alpha 为 R-V2-037/072 confirmed，057/078/084 rejected。
+- C 的 OCR-only 下游观察覆盖 60 条，status=ok 60 条，产出 11 items；confirmed 来源 6 条产出 6 items，rejected 来源 5 条产出 5 items（R-V2-009/031/059/068/078）。逐项核对结果见下文，包含伴随正文的场景继续待验收，32 条人工 rejected 保留。
+- C 后续核对 5 条 rejected-OCR items：R-V2-009 字数要求存在事实错误；R-V2-031 原三次为 1/0/0，同条件重新捕获为 0/1/1，validation 全通过，B/C 定位为模型输出波动；原 raw 缺失，重捕获 raw 私密保存。R-V2-059/068/078 与图片主体一致，暂未发现事实错误。5 条全部继续 needs_review，OCR rejected 保留。
+- C 已完成另外 6 条 confirmed-OCR 输出核对：074 标题漏字、时间与链接留空，等待人工补全；088/089 为同一聊天文本重复来源；091/104 为同图同 OCR，059 亦为同一幻灯片内容但人工 rejected；102 的地点、名单及相对时间与图一致。6 条暂未发现事实错误或明显误抽，继续 needs_review。11 条为逐来源输出计数，独立事项数等待冻结匹配规则后另算。详细分项见下方验收清单链接。
+- A 接受本批解码验收，并按辅助功能记录 OCR。60 条报告继续 needs_review，文本继续标注“本机识别，需人工核对”，可信正文准入要求独立证据。A 仅接收 B/C 脱敏汇总，私密样本与 OCR 文本留在授权本机。
+- 本节更新早期等待管理员 OCR 的历史状态。完整分项见 [真实验收清单](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。V2 全链、reader 长期/重启/断网/WAL 和 SMTP 限流继续待验收，wechat/wecom 保持 not_implemented。
+
 ## 2026-12-22｜Muse 可选模型推荐（A 实施）
 
 - `POST /api/assistant/recommend` 追加可选 `ranking_mode=rule|model`。默认走既有规则，模型模式在 `assistant_service` 清洗结果后调用 `recommendation_model.rerank`，只对本次结果重排。
