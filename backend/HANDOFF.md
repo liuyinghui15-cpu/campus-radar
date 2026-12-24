@@ -1,5 +1,15 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 2026-12-22｜Muse 可选模型推荐（A 实施）
+
+- `POST /api/assistant/recommend` 追加可选 `ranking_mode=rule|model`。默认走既有规则，模型模式在 `assistant_service` 清洗结果后调用 `recommendation_model.rerank`，只对本次结果重排。
+- 每项必须提供自身既有且已逐字验证的引文，理由从所选引文直接摘录。完整 ID 排列、输出字段、理由、跨事项引用和空引文校验任一失败，全部回退规则结果。时间、资格和待核对条件从原规则结果复制。
+- 模型配置复用既有 LLM 环境变量。HTTP 客户端新增可选网络超时及响应预算参数，既有调用保持 30 秒默认值，推荐采用 10 秒和 64 KiB。模型错误仅返回固定状态和中文原因。
+- 响应追加 `ranking`，可追溯成功或四种回退状态。模型成功时建议和顶层返回引文，页面会再读来源及当前事项核对。
+- 用户显式选模型时，前端现在要求返回 `ranking.requested_mode=model`；缺少 ranking 或服务回到 rule 请求模式时停止展示候选并显示错误。选择框列出发送给模型的查询、候选 ID/标题、规则理由、待核对项和已验证引文。
+- 验证入口为 `tests/test_recommendation_model.py` 及 `pnpm test:controlled`。模型离线测试包含完整 SQLite dump 对比。真实模型质量、241 条私有基线和规则质量比较继续等待团队证据。
+- 原后端验证为 **502 passed、5 subtests passed**。复审修订后的前端 `pnpm check`、`pnpm build` 和 Muse 39 组受控回归通过；真实模型质量、241 条私有基线及规则质量比较继续待团队证据，详细记录见 `frontend/MUSE_HANDOFF.md`。
+
 ## 2026-12-21｜微信 V2 图片验收入口（B 记录）
 
 - 新增 `app.wechat_v2` 与 CLI：`python -m app.wechat_local v2-accept --manifest <private.csv> --cache-root <local> --out <deidentified.json> [--scan-image-key] [--wxid]`；`v2-key-scan --sample <private.dat>` 先读取 `%APPDATA%\Tencent\xwechat\net*\kvcomm\key_<code>_*.statistic` 的 code，用 `MD5(str(code)+wxid)[:16]` 只在内存派生并验证；派生失败才回退 `Weixin.exe` 内存扫描；不打印/不落盘，只输出状态/指纹。
