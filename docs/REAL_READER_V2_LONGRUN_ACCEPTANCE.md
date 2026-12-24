@@ -1,6 +1,6 @@
 # 真实 reader、V2 OCR 与长期验收协调清单
 
-本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `c06d7ad`（#118 已合入；#116、#120、#121 仍开放）。#114 是样本群范围未确认的非合规诊断记录，保持 Draft、不合并。清单只定义执行顺序和证据格式，不把接口准备、合成测试或历史首轮记录写成当前完成。
+本清单用于 A 协调 B、C 和覃的真实环境验收。当前 main 为 `8651df9`，已包含 #116、#118、#120、#121。#114 保留非合规历史诊断 Draft 状态。各次真实运行按自身 code_commit 记录，当前合并状态与真实验收进度分别追溯。
 
 ## 当前结论
 
@@ -9,10 +9,20 @@
 | `wechat` / `wecom` 自动 reader | 未接入，默认 `AUTO_SOURCE_ADAPTER_UNAVAILABLE`，能力保持 `not_implemented` | 获授权环境中真实 reader 运行记录、读取范围审计和失败状态 |
 | B1 企业微信 | 有历史首轮和 24 小时记录；持续读取、增量、重启、断网、限流仍未完成 | 覃管理员 PowerShell、固定企微账号、已确认 `R:` 群范围和脱敏结果 |
 | B2 个人微信 | 覃于 2026-12-22 用 main `2cc6e7a` 在授权两群完成 helper 首轮：137 条、3 个数据库 WAL integrity ok、OCR=0；结果已记在本 PR。该 helper 证据不等同于 rows_bridge 或 auto reader 运行 | 产品 `backend/wechat_config.json` 仍指向旧路径，须覃在本机更新；增量、暂停/重启、断网、长测未验收 |
-| V2 OCR | C 在 main `c06d7ad` 对 109 条 mapped 样本重跑：109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 输出 RGB，5 条 alpha 样本与先前第二 VPS 主画面逐字节一致。C 非管理员 OCR 为 `failed=109`，不是官方 OCR | 覃需在管理员环境重跑 OCR 并重新人工核对；旧代码 `2cc6e7a` 的 OCR 18/47/44 和人工决策不沿用。reader 长期、重启、断网及真实 WAL 仍未验收 |
+| V2 解码与辅助 OCR | 覃在 main `c06d7ad` 的管理员运行由 B/C 回传，109 decoded、0 unsupported、0 corrupt，checker `ok=true`；OCR 60 ok、49 empty、0 failed；人工 confirmed 28、rejected 32，60 条均保留 needs_review | 本批 109 条的解码验收通过；OCR 按辅助功能记录。下游 11 条事项的正确性仍待核对，V2 全链验收继续保持待完成 |
 | Web Push / SMTP | Web Push：A 已回传锁屏、第二设备、离线恢复和真实 404/410 失效订阅通过；`delivery_status=unknown` 保持正确语义。SMTP 真实限流仍未验收 | Web Push 记录见 `frontend/WEB_PUSH_HANDOFF.md`；SMTP 受控测试邮箱的真实限流和退避记录 |
 
-当前 PR 状态（2026-12-22 检查）：#118 已合入 `c06d7ad`；#116 为 Muse 可选推荐 Draft（A head `b96e12c` 的 CI 已通过，等待 B 按新 head 复审）；#120 为 helper 证据与交接更新 Draft；#121 A 修订 head `b511b8a` 已推送，等待 C 按新 head 复审。#114 保持非合规 Draft、不合并。真实 reader、V2 OCR 和长期场景仍不因 PR 合入而全部完成。
+A 已按团队授权完成 #116（066a938）、#121（c49d26d）、#120（8651df9）合并。#120 同步 main 后的唯一手工冲突位于矩阵顶部状态行，由 A 核对；C 的内容批准绑定 ccae324，A 的同步后批准绑定 e922879。三个合并前的 CI 均全绿。集成后本机后端 516 passed、5 subtests，含 1 条 Starlette/httpx 依赖弃用 warning。#122 评估方案待修订独立标注角色和 item 匹配规则。
+
+## 2026-12-23｜当前管理员 OCR 与人工复核（B/C 脱敏回传）
+
+- 执行人为覃泽州，代码为 main `c06d7ad`，范围为授权两群的 109 条 mapped 样本。B/C 回传 `decoded=109`、`unsupported=0`、`corrupt=0`、checker `ok=true`。C 此前另核验 44 条 HEVC 输出均为 RGB，5 条双 VPS alpha 输出与第二 VPS 主画面逐字节一致。
+- 管理员 OCR 为 `ok=60`、`empty=49`、`failed=0`，对应 `needs_review=60`、`not_applicable=49`。44 条 HEVC 中 42 条 OCR ok，2 条 empty（R-V2-018、R-V2-022）。先前非管理员 failed=109 的运行保留为历史环境诊断，当前统计使用本轮管理员报告。
+- 本轮 60 条人工决策为 confirmed 28、rejected 32。其中原 18 条重新核对后为 10/8，新 42 条为 18/24。旧决策没有直接沿用。人工决策作为私密复核记录保存，报告 review_status 继续保持 needs_review，OCR 文本继续标注“本机识别，需人工核对”。
+- 5 条 alpha 的人工分项为 R-V2-037 confirmed、R-V2-057 rejected、R-V2-072 confirmed、R-V2-078 rejected、R-V2-084 rejected，共 confirmed 2、rejected 3。
+- C 对 60 条 OCR 文本进行下游抽取观察，60/60 status=ok，合计 11 items。confirmed 28 条中有 6 条来源产出 6 items，rejected 32 条中有 5 条来源产出 5 items（R-V2-009、031、059、068、078）。输入仅含 OCR 文本，缺少伴随消息上下文；status=ok 记录处理完成，事项正确性与引文适用性仍需独立核对。
+- A 确认按两个阶段记录。本批解码按图像输出和主画面证据验收；OCR 作为辅助功能，逐字准确率另行评估。32 条 rejected 保留拒绝决策，模型产出事项不改变人工 OCR 结论。OCR 文本继续作为待人工核对材料保存，可信正文准入继续要求独立证据。
+- A 接收的是 B/C 脱敏汇总，未访问原图、原始 OCR、私密 CSV 或管理员运行环境。V2 全链、真实 reader 长期/重启/断网/WAL 和 SMTP 限流继续待验收，wechat/wecom 保持 not_implemented。
 
 ## 2026-12-22｜授权两群 V2 旧代码运行（C 脱敏回传）
 
@@ -21,7 +31,7 @@
 - C 用同一份代码在非管理员 shell 复算，解码结果 0 mismatch。该回传是脱敏运行证据，不包含样本、密钥、原始 OCR 或路径；A 尚未在私有管理员环境独立重跑。
 - 4 条 numeric 的 `local_id+create_time` 均精确命中 type49/subtype36 小程序卡片；app XML 图片引用检查通过，4 条 source_id 与存储公式逐条一致，已生成映射，不按文件名猜测。
 - 18 条 OCR 已分级：6 条基本可读但有错漏，4 条只有标题或少量文字，8 条明显乱码或不可用；全部标记 `needs_review`，不能作为可信正文直接入库。
-- **未验收**：C 已报告当前 main 的 109 条 decode 结果及 5 条 alpha 主画面复核通过；其非管理员 OCR 为 `failed=109`，因此 OCR 结果尚未验收。覃需在管理员环境重跑 OCR，新输出重新人工核对，旧 18 条人工决策不沿用；OCR 文本仍须保留 `needs_review`，不得直接写入可信正文。真实 reader 长期/重启/断网/WAL 和 SMTP 限流也未验收。`wechat`/`wecom` 继续保持 `not_implemented`。
+- 本节保留旧版本报告。2026-12-23 的管理员 OCR 与重新人工复核已记录在上节；后续验收使用各自绑定的代码版本和样本清单。
 
 ## 2026-12-22｜V2 OCR 人工最终确认（覃脱敏汇总）
 
@@ -38,6 +48,8 @@
 - 因此本轮不更新 V2 或来源能力结论；`wechat`/`wecom` 继续保持 `not_implemented`。
 
 ## 角色和权限
+
+C 与覃均指覃泽州，以下分别描述技术复核和管理员执行职责，独立人员计数为一人。
 
 - **A（刘颖辉）**：协调、检查授权范围、维护证据矩阵和状态；不替代客户端账号授权。
 - **B**：提供管理员 helper、读取边界和 fail-closed 路径；不接收或提交密钥。

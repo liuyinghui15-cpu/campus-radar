@@ -1,6 +1,6 @@
 # BAYMUSE 剩余验收推进书
 
-本文件给 B、C、覃分别使用。当前 main 为 `c06d7ad`，#118 已合入；#116/#120/#121 开放，#114 为非合规 Draft、不合并。`wechat`/`wecom` 继续保持 `not_implemented`。以下任务按当前状态更新；历史首轮、合成测试和旧版本报告不替代当前代码真实验收。
+本文件给 B、C、覃分别使用。当前 main 为 `8651df9`，已包含 #116/#118/#120/#121。#114 保留非合规诊断 Draft 状态。wechat/wecom 能力保持 not_implemented，真实验收仍按各自版本和范围记录。
 
 ## 一、总规则和完成门槛
 
@@ -51,13 +51,13 @@ A 只有在代码版本、范围、时间窗口、结果数量、错误状态和
 
 ### B-1. 当前 PR 与代码工作
 
-1. #121 A 已推修订 head `b511b8a`：`recover --source` 只标记对应 auto connection；`timed_out` 以非零 CLI 退出；跨连接恢复隔离和 CLI 回归已通过。C 请按该 head 复审，A 再按流程处理。
-2. #120 A 已把文档同步到 main `c06d7ad`，并将 B2 137 条 helper 首轮记录标明为 `2cc6e7a` 证据；不要把旧 V2 `65/44` 计数写成 #118 解码器的当前结果。
+1. #121 已合入 main，合并提交 c49d26d；按 source 恢复与超时退出码修订已通过复审。覃先在私有副本验证真实 rows 完整运行和恢复，B 提供代码支持。
+2. #120 已合入 8651df9，B2 137 条 helper 首轮证据绑定 2cc6e7a。V2 当前管理员 OCR 报告绑定 c06d7ad，历史报告单独保留。
 3. 已完成的 #110/#111 范围保护、容量边界和路径脱敏不重复实现；新代码/文档改动仍须通过 CI、精确 head 复审和凭据扫描。
 
 ### B-2. 管理员 helper 当前状态与后续
 
-helper 的 fail-closed、显式群范围、脱敏 stdout 和审计字段已在 main。覃报告的首轮 137 条读取（两群、三库 WAL integrity ok、OCR=0）记录在 #120 Draft，待文档修订和复审。产品配置文件的旧路径须由覃只在本机更新，不提交真实路径或配置。
+helper 的 fail-closed、显式群范围、脱敏 stdout 和审计字段已在 main。覃报告的首轮 137 条读取（两群、三库 WAL integrity ok、OCR=0）记录在 #120 的交接文档。产品配置文件的旧路径须由覃只在本机更新，不提交真实路径或配置。
 
 ### B-3. 长期、重启、断网和 WAL 验收支持
 
@@ -72,9 +72,9 @@ helper 的 fail-closed、显式群范围、脱敏 stdout 和审计字段已在 m
 
 ### B-4. V2 OCR 实现配合
 
-1. C 已在 main `c06d7ad` 对 109 条 mapped 样本报告 109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 均为 RGB，5 条 alpha 样本与先前第二 VPS 主画面逐字节一致。此为 C 回传的解码证据。
-2. C 的非管理员 OCR 为 `failed=109`，不作为 OCR 验收。覃需在授权管理员环境重新运行并回传脱敏 OCR 统计和错误状态。
-3. C 复核覃的管理员报告；旧 `2cc6e7a` 的 18 条人工 OCR 决策不得自动套用到新输出。
+1. 覃在 main `c06d7ad` 完成管理员运行，B/C 回传 109 decoded、0 unsupported、0 corrupt；OCR 60 ok、49 empty、0 failed。本批解码由 A 接受验收。
+2. 60 条本轮人工 confirmed 28、rejected 32，全部继续 needs_review；alpha 5 条为 2 confirmed/3 rejected。私密逐条记录由 C 归档。
+3. C 的 OCR-only 下游观察为 60 条处理完成、11 items。B/C 下一步核对这 11 条事项与独立依据，保留 5 条 rejected 来源产出事项的风险记录；人工 OCR 决策继续生效。
 
 ### B-5. Web Push 与 SMTP
 
@@ -87,6 +87,8 @@ helper 的 fail-closed、显式群范围、脱敏 stdout 和审计字段已在 m
 
 这里的 C 指负责样本和技术复核的角色，不等同于覃的管理员执行角色。
 
+C 与覃均为覃泽州。角色可以分别描述，独立标注人数按一人统计。#122 的第二标注人须由另一名获授权成员确认，A 负责裁决。
+
 ### C-1. 当前 V2 授权证据
 
 旧 52 条样本来自未确认群范围，只能保留为非合规诊断。当前可用的是覃授权两群的 109 条 manifest 与私密账户级密钥，均不进入 A/B 工作区、Git 或群聊。C 不需要把样本或密钥重新交接给 A。
@@ -95,9 +97,9 @@ helper 的 fail-closed、显式群范围、脱敏 stdout 和审计字段已在 m
 
 按以下顺序复核并出具脱敏结论：
 
-1. 按 main `c06d7ad` 复核覃重跑的 109 条报告，重点检查 R-V2-037/057/072/078/084 主画面，不只看 `decode_status`。
-2. 复核数字名映射、44 条 WXGF/WXAM 解码/失败枚举和新 OCR 统计。
-3. OCR 仍标“本机识别，需人工核对”；新文本需重新人工判断，旧 18 条结果不覆盖新报告。
+1. main c06d7ad 的 109 条解码、管理员 OCR、60 条人工和 5 条 alpha 分项已回传；C 维护私密逐条归档与本轮报告关联。
+2. 继续核对 OCR 下游产生的 11 条事项与独立依据，单列 rejected 来源的 5 条事项。
+3. OCR 保留“本机识别，需人工核对”，60 条报告保持 needs_review；本轮 28 confirmed/32 rejected 已重新人工处理。
 
 ### C-3. 复核长期 reader 证据
 
@@ -171,11 +173,11 @@ A 不替代三人的真实环境权限，负责把结果串成可复审证据：
 
 ## 六、当前阻塞和下一步
 
-- #116：A 已推修订 head `b96e12c`；本机 check/build/受控回归通过，等待 GitHub frontend CI 完成和 B 按新 head 复审。
-- #120：B2 helper 137 条首轮报告是 main `2cc6e7a` 的真实记录；已要求当前 PR 同步 `c06d7ad` 并将 V2 旧报告和新 #118 代码分开记录。
-- #121：A 已推 `b511b8a`，源隔离 recover、超时非零退出和回归已完成；C 按当前 head 复审后再处理。
+- #116 已由 A 合入，合并提交 066a938；B/C 当前 head 批准及 CI 全绿已核实。
+- #120 已合入 8651df9，首轮 helper、历史 V2 与当前报告已标记各自版本。
+- #121 已由 A 合入，合并提交 c49d26d；真实 rows 私有副本和后续增量验收由覃执行。
 - 真实 reader：helper 首轮有 137 条报告；覃仍需只在本机更新指向旧路径的产品配置，并执行增量、暂停、重启、断网、长测和 WAL 数据差异验收。
-- V2 OCR：C 已在 `c06d7ad` 报告 109/109 decoded、44 条 HEVC RGB、5 条 alpha 输出逐字节一致；C 非管理员 OCR failed=109，不是正式 OCR。覃需管理员重跑 OCR，新输出由 C 复核并重新人工确认。旧 `2cc6e7a` 的 OCR 决策不沿用；52 条未确认群样本仍只作诊断。
+- V2 OCR：管理员报告为 109/109 decoded，OCR 60 ok/49 empty/0 failed；60 条本轮人工为 28 confirmed/32 rejected，继续 needs_review。alpha 人工分项 2/3 已齐。C 的 OCR-only 下游 11 items 仍待独立核对，V2 全链继续待完成；52 条未确认群样本保留历史诊断标记。
 - Web Push 真机：A 已回传 HTTPS/锁屏、第二设备、离线恢复和 404/410 失效订阅通过；保留 `submitted`/`delivery_status=unknown`，不重复验收已通过场景，除非出现回归。
 - Muse：真实模型质量与 241 条独立真值基线尚未评估，不在独立真值完成前报准确率。
 - SMTP 限流、网站来源泛化和完整新用户部署体验仍待验证；部署流程见 `docs/FRESH_DEPLOYMENT_CHECKLIST.md`。不触发校园账号风控。

@@ -84,7 +84,7 @@ pnpm dev
 
 #### 可选模型推荐
 
-页面勾选后，服务端先完成规则排序和时间窗筛选，再将本次最多 20 个推荐候选的标题、规则理由、待核对条件及已验证原文引文发送到已配置的模型服务。页面每次最多请求 5 条推荐，刷新页面后开关恢复关闭。使用外部服务前请确认候选引文允许发送给该服务。
+页面勾选后，服务端先完成规则排序和时间窗筛选，再将查询及本次最多 20 个推荐候选的 item_id、标题、规则理由、待核对条件及已验证原文引文发送到已配置的模型服务。页面每次最多请求 5 条推荐，刷新页面后开关恢复关闭。使用外部服务前请确认候选引文允许发送给该服务。
 
 模型必须返回同一批候选 ID 的完整排列，推荐理由采用候选自身引文中的逐字摘录。服务端验证 ID、理由及引文，前端再次读取来源并核对事项关联。时间、资格、冲突与待核对条件由确定性逻辑保留，安排和提醒继续通过用户确认流程保存。
 
@@ -162,7 +162,7 @@ pnpm test:controlled
 
 - 当前主干以 GitHub 最新 main 为准。
 - Web Push 已有本机真实浏览器记录：授权、订阅、系统通知、点击跳转、锁屏、第二设备、离线恢复、真实 404/410 失效订阅和撤销均由 A 回传通过；服务端仍按 `submitted` / `delivery_status=unknown` 记录，不能把推送服务接受写成已读。完整学生试用仍待安排，记录见 [`frontend/WEB_PUSH_HANDOFF.md`](frontend/WEB_PUSH_HANDOFF.md)。
-- 真实 reader/helper 有首轮读取记录；rows bridge 已在 main `c06d7ad`，但自动 reader 未接入产品，真实长测、重启、断网恢复和 WAL 数据差异仍未验收。C 回传在 main `c06d7ad` 对授权两群 109 条 mapped 样本重跑：109 decoded、0 unsupported、0 corrupt，checker `ok=true`；44 条 HEVC 均为 RGB，5 条双 VPS alpha 样本与先前第二 VPS 主画面逐字节一致。C 的非管理员运行 OCR 为 `failed=109`，不是正式 OCR 结果；仍等覃管理员环境重跑并重新人工核对。旧版 `2cc6e7a` 的 OCR 18/47/44 与 18 条人工决策仅属于旧报告，不沿用到新代码。
+- 真实 reader/helper 有首轮读取记录；自动 reader 仍待产品接入和真实长测、重启、断网恢复及 WAL 数据差异验收。覃在 main `c06d7ad` 的授权两群 109 条管理员报告由 B/C 回传：109 decoded、0 unsupported、0 corrupt；OCR 60 ok、49 empty、0 failed；本轮人工 confirmed 28、rejected 32。A 接受本批解码验收，OCR 按辅助功能保留“本机识别，需人工核对”，60 条均保持 needs_review。C 的 OCR-only 下游观察产出 11 条事项，其正确性仍待独立核对，人工 rejected 决策继续保留。V2 全链仍待完成。版本、alpha 分项与统计见[真实验收记录](docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。
 - `wechat`、`wecom` 功能状态仍为 `not_implemented`。本项目不声称已实现自动授权读取这两类来源。
 - Web Push 真机锁屏、双设备、离线恢复和真实 404/410 失效订阅有 A 回传记录，服务端 `delivery_status=unknown` 仍不代表已读。SMTP 单次发送路径及 IMAP 只读、模型提取已有记录；真实 SMTP 限流、网站泛化、完整学生试用仍有待验证项。
 - 真实模式需要本地授权账号、配置与外部服务。不得把 `.env`、密钥、真实来源数据、解密副本或数据库放入提交包。
