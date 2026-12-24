@@ -74,7 +74,7 @@ helper 的 fail-closed、显式群范围、脱敏 stdout 和审计字段已在 m
 
 1. 覃在 main `c06d7ad` 完成管理员运行，B/C 回传 109 decoded、0 unsupported、0 corrupt；OCR 60 ok、49 empty、0 failed。本批解码由 A 接受验收。
 2. 60 条本轮人工 confirmed 28、rejected 32，全部继续 needs_review；alpha 5 条为 2 confirmed/3 rejected。私密逐条记录由 C 归档。
-3. C 的 OCR-only 下游观察为 60 条处理完成、11 items。B/C 下一步核对这 11 条事项与独立依据，保留 5 条 rejected 来源产出事项的风险记录；人工 OCR 决策继续生效。
+3. C 已回传 5 条 rejected-OCR 事项核对：009 有字数事实错误，031 重跑 1/0/0 疑似误抽及不稳定，059/068/078 暂未发现事实错误。C 下一步核对其余 6 条事项，保留逐项依据；B 核对 031 的版本、参数和重复运行记录。全部保留原人工 OCR 决策，009 等待人工修正与再次确认。
 
 ### B-5. Web Push 与 SMTP
 

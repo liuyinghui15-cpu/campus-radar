@@ -32,7 +32,7 @@
 | 数字文件名映射 | 同上 | 无映射标 `cache_mapping_missing`，不按顺序猜 | `[真实记录]` 4 条 type49/subtype36 小程序卡片按 local_id+create_time 和 XML 图片引用完成映射，source_id 公式一致 |
 | 旧格式边界 | 边界测试 | 旧版 DOC/XLSM/压缩包/加密文件明确不支持或读取失败 | `[合成]` 完成 |
 | OCR 辅助与人工复核 | 管理员报告及私密人工决策汇总 | 「本机识别，需人工核对」与 needs_review 保留 | `[B/C 真实回传，main c06d7ad]` 管理员 OCR 60 ok、49 empty、0 failed；60 条本轮人工 confirmed 28、rejected 32，均保留 needs_review。5 条 alpha 人工为 2 confirmed/3 rejected。文本按待核对材料保存 |
-| OCR 下游提取 | 逐项核对原图、OCR、事项和引文 | 事项正确性独立判定，人工 rejected 保留 | `[C 回传]` 60 条处理完成并产出 11 items，分别来自 confirmed 来源 6 条和 rejected 来源 5 条；输入只有 OCR 文本。`[未验收]` 11 items 正确性及伴随正文场景。V2 全链仍待完成 |
+| OCR 下游提取 | 逐项核对原图、OCR、事项和引文 | 事项正确性独立判定，人工 rejected 保留 | `[C 回传]` OCR-only 产出 11 items；5 条 rejected 来源中 009 有字数事实错误、031 重跑为 1/0/0 疑似误抽且不稳定、059/068/078 与图片主体一致且暂未发现事实错误；5 条继续 needs_review。`[未验收]` 其余 6 条逐项核对、031 裁决及伴随正文场景。V2 全链仍待完成 |
 
 ### 3. Muse 推荐/评估（C 主导）
 

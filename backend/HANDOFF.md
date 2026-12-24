@@ -5,6 +5,7 @@
 - 覃使用 main `c06d7ad`，B/C 回传授权两群 109 条 mapped 报告为 decoded 109、unsupported 0、corrupt 0、checker ok；OCR 60 ok、49 empty、0 failed，review 为 60 needs_review、49 not_applicable。
 - 60 条均经本轮人工处理，confirmed 28、rejected 32。其中原 18 条重新复核为 10/8，新 42 条为 18/24。5 条 alpha 为 R-V2-037/072 confirmed，057/078/084 rejected。
 - C 的 OCR-only 下游观察覆盖 60 条，status=ok 60 条，产出 11 items；confirmed 来源 6 条产出 6 items，rejected 来源 5 条产出 5 items（R-V2-009/031/059/068/078）。事项正确性及包含伴随正文的场景继续待核对，32 条人工 rejected 保留。
+- C 后续核对 5 条 rejected-OCR items：R-V2-009 字数要求存在事实错误；R-V2-031 主题列表重复三次提取为 1/0/0 items，疑似误抽及不稳定；R-V2-059/068/078 与图片主体一致，暂未发现事实错误。5 条全部继续 needs_review，OCR rejected 保留。其余 6 条事项仍待逐项核对，详细分项见下方验收清单链接。
 - A 接受本批解码验收，并按辅助功能记录 OCR。60 条报告继续 needs_review，文本继续标注“本机识别，需人工核对”，可信正文准入要求独立证据。A 仅接收 B/C 脱敏汇总，私密样本与 OCR 文本留在授权本机。
 - 本节更新早期等待管理员 OCR 的历史状态。完整分项见 [真实验收清单](../docs/REAL_READER_V2_LONGRUN_ACCEPTANCE.md)。V2 全链、reader 长期/重启/断网/WAL 和 SMTP 限流继续待验收，wechat/wecom 保持 not_implemented。
 

@@ -21,6 +21,16 @@ A 已按团队授权完成 #116（066a938）、#121（c49d26d）、#120（8651df
 - 本轮 60 条人工决策为 confirmed 28、rejected 32。其中原 18 条重新核对后为 10/8，新 42 条为 18/24。旧决策没有直接沿用。人工决策作为私密复核记录保存，报告 review_status 继续保持 needs_review，OCR 文本继续标注“本机识别，需人工核对”。
 - 5 条 alpha 的人工分项为 R-V2-037 confirmed、R-V2-057 rejected、R-V2-072 confirmed、R-V2-078 rejected、R-V2-084 rejected，共 confirmed 2、rejected 3。
 - C 对 60 条 OCR 文本进行下游抽取观察，60/60 status=ok，合计 11 items。confirmed 28 条中有 6 条来源产出 6 items，rejected 32 条中有 5 条来源产出 5 items（R-V2-009、031、059、068、078）。输入仅含 OCR 文本，缺少伴随消息上下文；status=ok 记录处理完成，事项正确性与引文适用性仍需独立核对。
+- C 随后回传上述 5 条 rejected-OCR 来源事项的逐项核对。下表记录脱敏发现，全部继续 needs_review；其余 6 条 confirmed-OCR 来源事项仍待逐项核对。
+
+| sample_id | C 对图片与事项的核对结果 | 当前处理 |
+| --- | --- | --- |
+| R-V2-009 | 事项主体真实，字数要求存在事实错误，输出为 1,000–500，图片为 1,000–1,500 | 记录事实错误，等待人工修正与再次确认 |
+| R-V2-031 | 图片为 speaking test 主题列表，重复 3 次提取分别产生 1/0/0 条事项，C 标记疑似误抽及不稳定 | 保留三次运行记录，待按事项纳入规则裁决 |
+| R-V2-059 | 与图片主体一致，C 暂未发现事实错误 | 保留 OCR rejected 与 needs_review，后续按事项规则独立核对 |
+| R-V2-068 | 与图片主体一致，C 暂未发现事实错误 | 保留 OCR rejected 与 needs_review，后续按事项规则独立核对 |
+| R-V2-078 | 与图片主体一致，C 暂未发现事实错误 | 保留 OCR rejected 与 needs_review，后续按事项规则独立核对 |
+
 - A 确认按两个阶段记录。本批解码按图像输出和主画面证据验收；OCR 作为辅助功能，逐字准确率另行评估。32 条 rejected 保留拒绝决策，模型产出事项不改变人工 OCR 结论。OCR 文本继续作为待人工核对材料保存，可信正文准入继续要求独立证据。
 - A 接收的是 B/C 脱敏汇总，未访问原图、原始 OCR、私密 CSV 或管理员运行环境。V2 全链、真实 reader 长期/重启/断网/WAL 和 SMTP 限流继续待验收，wechat/wecom 保持 not_implemented。
 
