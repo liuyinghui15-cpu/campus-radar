@@ -57,6 +57,7 @@ email 唯一键继续使用 account + folder + UIDVALIDITY + UID。其他来源�
 | review_status, review_reasons | ready / needs_review，以及原因数组 |
 | user_status | undecided / interested / ignored / completed |
 | source_ids | 关联来源 ID 数组 |
+| source_summaries | 可选来源摘要数组 `{source_id,source_type,sent_at}`，与 source_ids 关联；sent_at 为来源发送时间，未知 null。用于来信日期及来源类型筛选，摘要不含正文。旧服务缺省时按未知来源处理 |
 | evidence | `{source_id,field,quote}` 数组，quote 必须在对应来源原文存在 |
 | change_info | null 或 `{change_type, related_item_ids, reasons}`；change_type=update/cancellation，只是关联候选 |
 | match_info | `{time_conflict,eligibility_status,reasons}`；冲突 free/conflict/unknown，资格 eligible/ineligible/unknown |

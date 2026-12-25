@@ -27,7 +27,7 @@ async function scenario(options,run){
    state.patches.push({id,payload});
    const delay=state.patchDelays?.[id]??state.patchDelay;
    if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-   status=state.patchFailure||200;
+   status=state.patchFailures?.[id]||state.patchFailure||200;
    if(item&&((status===200&&!state.responseMismatch&&!state.responseStatusMismatch)||state.persistBeforeError))item.user_status=payload.user_status;
    if(state.abortWrite){await route.abort('failed');return;}
    json=status!==200?{error:{message:'STATUS_WRITE_REJECTED'}}:state.responseMismatch?{...item,id:'wrong-item',title:'WRONG_STATUS_ITEM'}:state.responseStatusMismatch?{...item,user_status:'completed'}:{...item};
@@ -48,6 +48,85 @@ async function scenario(options,run){
 }
 async function saved(page,value){await page.waitForFunction(value=>document.querySelector('#user-status')?.value===value&&!document.querySelector('#user-status')?.disabled&&document.querySelector('#user-status-feedback')?.textContent.includes('已保存'),value);}
 try{
+ await scenario({records:[
+  {...record('a'),source_summaries:[{source_id:'s',source_type:'email',sent_at:'2026-12-07T07:00:00+08:00'}]},
+  {...record('old'),start_at:'2027-01-01T08:00:00+08:00',source_summaries:[{source_id:'s',source_type:'email',sent_at:'2026-11-20T08:00:00+08:00'}]},
+  record('unknown'),
+  {...record('boundary'),source_summaries:[{source_id:'s',source_type:'wechat',sent_at:'2026-11-30T16:00:00Z'}]},
+ ]},async(page,state)=>{
+  assert.equal(await page.locator('#inbox-date-range').inputValue(),'7');
+  assert.equal(await page.locator('.mail-row').count(),3);
+  await page.locator('#inbox-source-filter').selectOption('wechat');
+  assert.equal(await page.locator('.mail-row').count(),1);
+  assert.match(await page.locator('.mail-row').innerText(),/boundary/);
+  await page.locator('#inbox-source-filter').selectOption('all');
+  await page.locator('#inbox-date-range').selectOption('unknown');
+  assert.equal(await page.locator('.mail-row').count(),1);
+  await page.locator('#inbox-date-range').selectOption('all');
+  assert.equal(await page.locator('.mail-row').count(),4);
+  await page.locator('#inbox-date-range').selectOption('custom');
+  await page.locator('#inbox-date-from').fill('2026-11-20');
+  await page.locator('#inbox-date-from').dispatchEvent('change');
+  await page.locator('#inbox-date-to').fill('2026-11-20');
+  await page.locator('#inbox-date-to').dispatchEvent('change');
+  assert.equal(await page.locator('.mail-row').count(),1);
+  await page.screenshot({path:'checks/artifacts/inbox-filters-desktop.png',fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>{location.hash='#inbox';});
+  await page.waitForSelector('.inbox-tools',{state:'visible'});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:'checks/artifacts/inbox-filters-mobile.png',fullPage:true});
+  assert.equal(state.patches.length,0);
+ });results.push('Source-sent date defaults to seven Shanghai calendar days; unknown, old, source and custom ranges remain selectable without writes');
+ for(const status of ['ignored','interested','completed']){
+  await scenario({},async(page,state)=>{
+   await page.locator('#inbox-select-all').check();
+   await page.locator(`[data-bulk-status=${status}]`).click();
+   assert.equal(state.patches.length,0);
+   await page.locator('[data-bulk-cancel]').click();
+   assert.equal(state.patches.length,0);
+   await page.locator(`[data-bulk-status=${status}]`).click();
+   await page.locator('[data-bulk-confirm]').click();
+   await page.waitForFunction(()=>document.querySelector('.inbox-bulk-feedback')?.textContent.includes('处理结束'));
+   assert.equal(state.patches.length,2);
+   assert.ok(state.records.every(item=>item.user_status===status));
+   assert.match(await page.locator('.inbox-bulk-feedback').innerText(),/已确认 2 项，失败 0 项，待核查 0 项/);
+  });
+ }results.push('All three bulk personal statuses require confirmation, support cancellation and reuse only per-item status writes');
+ await scenario({patchFailures:{b:422}},async(page,state)=>{
+  await page.locator('#inbox-select-all').check();
+  await page.locator('[data-bulk-status=ignored]').click();
+  await page.locator('[data-bulk-confirm]').click();
+  await page.waitForFunction(()=>document.querySelector('.inbox-bulk-feedback')?.textContent.includes('处理结束'));
+  assert.match(await page.locator('.inbox-bulk-feedback').innerText(),/已确认 1 项，失败 1 项，待核查 0 项/);
+  assert.equal(state.records[0].user_status,'ignored');
+  assert.equal(state.records[1].user_status,'undecided');
+  assert.equal(await page.locator('[data-inbox-select="b"]').isChecked(),true);
+ });results.push('Partial batch failure retains successful writes and selects the failed item for review');
+ await scenario({records:[record('a'),record('b'),record('c')],patchDelay:350},async(page,state)=>{
+  await page.locator('#inbox-select-all').check();
+  await page.locator('[data-bulk-status=completed]').click();
+  await page.locator('[data-bulk-confirm]').click();
+  await page.locator('[data-bulk-stop]').click();
+  await page.waitForFunction(()=>document.querySelector('.inbox-bulk-feedback')?.textContent.includes('处理结束'));
+  assert.equal(state.patches.length,1);
+  assert.match(await page.locator('.inbox-bulk-feedback').innerText(),/另有 2 项未执行/);
+ });results.push('Stopping a batch allows the active request to settle and leaves remaining items unsubmitted');
+ await scenario({abortWrite:true,persistBeforeError:true,verifyFailure:true},async(page,state)=>{
+  await page.locator('#inbox-select-all').check();
+  await page.locator('[data-bulk-status=ignored]').click();
+  await page.locator('[data-bulk-confirm]').click();
+  await page.waitForFunction(()=>document.querySelector('.inbox-bulk-feedback')?.textContent.includes('处理结束'));
+  assert.equal(state.patches.length,2);
+  assert.match(await page.locator('.inbox-bulk-feedback').innerText(),/已确认 0 项，失败 0 项，待核查 2 项/);
+ });results.push('Lost batch responses with failed GET reconciliation remain explicitly unconfirmed without automatic repeated writes');
+ await scenario({},async(page,state)=>{
+  await page.locator('#inbox-select-all').check();
+  await page.locator('[data-bulk-status=ignored]').click();
+  await page.locator('#inbox-source-filter').selectOption('email');
+  assert.equal(await page.locator('[data-bulk-confirm]').count(),0);
+  assert.equal(state.patches.length,0);
+ });results.push('Changing filter scope clears the selection and pending batch confirmation');
  await scenario({projection:true},async(page,state)=>{
   for(const value of ['interested','ignored','completed','undecided']){await page.locator('#user-status').selectOption(value);await saved(page,value);}
   assert.deepEqual(state.patches.map(patch=>patch.payload),['interested','ignored','completed','undecided'].map(user_status=>({user_status})));
