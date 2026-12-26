@@ -1,5 +1,11 @@
 # 交接记录：邮箱 / 存储 / API（B 首轮）
 
+## 来信筛选与批量状态的来源摘要（A 实施）
+
+- items 列表、详情、状态响应增量包含 `source_summaries=[{source_id,source_type,sent_at}]`，从关联 sources 读取，正文不随摘要返回；原字段保留。前端按来源发送日期筛选，避免混用事项发生时间、截止时间或个人状态更新时间。
+- `.env.example` 的邮箱回看示例由 90 天改为 7 天，本机账户、配置与产品库未修改。批量状态继续复用原逐项 PATCH，服务端处理与 owner 策略沿既有接口。
+- B 的 P0 后续为首次同步候选邮件数及范围预览、超过配置阈值的确认、确认后后台调度范围；P1 为有影响预览与一致性备份的旧来源清理。A 负责对应页面，C 复核真实副本与数据边界。
+
 ## 2026-12-23｜A 接收管理员 V2/OCR 与下游观察汇总
 
 - 覃使用 main `c06d7ad`，B/C 回传授权两群 109 条 mapped 报告为 decoded 109、unsupported 0、corrupt 0、checker ok；OCR 60 ok、49 empty、0 failed，review 为 60 needs_review、49 not_applicable。

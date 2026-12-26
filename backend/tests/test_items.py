@@ -20,6 +20,12 @@ def test_fixture_projects_to_items_and_preserves_legacy(client):
     assert item["kind"] == "activity"
     assert item["due_at"] == "2026-12-01T18:00:00+08:00"
     assert item["source_ids"] == ["fixture-mail-001"]
+    summaries = item["source_summaries"]
+    assert len(summaries) == 1
+    assert summaries[0]["source_id"] == "fixture-mail-001"
+    assert summaries[0]["source_type"] == "email"
+    assert set(summaries[0]) == {"source_id", "source_type", "sent_at"}
+    assert client.get(f"/api/items/{item['id']}").json()["source_summaries"] == summaries
     assert client.get("/api/events").json()["total"] == 1
 
 

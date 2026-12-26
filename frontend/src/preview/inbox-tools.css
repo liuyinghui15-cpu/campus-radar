@@ -1,0 +1,17 @@
+.inbox-tools{padding:10px 0 14px;border-bottom:1px solid var(--line);font-size:12px}
+.inbox-filter-row{display:flex;gap:10px;margin-bottom:8px}
+.inbox-filter-row label{display:flex;flex:1;flex-direction:column;gap:5px;min-width:0;color:var(--muted)}
+.inbox-filter-row select,.inbox-filter-row input{width:100%;min-width:0;padding:7px 5px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--text);font:inherit}
+.inbox-tools .quiet-note{font-size:11px;line-height:1.6;margin:8px 0}
+.inbox-bulk-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 8px}
+.inbox-bulk-row label{display:flex;gap:6px;align-items:center}
+.inbox-bulk-actions{display:flex;gap:8px;flex-wrap:wrap}
+.inbox-bulk-actions button,.inbox-bulk-confirm button{padding:6px 9px;border:1px solid var(--line);border-radius:4px;font:inherit}
+.inbox-bulk-confirm{border:1px solid var(--line);border-radius:4px;padding:10px;margin-top:10px}
+.inbox-bulk-confirm p,.inbox-bulk-feedback{font-size:12px;line-height:1.6;margin:5px 0 9px}
+.inbox-bulk-confirm button+button{margin-left:8px}
+.inbox-selectable-row{position:relative}
+.inbox-selectable-row:has(.inbox-item-check) .mail-row{padding-left:32px}
+.inbox-item-check{position:absolute;left:6px;top:17px;z-index:1;display:flex;align-items:center;justify-content:center;min-width:20px;min-height:20px}
+.inbox-item-check input{margin:0;accent-color:var(--text)}
+.inbox-tools button:disabled{opacity:.45;cursor:default}

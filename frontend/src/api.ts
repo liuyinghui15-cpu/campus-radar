@@ -21,6 +21,7 @@ export interface PreviewItem {
   conflict: boolean; stamp: string; lifecycle?: string; userStatus?: string
   actionUrl?: string | null; revision?: number | null; updatedAt?: string | null
   sourceIds?: string[]; rawKind?: string; reviewStatus?: string; relevance?: string
+  sourceSummaries?: { source_id: string; source_type: string; sent_at: string | null }[]
   timeConflict?: string; eligibilityStatus?: string; dueAt?: string | null; matchReasons?: string[]
   changeCandidate?: { change_type: 'update' | 'cancellation'; related_item_ids: string[]; reasons: string[] } | null
   changeDecisionCandidate?: ChangeDecisionCandidate | null
@@ -67,6 +68,7 @@ interface SourcePayload {
 }
 
 export interface ItemPayload {
+  source_summaries?: { source_id: string; source_type: string; sent_at: string | null }[]
   id: string; revision: number; updated_at: string
   kind: 'activity' | 'learning_task' | 'teaching_change' | 'campus_affair' | 'general_notice'
   relevance: string; title: string; summary: string; category: string | null
@@ -127,6 +129,13 @@ function itemView(event: LegacyEvent): PreviewItem {
 
 const fieldLabels: Record<string, string> = { start_at: '开始时间', end_at: '结束时间', due_at: '截止时间', registration_deadline: '报名截止', registration_url: '原文入口', venue: '地点', eligibility_text: '适用条件', action_url: '原文入口', title: '标题', summary: '摘要' }
 function itemV02(item: ItemPayload): PreviewItem {
+  if (item.source_summaries !== undefined && (!Array.isArray(item.source_summaries) ||
+      item.source_summaries.some(source => !source || typeof source.source_id !== 'string' ||
+        !Array.isArray(item.source_ids) || !item.source_ids.includes(source.source_id) ||
+        typeof source.source_type !== 'string' ||
+        (source.sent_at !== null && (typeof source.sent_at !== 'string' || !Number.isFinite(Date.parse(source.sent_at))))))) {
+    throw new ApiError('事项来源摘要格式或关联无效', 502)
+  }
   const kinds: Record<string, string> = { activity: '活动', learning_task: '任务', teaching_change: '通知', campus_affair: '通知', general_notice: '通知' }
   if (typeof item.id !== 'string' || typeof item.title !== 'string' || !kinds[item.kind] ||
       !Number.isInteger(item.revision) || item.revision < 1 || typeof item.summary !== 'string' ||
@@ -149,6 +158,7 @@ function itemV02(item: ItemPayload): PreviewItem {
     id: item.id, revision: item.revision, updatedAt: item.updated_at, rawKind: item.kind,
     kind: kinds[item.kind], category: item.category || '未分类', title: item.title, subtitle: '', summary: item.summary,
     source: item.source_ids[0] || '', sourceIds: item.source_ids,
+    sourceSummaries: item.source_summaries,
     start: item.start_at, end: item.end_at, dueAt: item.due_at, date: date(displayAt),
     time: item.start_at ? `${clock(item.start_at)}${item.end_at ? ' — ' + clock(item.end_at) : ' · 结束时间未知'}` : null,
     due: item.due_at ? `${date(item.due_at)} ${clock(item.due_at)}` : null,

@@ -15,9 +15,12 @@ USER_STATUSES = {"undecided", "interested", "ignored", "completed"}
 
 
 def as_item(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
-    source_ids = [entry[0] for entry in conn.execute(
-        "SELECT source_id FROM item_sources WHERE item_id = ? ORDER BY source_id", (row["id"],)
+    source_summaries = [dict(entry) for entry in conn.execute(
+        "SELECT s.source_id, s.source_type, s.sent_at FROM sources s "
+        "JOIN item_sources i ON i.source_id = s.source_id "
+        "WHERE i.item_id = ? ORDER BY s.source_id", (row["id"],)
     )]
+    source_ids = [source["source_id"] for source in source_summaries]
     return {
         "id": row["id"], "revision": row["revision"], "kind": row["kind"],
         "relevance": row["relevance"], "title": row["title"], "summary": row["summary"],
@@ -27,6 +30,7 @@ def as_item(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         "lifecycle_status": row["lifecycle_status"], "review_status": row["review_status"],
         "review_reasons": json.loads(row["review_reasons_json"]),
         "user_status": row["user_status"], "source_ids": source_ids,
+        "source_summaries": source_summaries,
         "evidence": json.loads(row["evidence_json"]),
         "change_info": json.loads(row["change_info_json"]) if row["change_info_json"] else None,
         "change_candidate": candidate_for_item(conn, row["id"]),
